@@ -12,8 +12,23 @@ use super::UNFULFILLED;
 use super::Unit;
 use super::within;
 use crate::diagnostic::Diagnostic;
-use crate::workspace::Manifest;
+use crate::diagnostic::Rule;
 use crate::workspace::Workspace;
+
+const UNUSED_PUB: Rule = Rule {
+    name: "unused_pub",
+    help: "a `pub` item of a library is used by code that is not a test somewhere in the workspace. Remove it,\n  \
+           with the tests that only exist for it. If it is API for callers outside the workspace, put\n  \
+           `// lint: expect(unused_pub) <reason>` directly above it; on an enum or trait that covers its\n  \
+           variants and items.",
+};
+
+const EXCESS_VISIBILITY: Rule = Rule {
+    name: "excess_visibility",
+    help: "an item, module or field is no more visible than its uses need: `pub` only if another crate uses it,\n  \
+           `pub(crate)` only if another module does. Narrow it as the warning says. If it is meant to be wider,\n  \
+           put `// lint: expect(excess_visibility) <reason>` directly above it.",
+};
 
 const EXPECT_UNUSED: &str = "lint: expect(unused_pub)";
 const EXPECT_EXCESS: &str = "lint: expect(excess_visibility)";
@@ -29,7 +44,6 @@ struct Item<'a> {
     def: &'a Def,
     /// The root file of its crate.
     root: &'a str,
-    member: &'a Manifest,
     declared: Level,
     /// Marked as API for other workspaces, which nothing here uses.
     expect_unused: bool,
@@ -112,7 +126,6 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
             items.push(Item {
                 def,
                 root: &unit.root,
-                member,
                 declared,
                 expect_unused: marked(EXPECT_UNUSED),
                 expect_excess: marked(EXPECT_EXCESS),
@@ -215,9 +228,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
     let mut unfulfilled = Vec::new();
     for (item, needed) in items.iter().zip(needed) {
         let Def { file, kind, name, line, column, .. } = item.def;
-        let report = |rule, message| {
-            item.member.diagnostic_at(PathBuf::from(file), sources.text(file), name, (*line, *column), rule, message)
-        };
+        let report = |rule, message| Diagnostic::at(PathBuf::from(file), (*line, *column), rule, message);
         let not_needed = |marker| format!("`// {marker}` on {kind} `{name}` is not needed; remove the comment");
         let owner = item.def.owner.as_deref().and_then(|owner| index.get(owner)).map(|owner| &items[*owner]);
         let is_unused = item.unused() && !(item.part() && owner.is_some_and(Item::unused));
@@ -236,17 +247,16 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
                 _ => format!("pub {kind} `{name}`"),
             };
             let found = if item.tested { "is only used by tests" } else { "is not used in the workspace" };
-            unused.push(report("unused_pub", format!("{what} {found}; {fix}")));
+            unused.push(report(UNUSED_PUB, format!("{what} {found}; {fix}")));
         } else if is_excess && !item.keep {
             let visibility = written(sources.text(file), item.def);
             let fix = item.narrowing(needed, &visibility);
             let message = format!("`{visibility}` {kind} `{name}` {fix}, or mark it with `// {EXPECT_EXCESS}`");
-            excess.push(report("excess_visibility", message));
+            excess.push(report(EXCESS_VISIBILITY, message));
         }
     }
     for diagnostics in [&mut unused, &mut excess, &mut unfulfilled] {
-        diagnostics
-            .sort_by(|left, right| (&left.path, left.span.line_start).cmp(&(&right.path, right.span.line_start)));
+        diagnostics.sort_by(|left, right| (&left.path, left.line).cmp(&(&right.path, right.line)));
     }
     unused.extend(excess);
     unused.extend(unfulfilled);

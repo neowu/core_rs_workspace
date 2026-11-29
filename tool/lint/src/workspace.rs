@@ -11,8 +11,7 @@ use toml_edit::Document;
 use toml_edit::Item;
 
 use super::diagnostic::Diagnostic;
-use super::diagnostic::Span;
-use super::diagnostic::SpanLine;
+use super::diagnostic::Rule;
 
 pub(super) struct Workspace {
     pub(super) root: PathBuf,
@@ -25,7 +24,7 @@ pub(super) struct Manifest {
     /// Relative to the workspace root.
     pub(super) path: PathBuf,
     pub(super) absolute_path: PathBuf,
-    /// Package that diagnostics are attributed to in JSON output; the root manifest uses the package running the lint.
+    /// The root manifest, having no package of its own, carries the one running the lint.
     pub(super) package: Package,
     pub(super) document: Document<String>,
 }
@@ -62,78 +61,9 @@ impl Manifest {
         Ok(Self { path, absolute_path: manifest_path, package, document })
     }
 
-    /// Points at `name` in a member's source file; `path` is relative to the workspace root, and `position` is
-    /// the 1-based line and 0-based character column of the name.
-    pub(super) fn diagnostic_at(
-        &self,
-        path: PathBuf,
-        source: &str,
-        name: &str,
-        (line, column): (usize, usize),
-        rule: &'static str,
-        message: String,
-    ) -> Diagnostic {
-        let text = source.lines().nth(line - 1).unwrap_or_default();
-        let line_offset: usize = source.split_inclusive('\n').take(line - 1).map(str::len).sum();
-        let byte_start = line_offset + text.char_indices().nth(column).map_or(text.len(), |(index, _)| index);
-        let column_start = column + 1;
-        let column_end = column_start + name.chars().count();
-        Diagnostic {
-            path,
-            manifest_path: self.absolute_path.clone(),
-            package_id: self.package.id.clone(),
-            target: self.package.target.clone(),
-            span: Span {
-                byte_start,
-                byte_end: byte_start + name.len(),
-                line_start: line,
-                line_end: line,
-                column_start,
-                column_end,
-                lines: vec![SpanLine {
-                    text: text.to_owned(),
-                    highlight_start: column_start,
-                    highlight_end: column_end,
-                }],
-            },
-            rule,
-            message,
-        }
-    }
-
-    pub(super) fn diagnostic(&self, item: &Item, rule: &'static str, message: String) -> Diagnostic {
-        let source = self.document.raw();
-        let range = item.span().unwrap_or_default();
-        let (line_start, column_start) = position(source, range.start);
-        let (line_end, column_end) = position(source, range.end);
-        let lines = source
-            .lines()
-            .enumerate()
-            .skip(line_start - 1)
-            .take(line_end - line_start + 1)
-            .map(|(index, text)| SpanLine {
-                text: text.to_owned(),
-                highlight_start: if index + 1 == line_start { column_start } else { 1 },
-                highlight_end: if index + 1 == line_end { column_end } else { text.chars().count() + 1 },
-            })
-            .collect();
-        Diagnostic {
-            path: self.path.clone(),
-            manifest_path: self.absolute_path.clone(),
-            package_id: self.package.id.clone(),
-            target: self.package.target.clone(),
-            span: Span {
-                byte_start: range.start,
-                byte_end: range.end,
-                line_start,
-                line_end,
-                column_start,
-                column_end,
-                lines,
-            },
-            rule,
-            message,
-        }
+    pub(super) fn diagnostic(&self, item: &Item, rule: Rule, message: String) -> Diagnostic {
+        let (line, column) = position(self.document.raw(), item.span().unwrap_or_default().start);
+        Diagnostic { path: self.path.clone(), line, column, rule, message }
     }
 }
 

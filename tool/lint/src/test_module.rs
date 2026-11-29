@@ -4,6 +4,13 @@ use syn::Ident;
 use syn::Item;
 
 use super::diagnostic::Finding;
+use super::diagnostic::Rule;
+
+const TESTS_OUTSIDE_TEST_MODULE: Rule = Rule {
+    name: "tests_outside_test_module",
+    help: "a test function under `src` goes inside a `#[cfg(test)] mod tests` in the same file; a test module\n  \
+           in a separate file is not recognized. There is no exception.",
+};
 
 /// Test functions that are not inside a `#[cfg(test)]` module. Read as written, so a test a macro writes is not seen.
 pub(super) fn check(file: &File) -> Vec<Finding> {
@@ -18,12 +25,11 @@ fn visit(items: &[Item], findings: &mut Vec<Finding>) {
             Item::Fn(function) if function.attrs.iter().any(is_test) => {
                 let name = &function.sig.ident;
                 let start = name.span().start();
-                let end = name.span().end();
                 findings.push(Finding {
-                    rule: "tests_outside_test_module",
+                    rule: TESTS_OUTSIDE_TEST_MODULE,
                     message: format!("test `{name}` is outside a `#[cfg(test)]` module; move it into one"),
                     line: start.line,
-                    columns: Some((start.column + 1, end.column + 1)),
+                    column: start.column + 1,
                 });
             }
             Item::Mod(module) if !cfg_test(&module.attrs) => {
@@ -49,15 +55,14 @@ pub(super) fn cfg_test(attrs: &[Attribute]) -> bool {
 mod tests {
     use super::check;
 
-    /// `line:column-column name` of the tests reported.
+    /// `line:column name` of the tests reported.
     fn found(source: &str) -> Vec<String> {
         let file = syn::parse_file(source).unwrap();
         check(&file)
             .into_iter()
             .map(|finding| {
-                let (start, end) = finding.columns.unwrap();
                 let name = finding.message.split('`').nth(1).unwrap().to_owned();
-                format!("{}:{start}-{end} {name}", finding.line)
+                format!("{}:{} {name}", finding.line, finding.column)
             })
             .collect()
     }
@@ -71,11 +76,11 @@ mod tests {
     #[test]
     fn reports_tests_outside() {
         let source = "#[test]\nfn top() {}\nmod plain {\n    #[tokio::test(flavor = \"multi_thread\")]\n    async fn nested() {}\n    #[integration_test]\n    async fn e2e() {}\n}\n";
-        assert_eq!(found(source), ["2:4-7 top", "5:14-20 nested", "7:14-17 e2e"]);
+        assert_eq!(found(source), ["2:4 top", "5:14 nested", "7:14 e2e"]);
     }
 
     #[test]
     fn reports_a_test_that_is_only_cfg_test_itself() {
-        assert_eq!(found("#[cfg(test)]\n#[test]\nfn alone() {}\n"), ["3:4-9 alone"]);
+        assert_eq!(found("#[cfg(test)]\n#[test]\nfn alone() {}\n"), ["3:4 alone"]);
     }
 }

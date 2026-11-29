@@ -7,8 +7,42 @@ use toml_edit::Item;
 use toml_edit::TableLike;
 
 use super::diagnostic::Diagnostic;
+use super::diagnostic::Rule;
 use super::workspace::Manifest;
 use super::workspace::Workspace;
+
+const MISSING_WORKSPACE_DEPENDENCY: Rule = Rule {
+    name: "missing_workspace_dependency",
+    help: "a `workspace = true` dependency needs a declaration with the same key in the root\n  \
+           `[workspace.dependencies]`.",
+};
+
+const INHERIT_WORKSPACE_DEPENDENCY: Rule = Rule {
+    name: "inherit_workspace_dependency",
+    help: "a package the root `[workspace.dependencies]` declares is inherited with `workspace = true`, adding\n  \
+           features or `optional` as needed, not declared again in the member.",
+};
+
+const DUPLICATE_DEPENDENCY: Rule = Rule {
+    name: "duplicate_dependency",
+    help: "a package more than one member declares moves to the root `[workspace.dependencies]`, and each\n  \
+           member inherits it with `workspace = true`.",
+};
+
+const UNUSED_WORKSPACE_DEPENDENCY: Rule =
+    Rule { name: "unused_workspace_dependency", help: "no member inherits this root declaration; remove it." };
+
+const UNSHARED_WORKSPACE_DEPENDENCY: Rule = Rule {
+    name: "unshared_workspace_dependency",
+    help: "the root `[workspace.dependencies]` holds only what two or more members share. Move the declaration,\n  \
+           with its version and features, into the one member that uses it. Path dependencies on workspace\n  \
+           members, and packages a root `[patch]` overrides, are exempt.",
+};
+
+const WILDCARD_DEPENDENCY: Rule = Rule {
+    name: "wildcard_dependency",
+    help: "a registry dependency specifies a version other than `*`. Path and git dependencies are exempt.",
+};
 
 const SECTIONS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 
@@ -35,7 +69,7 @@ pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
                 } else {
                     diagnostics.push(member.diagnostic(
                         dependency,
-                        "missing_workspace_dependency",
+                        MISSING_WORKSPACE_DEPENDENCY,
                         format!("`{name}` has no declaration in [workspace.dependencies]"),
                     ));
                 }
@@ -45,7 +79,7 @@ pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
             if let Some(root_name) = root_packages.get(package) {
                 diagnostics.push(member.diagnostic(
                     dependency,
-                    "inherit_workspace_dependency",
+                    INHERIT_WORKSPACE_DEPENDENCY,
                     format!("`{package}` is declared in [workspace.dependencies] as `{root_name}`; inherit it with `workspace = true`"),
                 ));
             } else {
@@ -62,7 +96,7 @@ pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
             for (member, dependency) in declarations {
                 diagnostics.push(member.diagnostic(
                     dependency,
-                    "duplicate_dependency",
+                    DUPLICATE_DEPENDENCY,
                     format!("`{package}` is declared by {members}; move it to [workspace.dependencies] and inherit it with `workspace = true`"),
                 ));
             }
@@ -84,7 +118,7 @@ pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
         {
             diagnostics.push(root_manifest.diagnostic(
                 dependency,
-                "unshared_workspace_dependency",
+                UNSHARED_WORKSPACE_DEPENDENCY,
                 format!(
                     "workspace dependency `{name}` is only inherited by `{member}`; declare it in that member instead"
                 ),
@@ -92,14 +126,19 @@ pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
         } else if members.is_empty() {
             diagnostics.push(root_manifest.diagnostic(
                 dependency,
-                "unused_workspace_dependency",
+                UNUSED_WORKSPACE_DEPENDENCY,
                 format!("workspace dependency `{name}` is not inherited by any member"),
             ));
         }
     }
 
     diagnostics.sort_by(|left, right| {
-        (&left.path, left.span.byte_start, left.rule).cmp(&(&right.path, right.span.byte_start, right.rule))
+        (&left.path, left.line, left.column, left.rule.name).cmp(&(
+            &right.path,
+            right.line,
+            right.column,
+            right.rule.name,
+        ))
     });
     diagnostics
 }
@@ -142,7 +181,7 @@ fn check_wildcard(manifest: &Manifest, name: &str, dependency: &Item, diagnostic
     if version.is_none_or(|version| VersionReq::parse(version).is_ok_and(|req| req == VersionReq::STAR)) {
         diagnostics.push(manifest.diagnostic(
             dependency,
-            "wildcard_dependency",
+            WILDCARD_DEPENDENCY,
             format!("registry dependency `{name}` must specify a version other than `*`"),
         ));
     }
@@ -191,7 +230,7 @@ mod tests {
     }
 
     fn rules(diagnostics: &[Diagnostic]) -> Vec<&str> {
-        diagnostics.iter().map(|diagnostic| diagnostic.rule).collect()
+        diagnostics.iter().map(|diagnostic| diagnostic.rule.name).collect()
     }
 
     #[test]
@@ -244,7 +283,7 @@ sibling = { path = "../m0" }
         );
         let first = diagnostics.first().expect("duplicate diagnostic");
         assert_eq!(first.path, PathBuf::from("m0/Cargo.toml"));
-        assert_eq!((first.span.line_start, first.span.column_start), (2, 10), "diagnostic should point at the value");
+        assert_eq!((first.line, first.column), (2, 10), "diagnostic should point at the value");
         assert!(first.message.contains("`m0`, `m1`"), "message should list members: {}", first.message);
     }
 
@@ -371,18 +410,5 @@ unversioned = { features = ["extra"] }
             vec!["wildcard_dependency"; 4],
             "only unrestricted registry requirements should fail"
         );
-    }
-
-    #[test]
-    fn renders_cargo_json_messages() {
-        let diagnostics = run("", &["[dependencies]\nmissing = { workspace = true,\n  features = [\"x\"] }\n"]);
-        let message = diagnostics.first().expect("diagnostic").to_json();
-        assert_eq!(message["reason"], "compiler-message");
-        assert_eq!(message["package_id"], "path+file:///fixture#m0");
-        assert_eq!(message["message"]["code"]["code"], "missing_workspace_dependency");
-        let span = &message["message"]["spans"][0];
-        assert_eq!(span["file_name"], "m0/Cargo.toml");
-        assert_eq!((span["line_start"].as_u64(), span["line_end"].as_u64()), (Some(2), Some(3)));
-        assert_eq!(span["text"].as_array().map(Vec::len), Some(2), "every spanned line should be included");
     }
 }

@@ -8,6 +8,16 @@ use super::Unit;
 use super::in_src;
 use super::within;
 use crate::diagnostic::Diagnostic;
+use crate::diagnostic::Rule;
+
+const FOREIGN_REEXPORT: Rule = Rule {
+    name: "foreign_reexport",
+    help: "a `use` that is not private names only what its module or the modules inside it define, or a crate\n  \
+           from outside the workspace. Remove the re-export and name the item where it is defined; users of\n  \
+           another workspace crate depend on that crate. To keep it, put\n  \
+           `// lint: expect(foreign_reexport) <reason>` directly above the declaration, or above the name in a\n  \
+           `use` list.",
+};
 
 const EXPECT: &str = "lint: expect(foreign_reexport)";
 
@@ -28,16 +38,17 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
 
     let mut diagnostics = Vec::new();
     for ((file, line, column), (reexport, problem)) in places {
-        let Some(member) = sources.member(file) else { continue };
+        if sources.member(file).is_none() {
+            continue;
+        }
         let marked = sources.marked(file, reexport.item_line, line, EXPECT);
         let (rule, message) = match (problem, marked) {
-            (Some(problem), false) => ("foreign_reexport", format!("{problem}, or mark it with `// {EXPECT}`")),
+            (Some(problem), false) => (FOREIGN_REEXPORT, format!("{problem}, or mark it with `// {EXPECT}`")),
             (None, true) => (UNFULFILLED, format!("`// {EXPECT}` is not needed; remove the comment")),
             (Some(_), true) | (None, false) => continue,
         };
         let position = (line, column);
-        let name = &reexport.name;
-        diagnostics.push(member.diagnostic_at(PathBuf::from(file), sources.text(file), name, position, rule, message));
+        diagnostics.push(Diagnostic::at(PathBuf::from(file), position, rule, message));
     }
     diagnostics
 }

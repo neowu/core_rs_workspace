@@ -6,6 +6,13 @@ use super::UNFULFILLED;
 use super::Unit;
 use super::in_src;
 use crate::diagnostic::Diagnostic;
+use crate::diagnostic::Rule;
+
+const UNKNOWN_LINTS: Rule = Rule {
+    name: "unknown_lints",
+    help: "markers of these rules are comments, `// lint: expect(<rule>) <reason>`, and only the rules listed\n  \
+           have one. rustc and Clippy lints are excused with `#[expect(<lint>, reason = \"..\")]`.",
+};
 
 /// What a marker stands above.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,12 +102,14 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for marker in &markers {
         let Marker { file, line, column, text } = *marker;
-        let Some(member) = sources.member(file) else { continue };
+        if sources.member(file).is_none() {
+            continue;
+        }
         let known = MARKERS.iter().find(|(verb, rule, _)| text == format!("lint: {verb}({rule})"));
         let (rule, message) = match known {
             None => {
                 let all: Vec<String> = MARKERS.iter().map(|(verb, rule, _)| format!("`{verb}({rule})`")).collect();
-                ("unknown_lints", format!("`// {text}` names no rule; there are {}", all.join(", ")))
+                (UNKNOWN_LINTS, format!("`// {text}` names no rule; there are {}", all.join(", ")))
             }
             Some(_) if placed.contains(&(file, line, text)) => continue,
             Some((.., on)) => {
@@ -115,7 +124,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
             }
         };
         let position = (line, column);
-        diagnostics.push(member.diagnostic_at(PathBuf::from(file), sources.text(file), text, position, rule, message));
+        diagnostics.push(Diagnostic::at(PathBuf::from(file), position, rule, message));
     }
     diagnostics
 }

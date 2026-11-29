@@ -6,8 +6,5 @@ edition = "2024"
 [lib]
 doctest = false
 
-[dev-dependencies]
-serde_json.workspace = true
-
 [lints]
 workspace = true

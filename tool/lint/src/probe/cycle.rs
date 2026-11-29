@@ -7,7 +7,14 @@ use super::Sources;
 use super::UNFULFILLED;
 use super::Unit;
 use crate::diagnostic::Diagnostic;
-use crate::workspace::Manifest;
+use crate::diagnostic::Rule;
+
+const MODULE_CYCLE: Rule = Rule {
+    name: "module_cycle",
+    help: "sibling modules do not use each other in a circle. Cut the use the warning points at: move the item\n  \
+           to the module that uses it, or move what both need into a module both can use. To keep a use, put\n  \
+           `// lint: expect(module_cycle) <reason>` directly above its line.",
+};
 
 const EXPECT: &str = "lint: expect(module_cycle)";
 
@@ -42,7 +49,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
             let parent: Vec<String> = from[..shared].iter().map(|part| (*part).to_owned()).collect();
             let edge = from.get(shared).copied().zip(to.get(shared).copied());
             if is_marked {
-                let place = Marked { root: &unit.root, parent: parent.clone(), edge, column: used.column, name };
+                let place = Marked { root: &unit.root, parent: parent.clone(), edge, column: used.column };
                 marked.entry((&used.file, used.line)).or_default().push(place);
             }
             // a module and the modules inside it are read together
@@ -64,43 +71,34 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
                 file,
                 line: used.line,
                 column: used.column,
-                start: name.clone(),
                 item: name.clone(),
             });
             entry.mentions += 1;
             // reported at the first use in the file
             if file == entry.file && (used.line, used.column) < (entry.line, entry.column) {
                 (entry.line, entry.column) = (used.line, used.column);
-                entry.start.clone_from(name);
                 entry.item.clone_from(name);
             }
         }
     }
     let file = |index: usize| {
         let file = files[index];
-        Some((sources.member(file)?, Path::new(file), sources.text(file)))
+        sources.member(file).map(|_| Path::new(file))
     };
     let cycles = uses.into_iter().flat_map(|((_, parent), uses)| cycles(&parent, uses));
     let mut diagnostics: Vec<Diagnostic> = cycles.filter_map(|cycle| diagnostic(&cycle, file)).collect();
-    diagnostics.sort_by(|left, right| (&left.path, left.span.line_start).cmp(&(&right.path, right.span.line_start)));
+    diagnostics.sort_by(|left, right| (&left.path, left.line).cmp(&(&right.path, right.line)));
 
     for ((file, line), places) in marked {
         let in_circle = |place: &Marked<'_>| {
             let edges = edges.get(&(place.root, place.parent.clone()));
             place.edge.zip(edges).is_some_and(|((user, used), edges)| reaches(edges, used, user))
         };
-        let (Some(first), Some(member)) = (places.first(), sources.member(file)) else { continue };
+        let (Some(first), Some(_)) = (places.first(), sources.member(file)) else { continue };
         if !places.iter().any(in_circle) {
             let message = format!("`// {EXPECT}` is not needed, the use is not part of a circle; remove the comment");
             let position = (line, first.column);
-            diagnostics.push(member.diagnostic_at(
-                file.into(),
-                sources.text(file),
-                first.name,
-                position,
-                UNFULFILLED,
-                message,
-            ));
+            diagnostics.push(Diagnostic::at(file.into(), position, UNFULFILLED, message));
         }
     }
     diagnostics
@@ -115,7 +113,6 @@ struct Marked<'a> {
     parent: Vec<String>,
     edge: Option<(&'a str, &'a str)>,
     column: usize,
-    name: &'a str,
 }
 
 /// Whether `to` can be reached from `from` along the uses between siblings.
@@ -147,7 +144,6 @@ struct Use {
     file: usize,
     line: usize,
     column: usize,
-    start: String,
     /// What is used of the sibling, or nothing when the module itself is imported.
     item: String,
 }
@@ -163,29 +159,24 @@ struct Cycle {
     uses: Vec<Use>,
 }
 
-/// `file` gives the member, the path from the workspace root and the text of a use's file, by its index.
-fn diagnostic<'a>(
-    cycle: &Cycle,
-    file: impl Fn(usize) -> Option<(&'a Manifest, &'a Path, &'a str)>,
-) -> Option<Diagnostic> {
+/// `file` gives the path from the workspace root of a use's file, by its index, if a member holds it.
+fn diagnostic<'a>(cycle: &Cycle, file: impl Fn(usize) -> Option<&'a Path>) -> Option<Diagnostic> {
     let uses: Vec<String> = cycle
         .uses
         .iter()
         .filter_map(|step| {
             let Use { user, used, mentions, line, .. } = step;
             let item = if step.item.is_empty() { String::new() } else { format!("`{}`, ", step.item) };
-            let path = file(step.file)?.1.display();
+            let path = file(step.file)?.display();
             Some(format!("`{user}` uses `{used}` ({item}{mentions} mention(s), {path}:{line})"))
         })
         .collect();
     let first = cycle.uses.first()?;
-    let (member, path, text) = file(first.file)?;
-    Some(member.diagnostic_at(
+    let path = file(first.file)?;
+    Some(Diagnostic::at(
         path.to_path_buf(),
-        text,
-        &first.start,
         (first.line, first.column),
-        "module_cycle",
+        MODULE_CYCLE,
         format!(
             "modules `{}` in `{}` use each other in a circle: {}; cut one of the uses, or mark it with `// {EXPECT}`",
             cycle.members.join("`, `"),

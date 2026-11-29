@@ -5,6 +5,14 @@ use super::Sources;
 use super::Unit;
 use super::in_src;
 use crate::diagnostic::Diagnostic;
+use crate::diagnostic::Rule;
+
+const WILDCARD_MATCH: Rule = Rule {
+    name: "wildcard_match",
+    help: "a `match` on an enum of the workspace names its variants, so adding a variant makes the compiler\n  \
+           point at the match. Replace the catch-all arm with the variants it covers. For a match about a few\n  \
+           variants of a large enum, put `// lint: expect(wildcard_match) <reason>` directly above the arm.",
+};
 
 const EXPECT: &str = "lint: expect(wildcard_match)";
 
@@ -23,15 +31,16 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
 
     let mut diagnostics = Vec::new();
     for (file, line, column, to) in arms {
-        let Some(member) = sources.member(file) else { continue };
-        let text = sources.text(file);
+        if sources.member(file).is_none() {
+            continue;
+        }
         let arm = sources.name_at(&format!("{file}:{line}:{column}"));
         let message = format!(
             "`{arm}` takes every variant added to enum `{}` later; name the variants, or mark it with `// {EXPECT}`",
             sources.name_at(to)
         );
         let position = (line, column);
-        diagnostics.push(member.diagnostic_at(PathBuf::from(file), text, &arm, position, "wildcard_match", message));
+        diagnostics.push(Diagnostic::at(PathBuf::from(file), position, WILDCARD_MATCH, message));
     }
     diagnostics
 }

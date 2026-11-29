@@ -1,89 +1,37 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use serde_json::Value;
-use serde_json::json;
+/// A rule's name, and what it asks for and how it is excused: printed once per reported rule, so whoever reads a
+/// warning in another workspace can act on it without this source.
+#[derive(Clone, Copy)]
+pub(super) struct Rule {
+    pub(super) name: &'static str,
+    pub(super) help: &'static str,
+}
 
 pub(super) struct Diagnostic {
     /// Manifest or source file path relative to the workspace root, as rustc reports file names.
     pub(super) path: PathBuf,
-    pub(super) manifest_path: PathBuf,
-    pub(super) package_id: String,
-    pub(super) target: Value,
-    pub(super) span: Span,
-    pub(super) rule: &'static str,
+    /// Line and character column, both from 1.
+    pub(super) line: usize,
+    pub(super) column: usize,
+    pub(super) rule: Rule,
     pub(super) message: String,
-}
-
-pub(super) struct Span {
-    pub(super) byte_start: usize,
-    pub(super) byte_end: usize,
-    pub(super) line_start: usize,
-    pub(super) line_end: usize,
-    pub(super) column_start: usize,
-    pub(super) column_end: usize,
-    pub(super) lines: Vec<SpanLine>,
-}
-
-pub(super) struct SpanLine {
-    pub(super) text: String,
-    pub(super) highlight_start: usize,
-    pub(super) highlight_end: usize,
 }
 
 /// What a rule that reads one source file reports, before it is placed in the workspace.
 pub(super) struct Finding {
-    pub(super) rule: &'static str,
+    pub(super) rule: Rule,
     pub(super) message: String,
     pub(super) line: usize,
-    /// Columns of the highlight, from 1 and end exclusive; the whole line if none.
-    pub(super) columns: Option<(usize, usize)>,
+    /// From 1.
+    pub(super) column: usize,
 }
 
 impl Diagnostic {
-    /// Same shape as a `cargo --message-format=json` compiler message, so tools reading clippy output can read it.
-    pub(super) fn to_json(&self) -> Value {
-        let span = &self.span;
-        let text: Vec<Value> = span
-            .lines
-            .iter()
-            .map(|line| {
-                json!({
-                    "text": line.text,
-                    "highlight_start": line.highlight_start,
-                    "highlight_end": line.highlight_end,
-                })
-            })
-            .collect();
-        json!({
-            "reason": "compiler-message",
-            "package_id": self.package_id,
-            "manifest_path": self.manifest_path,
-            "target": self.target,
-            "message": {
-                "$message_type": "diagnostic",
-                "message": self.message,
-                "code": { "code": self.rule, "explanation": null },
-                "level": "warning",
-                "spans": [{
-                    "file_name": self.path,
-                    "byte_start": span.byte_start,
-                    "byte_end": span.byte_end,
-                    "line_start": span.line_start,
-                    "line_end": span.line_end,
-                    "column_start": span.column_start,
-                    "column_end": span.column_end,
-                    "is_primary": true,
-                    "text": text,
-                    "label": null,
-                    "suggested_replacement": null,
-                    "suggestion_applicability": null,
-                    "expansion": null,
-                }],
-                "children": [],
-                "rendered": format!("{self}\n"),
-            },
-        })
+    /// At a position the probe reports: line from 1, character column from 0.
+    pub(super) const fn at(path: PathBuf, (line, column): (usize, usize), rule: Rule, message: String) -> Self {
+        Self { path, line, column: column + 1, rule, message }
     }
 }
 
@@ -92,11 +40,11 @@ impl fmt::Display for Diagnostic {
         write!(
             f,
             "warning[{}]: {}\n  --> {}:{}:{}",
-            self.rule,
+            self.rule.name,
             self.message,
             self.path.display(),
-            self.span.line_start,
-            self.span.column_start
+            self.line,
+            self.column
         )
     }
 }

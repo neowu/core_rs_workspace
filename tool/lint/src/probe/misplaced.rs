@@ -11,6 +11,14 @@ use super::in_src;
 use super::visibility::written;
 use super::within;
 use crate::diagnostic::Diagnostic;
+use crate::diagnostic::Rule;
+
+const MISPLACED_ITEM: Rule = Rule {
+    name: "misplaced_item",
+    help: "a function, constant or static used by only one other module, needing nothing private to its own,\n  \
+           moves to that module and becomes private there. If it is grouped here on purpose, put\n  \
+           `// lint: expect(misplaced_item) <reason>` directly above it.",
+};
 
 const EXPECT: &str = "lint: expect(misplaced_item)";
 
@@ -111,7 +119,9 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
 
     let mut diagnostics = Vec::new();
     for (def, root) in items {
-        let Some(member) = sources.member(&def.file) else { continue };
+        if sources.member(&def.file).is_none() {
+            continue;
+        }
         let kept = value(def) && tables.contains(&(*root, def.module.as_str()));
         let user = movable.get(def.key.as_str()).filter(|_| !kept);
         let marked = sources.marked(&def.file, def.item_line, def.line, EXPECT);
@@ -125,7 +135,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
                     join("crate", user),
                     join("crate", &def.module),
                 );
-                ("misplaced_item", message)
+                (MISPLACED_ITEM, message)
             }
             None if marked => {
                 let message = format!("`// {EXPECT}` on {} `{}` is not needed; remove the comment", def.kind, def.name);
@@ -134,8 +144,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
             _ => continue,
         };
         let position = (def.line, def.column);
-        let text = sources.text(&def.file);
-        diagnostics.push(member.diagnostic_at(PathBuf::from(&def.file), text, &def.name, position, rule, message));
+        diagnostics.push(Diagnostic::at(PathBuf::from(&def.file), position, rule, message));
     }
     diagnostics
 }

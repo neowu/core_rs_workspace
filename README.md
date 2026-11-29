@@ -71,9 +71,8 @@ lint = "run --quiet -p xtask -- lint"
 Then run:
 
 ```sh
-cargo lint                         # workspace checks + clippy
-cargo lint --custom-only           # workspace checks only
-cargo lint --message-format=json   # clippy-compatible JSON for IDEs
+cargo lint                 # workspace checks + clippy
+cargo lint --custom-only   # workspace checks only
 ```
 
 The lint must be started through `cargo run` (the alias does this), since it locates the workspace from the `xtask` member's runtime environment.

@@ -20,6 +20,7 @@ use toml_edit::Document;
 use toml_edit::Item;
 
 use super::diagnostic::Diagnostic;
+use super::diagnostic::Rule;
 use super::workspace::Manifest;
 use super::workspace::Workspace;
 
@@ -32,7 +33,12 @@ mod visibility;
 mod wildcard;
 
 /// The rule of a marker that excuses nothing, as rustc names an `#[expect]` that is not met.
-const UNFULFILLED: &str = "unfulfilled_lint_expectations";
+const UNFULFILLED: Rule = Rule {
+    name: "unfulfilled_lint_expectations",
+    help: "a `// lint:` marker must excuse something, like `#[expect]`. It goes in the comment block directly\n  \
+           above the item, field, match arm or `use` its rule would report, and is removed once the rule no\n  \
+           longer reports there.",
+};
 
 /// The files the probe is built from; a change to any of them starts a new cache.
 const PROBE_FILES: [&str; 5] = ["rust-toolchain.toml", "Cargo.toml", "Cargo.lock", "build.rs", "src/main.rs"];

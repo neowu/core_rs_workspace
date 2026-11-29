@@ -6,15 +6,22 @@ use syn::Item;
 use syn::spanned::Spanned as _;
 
 use super::diagnostic::Finding;
+use super::diagnostic::Rule;
 use super::test_module::cfg_test;
+
+const FILE_TOO_LONG: Rule = Rule {
+    name: "file_too_long",
+    help: "split the file into modules. Top-level `#[cfg(test)]` items are not counted, so unit tests stay\n  \
+           inline in `#[cfg(test)] mod tests`. There is no exception.",
+};
 
 pub(super) fn check(source: &str, file: &File, max_lines: usize) -> Option<Finding> {
     let (line, count) = overflow(source, file, max_lines)?;
     Some(Finding {
-        rule: "file_too_long",
+        rule: FILE_TOO_LONG,
         message: format!("file has {count} lines excluding `#[cfg(test)]` items, more than the limit of {max_lines}"),
         line,
-        columns: None,
+        column: 1,
     })
 }
 

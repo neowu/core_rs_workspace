@@ -2,38 +2,27 @@ use std::env;
 use std::path::Path;
 use std::process::Command;
 
-use serde_json::Value;
-
 /// Runs `cargo lint --custom-only` on the workspace in assets/ and compares `rule file:line:column message`, sorted.
 #[test]
 fn reports_what_the_compiler_resolved() {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
     let output = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["run", "--quiet", "-p", "xtask", "--", "lint", "--custom-only", "--message-format=json"])
+        .args(["run", "--quiet", "-p", "xtask", "--", "lint", "--custom-only"])
         .env("CARGO_TARGET_DIR", Path::new(env!("CARGO_TARGET_TMPDIR")).join("lint_test"))
         .current_dir(assets)
         .output()
         .unwrap();
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains(r#""reason":"build-finished""#), "{}", String::from_utf8_lossy(&output.stderr));
-    let mut diagnostics: Vec<String> = stdout
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).unwrap())
-        .filter(|message| message["reason"] == "compiler-message")
-        .map(|message| {
-            let message = &message["message"];
-            let span = &message["spans"][0];
-            let text = message["message"].as_str().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("custom lint warning(s)"), "{stderr}");
+    let mut diagnostics = Vec::new();
+    let mut lines = stderr.lines();
+    while let Some(line) = lines.next() {
+        if let Some((rule, text)) = line.strip_prefix("warning[").and_then(|warning| warning.split_once("]: ")) {
+            let place = lines.next().and_then(|line| line.strip_prefix("  --> ")).unwrap();
             let text = text.split(", or mark").next().unwrap();
-            format!(
-                "{} {}:{}:{} {text}",
-                message["code"]["code"].as_str().unwrap(),
-                span["file_name"].as_str().unwrap(),
-                span["line_start"],
-                span["column_start"]
-            )
-        })
-        .collect();
+            diagnostics.push(format!("{rule} {place} {text}"));
+        }
+    }
     diagnostics.sort();
 
     assert_eq!(
@@ -86,4 +75,10 @@ fn reports_what_the_compiler_resolved() {
             "wildcard_match app/src/main.rs:68:9 `rest` takes every variant added to enum `Kind` later; name the variants",
         ]
     );
+
+    // each reported rule is explained once, so the reader does not need the lint source
+    for diagnostic in &diagnostics {
+        let rule = diagnostic.split(' ').next().unwrap();
+        assert_eq!(stderr.matches(&format!("\nhelp[{rule}]:\n")).count(), 1, "{rule}\n{stderr}");
+    }
 }

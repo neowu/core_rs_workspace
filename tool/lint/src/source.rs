@@ -4,9 +4,6 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use super::diagnostic::Diagnostic;
-use super::diagnostic::Finding;
-use super::diagnostic::Span;
-use super::diagnostic::SpanLine;
 use super::file_length;
 use super::test_module;
 use super::workspace::Workspace;
@@ -27,10 +24,8 @@ pub(super) fn check(workspace: &Workspace, max_lines: usize) -> Result<Vec<Diagn
             for finding in findings {
                 diagnostics.push(Diagnostic {
                     path: file.strip_prefix(&workspace.root).unwrap_or(&file).to_path_buf(),
-                    manifest_path: member.absolute_path.clone(),
-                    package_id: member.package.id.clone(),
-                    target: member.package.target.clone(),
-                    span: span(&source, &finding),
+                    line: finding.line,
+                    column: finding.column,
                     rule: finding.rule,
                     message: finding.message,
                 });
@@ -54,43 +49,4 @@ fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>
         }
     }
     Ok(())
-}
-
-fn span(source: &str, finding: &Finding) -> Span {
-    let line = finding.line;
-    let text = source.lines().nth(line - 1).unwrap_or_default();
-    let (column_start, column_end) = finding.columns.unwrap_or_else(|| (1, text.chars().count() + 1));
-    let line_start: usize = source.split_inclusive('\n').take(line - 1).map(str::len).sum();
-    let bytes = |column: usize| -> usize { text.chars().take(column - 1).map(char::len_utf8).sum() };
-    Span {
-        byte_start: line_start + bytes(column_start),
-        byte_end: line_start + bytes(column_end),
-        line_start: line,
-        line_end: line,
-        column_start,
-        column_end,
-        lines: vec![SpanLine { text: text.to_owned(), highlight_start: column_start, highlight_end: column_end }],
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Finding;
-    use super::span;
-
-    #[test]
-    fn span_of_a_name() {
-        let finding = Finding { rule: "rule", message: String::new(), line: 2, columns: Some((4, 6)) };
-        let span = span("// é\nfn é1() {}\n", &finding);
-        assert_eq!((span.byte_start, span.byte_end), (9, 12));
-        assert_eq!((span.line_start, span.column_start, span.column_end), (2, 4, 6));
-    }
-
-    #[test]
-    fn span_of_a_line() {
-        let finding = Finding { rule: "rule", message: String::new(), line: 2, columns: None };
-        let span = span("fn a() {}\nfn b() {}\n", &finding);
-        assert_eq!((span.byte_start, span.byte_end), (10, 19));
-        assert_eq!((span.column_start, span.column_end), (1, 10));
-    }
 }

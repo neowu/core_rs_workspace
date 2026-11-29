@@ -35,15 +35,13 @@ The probe rules are tested end to end instead, by `test/lint_test`: it runs `car
 on a small workspace of real sources in its `assets/` and compares the diagnostics, so facts are never
 written by hand.
 
-`--message-format=json` emits the same JSON line stream as
-`cargo clippy --message-format=json` on stdout, so IDEs and tools that read Clippy
-output can read repository checks too. Repository diagnostics are
-`compiler-message` entries with the rule as the diagnostic code and the manifest,
-or source file, relative to the workspace root, as the span file. Diagnostics on the root
-manifest are attributed to the wrapper (`xtask`) package, since a virtual manifest has no
-package. Clippy's own `build-finished` message is replaced by one final
-`build-finished` whose `success` covers both phases. The default
-`--message-format=human` prints rustc-style diagnostics to stderr.
+Diagnostics are printed to stderr in rustc style, with the rule as the code and the manifest or source
+file relative to the workspace root. They end with one `help[<rule>]` block per reported rule: what the
+rule asks for, the usual fix, and its marker if it has one. Other workspaces get `lint` from git, and
+their agents should act on a warning without reading its source. The text is kept beside each rule in the code.
+
+There is no JSON output for editors: every run checks the whole workspace, with the probe on top of
+Clippy, which is too much for each save.
 
 ## Dependency layout
 

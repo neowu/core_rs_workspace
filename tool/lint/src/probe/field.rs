@@ -10,6 +10,14 @@ use super::Unit;
 use super::in_src;
 use super::within;
 use crate::diagnostic::Diagnostic;
+use crate::diagnostic::Rule;
+
+const FIELD_WRITE: Rule = Rule {
+    name: "field_write",
+    help: "the struct is marked `// lint: enforce(field_write)` because its fields must agree, so a function\n  \
+           outside its module changes it in at most one place. Move the changes into a method of the struct.\n  \
+           There is no exception.",
+};
 
 const ENFORCE: &str = "lint: enforce(field_write)";
 
@@ -49,10 +57,12 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
 
     let mut diagnostics = Vec::new();
     for ((from, owner), places) in changes {
-        let (Some(&(file, line, column, field)), Some((owner, _))) = (places.first(), defs.get(owner)) else {
+        let (Some(&(file, line, column, _)), Some((owner, _))) = (places.first(), defs.get(owner)) else {
             continue;
         };
-        let Some(member) = sources.member(file) else { continue };
+        if sources.member(file).is_none() {
+            continue;
+        }
         if places.len() < 2 {
             continue;
         }
@@ -68,14 +78,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
             owner = owner.name,
         );
         let position = (line, column);
-        diagnostics.push(member.diagnostic_at(
-            PathBuf::from(file),
-            sources.text(file),
-            field,
-            position,
-            "field_write",
-            message,
-        ));
+        diagnostics.push(Diagnostic::at(PathBuf::from(file), position, FIELD_WRITE, message));
     }
 
     diagnostics
