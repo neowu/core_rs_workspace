@@ -1,5 +1,6 @@
 use framework::exception;
 use framework::exception::Exception;
+use framework::http::APPLICATION_JSON;
 use framework::http::HeaderName;
 use framework::http::HttpClient;
 use framework::http::HttpClientConfig;
@@ -12,7 +13,7 @@ pub(crate) async fn import(kibana_uri: &str, objects: String) -> Result<(), Exce
         HttpRequest::new(Method::POST, format!("{kibana_uri}/api/saved_objects/_bulk_create?overwrite=true"))?;
     request.header(HeaderName::from_static("kbn-xsrf"), "true")?;
     // request.headers.insert(HeaderName::from_static("osd-xsrf"), "true".to_string());
-    request.body(objects, "application/json");
+    request.body(objects, APPLICATION_JSON);
 
     let response = http_client.execute(request).await?;
     if response.status == 200 {

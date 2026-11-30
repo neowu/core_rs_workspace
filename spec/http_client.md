@@ -31,7 +31,9 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
   an explicit port must be a valid u16 (`http::Uri` doesn't check it); the url is parsed in
   `HttpRequest::new`, which returns an error for an invalid url, so it fails before sending.
 - `HttpRequest.headers` is public for raw values (repeated or non-UTF-8); `header()` is the validated
-  shortcut that replaces.
+  shortcut that replaces. `body(body, content_type)` takes a `HeaderValue`; the common content types
+  (`APPLICATION_JSON`, `TEXT_PLAIN`, `TEXT_HTML`, `TEXT_EVENT_STREAM`) are consts in `http`, shared by the
+  client and the web server.
 - `HttpResponse.headers` is the response `HeaderMap` as received: repeated headers (e.g. `set-cookie`)
   are kept, and a non-UTF-8 header value doesn't fail the request.
 - `HttpResponse.body` is the raw `Bytes`, binary safe; `text()` fails if it's not UTF-8. `#[api]`

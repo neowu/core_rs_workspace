@@ -50,7 +50,7 @@ pub(crate) fn dump() -> String {
     };
     let mut dump = format!("date={}\n", timestamp.to_rfc3339());
     for (key, value) in &latest.stats {
-        write_str!(dump, "{key}={value}");
+        write_str!(dump, "{key}={value}\n");
     }
     dump
 }

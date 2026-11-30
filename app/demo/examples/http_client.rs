@@ -42,7 +42,7 @@ async fn test_https() -> Result<(), Exception> {
 async fn test_http() -> Result<(), Exception> {
     let http_client = HttpClient::new(HttpClientConfig::default());
     let mut request = HttpRequest::new(Method::GET, "http://localhost:8080/long")?;
-    // request.body("{some json}".to_owned(), "application/json".to_owned());
+    // request.body("{some json}".to_owned(), APPLICATION_JSON);
     // request.headers.insert(header::USER_AGENT, "Rust".to_string());
 
     let _response = http_client.execute(request).await?;

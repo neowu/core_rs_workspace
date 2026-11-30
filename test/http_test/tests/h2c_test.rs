@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use framework::exception::Exception;
+use framework::http::APPLICATION_JSON;
 use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::json;
@@ -43,7 +44,7 @@ async fn h2c() -> Result<(), Exception> {
     let (server_ref, h2c_ref) = (&server, &h2c);
     let requests = (0..50).map(|i| async move {
         let mut request = HttpRequest::new(Method::POST, server_ref.url("/greet"))?;
-        request.body(json::to_json(&GreetRequest { name: i.to_string() })?, "application/json");
+        request.body(json::to_json(&GreetRequest { name: i.to_string() })?, APPLICATION_JSON);
         let response = h2c_ref.execute(request).await?;
         let body: GreetResponse = json::from_json(response.text()?)?;
         assert_eq!(body.greeting, format!("hello, {i}"));

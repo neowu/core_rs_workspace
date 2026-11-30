@@ -13,6 +13,8 @@ use framework::http::EventSource;
 use framework::http::HeaderName;
 use framework::http::HttpRequest;
 use framework::http::Method;
+use framework::http::TEXT_EVENT_STREAM;
+use framework::http::TEXT_PLAIN;
 use framework::http::header;
 use framework::json;
 use framework::web::request::Request;
@@ -157,7 +159,7 @@ async fn sse() -> Result<(), Exception> {
         request.header(HeaderName::from_static("last-event-id"), "0")?;
         let response = client.execute(request).await?;
         assert_eq!(response.status, 200);
-        assert_eq!(response.headers[header::CONTENT_TYPE], "text/event-stream");
+        assert_eq!(response.headers[header::CONTENT_TYPE], TEXT_EVENT_STREAM);
         assert_eq!(response.headers[header::CACHE_CONTROL], "no-cache");
         assert!(response.headers.get(header::CONTENT_LENGTH).is_none());
         // the stream ends when the handler returns
@@ -177,7 +179,7 @@ async fn sse() -> Result<(), Exception> {
         // HEAD doesn't run the sse handler, it would signal "hold" before "ticks" below
         let response = execute(client, Method::HEAD, server.url("/hold")).await?;
         assert_eq!(response.status, 200);
-        assert_eq!(response.headers[header::CONTENT_TYPE], "text/event-stream");
+        assert_eq!(response.headers[header::CONTENT_TYPE], TEXT_EVENT_STREAM);
         assert!(response.body.is_empty());
 
         // client disconnect drops the handler
@@ -204,7 +206,7 @@ async fn sse() -> Result<(), Exception> {
     let client = &http_client(false);
     let publish = async |message: &str| {
         let mut request = HttpRequest::new(Method::POST, server.url("/publish"))?;
-        request.body(message.to_owned(), "text/plain");
+        request.body(message.to_owned(), TEXT_PLAIN);
         Ok::<_, Exception>(client.execute(request).await?.text()?.to_owned())
     };
     let mut source = client.sse(HttpRequest::new(Method::GET, server.url("/subscribe"))?).await?;

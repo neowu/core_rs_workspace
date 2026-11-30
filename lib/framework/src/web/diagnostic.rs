@@ -4,6 +4,7 @@ use bytes::Bytes;
 use http::Method;
 
 use crate::exception::Exception;
+use crate::http::TEXT_PLAIN;
 use crate::log::inflight;
 use crate::metrics;
 use crate::runtime;
@@ -12,7 +13,7 @@ use crate::web::response::Response;
 use crate::web::router::Router;
 
 async fn action(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
-    Ok(Response::chunks(inflight::dump().map(Bytes::from)))
+    Ok(Response::chunks(inflight::dump().map(Bytes::from), TEXT_PLAIN))
 }
 
 // not spawn_blocking, the dump has to work when the blocking pool is stuck

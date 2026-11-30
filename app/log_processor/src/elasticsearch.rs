@@ -3,6 +3,7 @@ use std::fmt::Debug;
 
 use framework::exception;
 use framework::exception::Exception;
+use framework::http::APPLICATION_JSON;
 use framework::http::HttpClient;
 use framework::http::HttpClientConfig;
 use framework::http::HttpRequest;
@@ -36,7 +37,7 @@ impl Elasticsearch {
         log!("put index template, name={name}");
         let uri = &self.uri;
         let mut request = HttpRequest::new(Method::PUT, format!("{uri}/_index_template/{name}"))?;
-        request.body(template, "application/json");
+        request.body(template, APPLICATION_JSON);
         let response = self.client.execute(request).await?;
         if response.status != 200 {
             return Err(exception!(format!("failed to create index template, name={name}")));
@@ -67,7 +68,7 @@ impl Elasticsearch {
             count += 1;
         }
         stats!(es_write_docs = count, es_write_bytes = body.len());
-        request.body(body, "application/json");
+        request.body(body, APPLICATION_JSON);
 
         let response = self.client.execute(request).await?;
         if response.status != 200 {

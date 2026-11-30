@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
+use framework::http::APPLICATION_JSON;
 use framework::http::HeaderName;
 use framework::http::HttpClient;
 use framework::http::HttpClientConfig;
@@ -94,7 +95,7 @@ impl Target {
         };
         let mut request = if let Some(body) = body {
             let mut request = request(Method::POST, &format!("{}{path}", args.url));
-            request.body(body.expect("failed to serialize body"), "application/json");
+            request.body(body.expect("failed to serialize body"), APPLICATION_JSON);
             request
         } else {
             request(Method::GET, &format!("{}{path}?id={ID}", args.url))
@@ -255,7 +256,7 @@ async fn verify(client: &HttpClient, target: &Target, args: &Args) {
 /// Drops and recreates the table, so every db run starts from the same state.
 async fn init_db(client: &HttpClient, base_url: &str, rows: i64) {
     let mut request = request(Method::PUT, &format!("{base_url}/benchmark/init_db"));
-    request.body(serde_json::to_string(&InitDbRequest { rows }).expect("failed to serialize body"), "application/json");
+    request.body(serde_json::to_string(&InitDbRequest { rows }).expect("failed to serialize body"), APPLICATION_JSON);
     let body = execute(client, request).await;
     let response: InitDbResponse = serde_json::from_str(&body).expect("failed to parse init_db response");
     println!("db initialized, rows={}", response.rows);

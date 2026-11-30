@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 
 use crate::api::ErrorResponse;
 use crate::exception::Exception;
+use crate::http::APPLICATION_JSON;
 use crate::http::HttpClient;
 use crate::http::HttpRequest;
 use crate::http::HttpResponse;
@@ -59,7 +60,7 @@ impl ApiClient {
             HttpRequest::new(method, url)?
         } else {
             let mut http_request = HttpRequest::new(method, format!("{}{path}", self.api_url))?;
-            http_request.body(json::to_json(&request)?, "application/json");
+            http_request.body(json::to_json(&request)?, APPLICATION_JSON);
             http_request
         };
         link_context(&mut http_request)?;
@@ -89,7 +90,7 @@ where
         // empty body (204) deserializes to ()
         json::from_json(if body.is_empty() { "null" } else { &body })
     } else if let Some(content_type) = response.headers.get(header::CONTENT_TYPE)
-        && content_type == "application/json"
+        && content_type == APPLICATION_JSON
         && let Ok(error) = json::from_json::<ErrorResponse>(&body)
     {
         if let Some(ref code) = error.code {

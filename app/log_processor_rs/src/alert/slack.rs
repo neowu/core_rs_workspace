@@ -1,6 +1,7 @@
 use framework::exception;
 use framework::exception::Exception;
 use framework::exception::Severity;
+use framework::http::APPLICATION_JSON;
 use framework::http::HttpClient;
 use framework::http::HttpClientConfig;
 use framework::http::HttpRequest;
@@ -53,7 +54,7 @@ impl SlackClient {
 
         let mut request = HttpRequest::new(Method::POST, "https://slack.com/api/chat.postMessage")?;
         request.header(header::AUTHORIZATION, &format!("Bearer {}", self.token))?;
-        request.body(body, "application/json");
+        request.body(body, APPLICATION_JSON);
 
         let response = self.client.execute(request).await?;
         let response_body = response.text()?;

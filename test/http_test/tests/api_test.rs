@@ -5,6 +5,7 @@ use framework::exception;
 use framework::exception::Exception;
 use framework::exception::Severity;
 use framework::exception::error_code;
+use framework::http::APPLICATION_JSON;
 use framework::http::Method;
 use framework::http::header;
 use framework::json;
@@ -96,7 +97,7 @@ async fn api() -> Result<(), Exception> {
 
     let response = execute(&http1, Method::POST, server.url("/api/fail")).await?;
     assert_eq!(response.status, 500);
-    assert_eq!(response.headers[header::CONTENT_TYPE], "application/json");
+    assert_eq!(response.headers[header::CONTENT_TYPE], APPLICATION_JSON);
     let error: ErrorResponse = json::from_json(response.text()?)?;
     assert_eq!(error.severity, Severity::Warn);
     assert_eq!(error.code.as_deref(), Some("TEST_FAILURE"));

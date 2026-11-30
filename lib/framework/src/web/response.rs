@@ -23,14 +23,14 @@ use tokio_util::io::ReaderStream;
 use crate::api::ErrorResponse;
 use crate::exception::Exception;
 use crate::exception::error_code;
+use crate::http::APPLICATION_JSON;
+use crate::http::TEXT_EVENT_STREAM;
+use crate::http::TEXT_HTML;
+use crate::http::TEXT_PLAIN;
 use crate::json;
 use crate::web::sse::SseBody;
 use crate::web::sse::SseChannel;
 
-const APPLICATION_JSON: HeaderValue = HeaderValue::from_static("application/json");
-const TEXT_PLAIN: HeaderValue = HeaderValue::from_static("text/plain; charset=utf-8");
-const TEXT_HTML: HeaderValue = HeaderValue::from_static("text/html; charset=utf-8");
-const TEXT_EVENT_STREAM: HeaderValue = HeaderValue::from_static("text/event-stream");
 const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
 
 pub struct Response {
@@ -73,6 +73,13 @@ impl Response {
         Response { status: StatusCode::OK, headers, body: Body::Full(body.into()) }
     }
 
+    // 200 with `content_type`, each chunk is produced when the connection is ready to write it
+    pub(crate) fn chunks(chunks: impl Iterator<Item = Bytes> + Send + 'static, content_type: HeaderValue) -> Response {
+        let mut headers = HeaderMap::with_capacity(1);
+        headers.insert(header::CONTENT_TYPE, content_type);
+        Response { status: StatusCode::OK, headers, body: Body::Chunks(Box::new(chunks)) }
+    }
+
     /// 200 `text/event-stream`, after the http action `handler` runs as the `sse` action for the whole stream:
     /// the stream ends when it returns, it is dropped when the stream closes (client disconnected or shutdown).
     /// Reject the request (e.g. auth) by returning an error from the controller before this.
@@ -111,13 +118,6 @@ impl Response {
         // limit to the stat length, a growing file must not exceed content-length
         let stream = ReaderStream::with_capacity(File::from_std(file).take(length), 64 * 1024);
         Response { status: StatusCode::OK, headers: HeaderMap::new(), body: Body::File { stream, remaining: length } }
-    }
-
-    // 200 `text/plain; charset=utf-8`, each chunk is produced when the connection is ready to write it
-    pub(crate) fn chunks(chunks: impl Iterator<Item = Bytes> + Send + 'static) -> Response {
-        let mut headers = HeaderMap::with_capacity(1);
-        headers.insert(header::CONTENT_TYPE, TEXT_PLAIN);
-        Response { status: StatusCode::OK, headers, body: Body::Chunks(Box::new(chunks)) }
     }
 
     // json body without logging, the exception is already logged with the action

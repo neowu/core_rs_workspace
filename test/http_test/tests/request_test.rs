@@ -5,11 +5,14 @@ use framework::exception;
 use framework::exception::Exception;
 use framework::exception::Severity;
 use framework::exception::error_code;
+use framework::http::APPLICATION_JSON;
 use framework::http::HeaderName;
 use framework::http::HeaderValue;
 use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::http::StatusCode;
+use framework::http::TEXT_HTML;
+use framework::http::TEXT_PLAIN;
 use framework::http::header;
 use framework::json;
 use framework::network::hostname;
@@ -94,13 +97,13 @@ async fn request_response() -> Result<(), Exception> {
     let client = &http_client(false);
     let json_request = |method, path, body: &str| {
         let mut request = HttpRequest::new(method, server.url(path))?;
-        request.body(body.to_owned(), "application/json");
+        request.body(body.to_owned(), APPLICATION_JSON);
         Ok::<_, Exception>(request)
     };
 
     let response = execute(client, Method::GET, server.url("/greet?name=world+%26+friends")).await?;
     assert_eq!(response.status, 200);
-    assert_eq!(response.headers[header::CONTENT_TYPE], "application/json");
+    assert_eq!(response.headers[header::CONTENT_TYPE], APPLICATION_JSON);
     let body: GreetResponse = json::from_json(response.text()?)?;
     assert_eq!(body.greeting, "hello, world & friends");
 
@@ -118,9 +121,9 @@ async fn request_response() -> Result<(), Exception> {
     assert_eq!(body.greeting, "hello, 世界");
 
     let mut request = HttpRequest::new(Method::POST, server.url("/echo"))?;
-    request.body("hello\n世界".to_owned(), "text/plain");
+    request.body("hello\n世界".to_owned(), TEXT_PLAIN);
     let response = client.execute(request).await?;
-    assert_eq!(response.headers[header::CONTENT_TYPE], "text/plain; charset=utf-8");
+    assert_eq!(response.headers[header::CONTENT_TYPE], TEXT_PLAIN);
     assert_eq!(response.text()?, "hello\n世界");
 
     let mut request = HttpRequest::new(Method::GET, server.url("/whoami?a=1&b"))?;
@@ -134,9 +137,9 @@ async fn request_response() -> Result<(), Exception> {
     assert_eq!(response.text()?, "108.0.0.1|abc def|test-agent|a=1&b");
 
     let mut request = HttpRequest::new(Method::POST, server.url("/inspect?a=1"))?;
-    request.body("abc".to_owned(), "application/octet-stream");
+    request.body("abc".to_owned(), HeaderValue::from_static("application/octet-stream"));
     let response = client.execute(request).await?;
-    assert_eq!(response.headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+    assert_eq!(response.headers[header::CONTENT_TYPE], TEXT_HTML);
     assert_eq!(response.text()?, "<p>POST /inspect /inspect?a=1 3</p>");
 
     let mut request = HttpRequest::new(Method::GET, server.url("/whoami"))?;

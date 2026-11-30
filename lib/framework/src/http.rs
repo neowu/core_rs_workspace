@@ -52,6 +52,11 @@ pub use sse::Event;
 pub use sse::EventSource;
 mod tls;
 
+pub const APPLICATION_JSON: HeaderValue = HeaderValue::from_static("application/json");
+pub const TEXT_PLAIN: HeaderValue = HeaderValue::from_static("text/plain; charset=utf-8");
+pub const TEXT_HTML: HeaderValue = HeaderValue::from_static("text/html; charset=utf-8");
+pub const TEXT_EVENT_STREAM: HeaderValue = HeaderValue::from_static("text/event-stream");
+
 const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 // bound sockets kept after a burst of concurrent http1 requests
 const POOL_MAX_IDLE_PER_ORIGIN: usize = 32;
@@ -172,9 +177,9 @@ impl HttpRequest {
         Ok(())
     }
 
-    pub fn body(&mut self, body: String, content_type: &'static str) {
+    pub fn body(&mut self, body: String, content_type: HeaderValue) {
         self.body = Some(Bytes::from(body));
-        self.headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+        self.headers.insert(header::CONTENT_TYPE, content_type);
     }
 }
 
@@ -311,7 +316,7 @@ impl HttpClient {
 
     pub async fn sse(&self, mut request: HttpRequest) -> Result<EventSource, Exception> {
         let _span = span!("http");
-        request.headers.insert(header::ACCEPT, HeaderValue::from_static("text/event-stream"));
+        request.headers.insert(header::ACCEPT, TEXT_EVENT_STREAM);
 
         // timeout only covers until response headers, the event stream is long lived
         // http1 connection is not returned to pool, it closes after stream ends
