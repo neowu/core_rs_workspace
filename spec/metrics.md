@@ -24,6 +24,24 @@ and excludes health checks. A request leaves the count when its response is retu
 response body transmission finishes. Open connections and streaming downloads/SSE are not counted;
 see [`http_server.md`](http_server.md). Open SSE streams are counted separately as `active_sse_streams`.
 
+## `GET /_sys/stats` shows the latest record
+
+Served by `web::diagnostic::routes()` on the sys http server, see [`http_server.md`](http_server.md).
+Plain text, the record's `date` then one `key=value` per stat, so up to 5s old; no `info`, no error.
+
+```
+date=2026-11-30T08:00:05.123Z
+container_cpu_usage=3
+active_http_requests=2
+```
+
+It does not read the stats itself: reading resets the window (cpu time delta, `Counter::max()`), so a
+request would take the peak out of the next record, and a value over a few milliseconds says nothing.
+The collector copies each record's stats into a static behind a mutex, locked once per record and
+once per request, into a reused buffer with borrowed keys, so nothing is allocated and counters and
+request handling pay nothing. Until the first record, or when no metrics were added, it says so.
+Live cpu, memory, network and runtime readings are `GET /_sys/runtime`: [`runtime.md`](runtime.md).
+
 ## Framework stats
 
 | key | source | meaning |

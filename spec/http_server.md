@@ -131,7 +131,7 @@ extractors, per request handler clones and a tower middleware stack the framewor
   `max_forwarded_ips = 0` uses the peer address. Never resolves DNS.
 - `client_ip` is for logging / business use only, never for access control.
 - `/_sys/` is reserved for operation endpoints, the underscore keeps it from colliding with app paths (`PUT /_sys/job/trigger`, `GET /_sys/action` see
-  [action_inflight.md](action_inflight.md), `GET /_sys/thread` see [thread_dump.md](thread_dump.md)). They
+  [action_inflight.md](action_inflight.md), `GET /_sys/thread` see [thread_dump.md](thread_dump.md), `GET /_sys/stats` see [metrics.md](metrics.md), `GET /_sys/runtime` see [runtime.md](runtime.md)). They
   have no access control of their own: the app serves them from a second `HttpServer` bound to loopback
   (`127.0.0.1:8081`), never merged into the app router. Isolation is the listener, not a per request check,
   so nothing depends on peer address or `x-forwarded-for` and the app server pays nothing. Operation calls

@@ -1,4 +1,6 @@
+use std::borrow::Cow;
 use std::fs;
+use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -19,8 +21,39 @@ use crate::log::id_generator;
 use crate::metrics::Metrics;
 use crate::number::parse_u64;
 use crate::time::DateTime;
+use crate::write_str;
 
 type Collector = Box<dyn Fn(&mut Metrics) + Send>;
+
+// stats of the latest record, for `GET /_sys/stats`. the endpoint cannot run the collectors itself,
+// reading a stat resets its window (cpu time delta, `Counter::max()`) and would take it from the record
+static LATEST: Mutex<Latest> = Mutex::new(Latest { timestamp: None, stats: Vec::new() });
+
+struct Latest {
+    timestamp: Option<DateTime>,
+    stats: Vec<(Cow<'static, str>, u64)>,
+}
+
+// clone_from reuses the buffer and keys are borrowed, so nothing is allocated once it has grown
+fn publish(metrics: &Metrics) {
+    let mut latest = LATEST.lock().unwrap();
+    latest.timestamp = Some(metrics.timestamp);
+    latest.stats.clone_from(&metrics.stats);
+}
+
+/// Stats of the latest metrics record, one `key=value` per line.
+pub(crate) fn dump() -> String {
+    let latest = LATEST.lock().unwrap();
+    let Some(timestamp) = latest.timestamp else {
+        return "no metrics collected, records start 5s after System::start_logger if System::add_metrics was called\n"
+            .to_owned();
+    };
+    let mut dump = format!("date={}\n", timestamp.to_rfc3339());
+    for (key, value) in &latest.stats {
+        write_str!(dump, "{key}={value}");
+    }
+    dump
+}
 
 pub(crate) struct MetricsCollector {
     cpu_stats: Option<CpuStats>,
@@ -78,6 +111,7 @@ impl MetricsCollector {
                 }
                 () = sleep(Duration::from_secs(5)) => {
                     let metrics = self.collect_metrics();
+                    publish(&metrics);
                     let _result = sender.send(Message::Metrics(metrics.into()));
                 }
             }
@@ -254,4 +288,23 @@ fn process_cpu_time(clock_ticks: u64) -> Option<u64> {
     let user_time = parse_u64(fields.nth(11)?).ok()?;
     let sys_time = parse_u64(fields.next()?).ok()?;
     Some((user_time + sys_time) * 1_000_000 / clock_ticks)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::metrics::collector::MetricsCollector;
+    use crate::metrics::collector::dump;
+    use crate::metrics::collector::publish;
+
+    #[test]
+    fn dump_latest_record() {
+        assert!(dump().starts_with("no metrics collected"), "dump={}", dump());
+
+        let mut collector = MetricsCollector::new();
+        collector.add(|metrics| metrics.add_stat("active_tests", 3));
+        publish(&collector.collect_metrics());
+        let dump = dump();
+        assert!(dump.starts_with("date="), "dump={dump}");
+        assert!(dump.contains("\nactive_tests=3\n"), "dump={dump}");
+    }
 }

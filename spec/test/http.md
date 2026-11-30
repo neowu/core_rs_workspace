@@ -35,8 +35,9 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   with `403`, pass a request extension, don't apply to another router with the same state.
 - `diagnostic_test`: sys routes on their own server, next to the app server; `/_sys/action` lists a request
   waiting in its app handler as `suspended` with its masked trace, not the dump request itself, drops it
-  once it completes; `/_sys/thread` has the thread serving the request with its action id; both `404` on
-  the app server. A `/_sys/` route on a non loopback listener panicking at start is a unit test.
+  once it completes; `/_sys/thread` has the thread serving the request with its action id; `/_sys/stats` is served; `/_sys/runtime` has
+  the process cpu usage and the runtime;
+  all `404` on the app server. A `/_sys/` route on a non loopback listener panicking at start is a unit test.
 - Consume or drop every response body before shutdown: graceful drain has no deadline, an unread h2
   stream keeps the server waiting on flow control.
 

@@ -107,7 +107,7 @@ Last run 2026-11-18, macOS aarch64, miri 0.1.0 (5c543b0b8c): 13 tests clean unde
 and Tree Borrows, `log::inflight` clean across 64 seeds.
 
 Not covered: a poll spinning while the dump copies its action (no test reaches it), and
-`thread.rs`, Miri cannot run signals or the OS calls.
+`runtime/thread.rs`, Miri cannot run signals or the OS calls.
 
 ## Known gaps
 

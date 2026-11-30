@@ -85,8 +85,19 @@ async fn in_flight_actions() -> Result<(), Exception> {
     assert!(serving.starts_with("# [thread] id="), "thread={serving}");
     assert!(serving.contains(", action="), "thread={serving}");
 
+    // the test starts no metrics collector, so only that the route is served
+    let response = execute(&client, Method::GET, sys_server.url("/_sys/stats")).await?;
+    assert_eq!(response.status, 200);
+
+    // readings depend on the os, the process cpu usage and the runtime are always there
+    let response = execute(&client, Method::GET, sys_server.url("/_sys/runtime")).await?;
+    let dump = response.text()?;
+    assert!(dump.starts_with("# cpu\n"), "dump={dump}");
+    assert!(dump.contains("\nprocess_cpu_usage="), "dump={dump}");
+    assert!(dump.contains("\n# runtime\nruntime_workers="), "dump={dump}");
+
     // not on the app server
-    for path in ["/_sys/action", "/_sys/thread"] {
+    for path in ["/_sys/action", "/_sys/thread", "/_sys/stats", "/_sys/runtime"] {
         let response = execute(&client, Method::GET, server.url(path)).await?;
         assert_eq!(response.status, 404);
     }

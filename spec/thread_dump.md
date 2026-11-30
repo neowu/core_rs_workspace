@@ -1,6 +1,6 @@
 # Thread dump design
 
-Code: [`lib/framework/src/thread.rs`](../lib/framework/src/thread.rs) ·
+Code: [`lib/framework/src/runtime/thread.rs`](../lib/framework/src/runtime/thread.rs) ·
 endpoint: [`web/diagnostic.rs`](../lib/framework/src/web/diagnostic.rs) · siblings:
 [`action_inflight.md`](action_inflight.md), [`http_server.md`](http_server.md)
 

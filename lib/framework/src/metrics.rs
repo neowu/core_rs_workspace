@@ -9,6 +9,7 @@ mod collector;
 mod counter;
 
 pub(crate) use collector::MetricsCollector;
+pub(crate) use collector::dump;
 pub use counter::Counter;
 pub use counter::CounterGuard;
 
