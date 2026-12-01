@@ -55,7 +55,6 @@ local path dependencies alike.
 
 | Rule | Requirement |
 | --- | --- |
-| `missing_workspace_dependency` | A `workspace = true` dependency has a root declaration with the same key. |
 | `inherit_workspace_dependency` | A member does not declare directly a package that the root declares. |
 | `duplicate_dependency` | A package declared directly by more than one member moves to the root. |
 | `unused_workspace_dependency` | Each root declaration is inherited by at least one member. |
@@ -256,6 +255,9 @@ Exceptions:
   workspace but meant to be more visible than those uses need.
 - `pub` items marked `// lint: expect(unused_pub)`, together with their `pub` fields, are
   API for other workspaces and keep `pub`.
+- The `pub` modules above a `pub` item with either marker keep `pub`, since other workspaces
+  reach it through them. When the item has a `pub use`, the modules above that declaration are
+  kept instead.
 
 ## Field writes
 
@@ -329,8 +331,9 @@ An item is reported when all of these hold:
 - A constant or static is one of a table when its module holds others: it is reported only when every
   constant and static of its module that other modules can see is.
 
-Not checked: methods and types, which bring their impls along, and items used by another
-crate, its tests included, which could not reach a private item.
+Not checked: methods and types, which bring their impls along, items used by another
+crate, its tests included, which could not reach a private item, and items marked
+`// lint: expect(excess_visibility)`, which are meant to be wider than their uses.
 
 ## Module cycles
 

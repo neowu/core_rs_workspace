@@ -31,7 +31,7 @@ const EXCESS_VISIBILITY: Rule = Rule {
 };
 
 const EXPECT_UNUSED: &str = "lint: expect(unused_pub)";
-const EXPECT_EXCESS: &str = "lint: expect(excess_visibility)";
+pub(super) const EXPECT_EXCESS: &str = "lint: expect(excess_visibility)";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
@@ -157,6 +157,8 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
 
     // a name in an interface must be as visible as the interface, or rustc's `private_interfaces` fires
     let mut interfaces: Vec<(&str, usize)> = Vec::new();
+    // by item, the modules that `pub use` it
+    let mut handed: Vec<(usize, &str)> = Vec::new();
     for unit in units {
         let member = sources.member(&unit.root);
         let api_test =
@@ -182,12 +184,15 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
             let reexport = used.reexport && used.kind != "through" && unit.root == item.root;
             if reexport && !item.reexports.contains(&(used.file.as_str(), used.line)) {
                 item.reexports.push((&used.file, used.line));
+                handed.push((id, &used.module));
             }
             if let Some(interface) = &used.interface {
                 interfaces.push((interface, id));
             }
         }
     }
+    keep_api_modules(&mut items, &handed);
+
     let mut required: Vec<Level> =
         items.iter().map(|item| if item.narrowed() { item.used.min(item.declared) } else { item.declared }).collect();
     // the interface of an item that is reported is taken at the visibility it needs, not the one it declares, so
@@ -261,6 +266,28 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
     unused.extend(excess);
     unused.extend(unfulfilled);
     unused
+}
+
+/// API for other workspaces is reached through the modules above it, or above its `pub use`, which stay open.
+/// `handed` is, by item, the modules that `pub use` it.
+fn keep_api_modules(items: &mut [Item<'_>], handed: &[(usize, &str)]) {
+    let mut paths: Vec<(&str, &str)> = Vec::new();
+    for (id, item) in items.iter().enumerate() {
+        // a field, variant or trait item is reached through its owner
+        let marked = item.def.owner.is_none() && (item.expect_unused || item.expect_excess);
+        if item.declared == Level::Public && marked {
+            let before = paths.len();
+            paths.extend(handed.iter().filter(|(to, _)| *to == id).map(|(_, module)| (item.root, *module)));
+            if paths.len() == before {
+                paths.push((item.root, &item.def.module));
+            }
+        }
+    }
+    for item in items.iter_mut().filter(|item| item.def.kind == "module") {
+        let module = [item.def.module.as_str(), item.def.name.as_str()];
+        let module = module.iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join("::");
+        item.keep |= paths.iter().any(|(root, path)| *root == item.root && within(path, &module));
+    }
 }
 
 /// The members others depend on only for their tests, by manifest path.

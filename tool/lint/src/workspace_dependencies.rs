@@ -11,12 +11,6 @@ use super::diagnostic::Rule;
 use super::workspace::Manifest;
 use super::workspace::Workspace;
 
-const MISSING_WORKSPACE_DEPENDENCY: Rule = Rule {
-    name: "missing_workspace_dependency",
-    help: "a `workspace = true` dependency needs a declaration with the same key in the root\n  \
-           `[workspace.dependencies]`.",
-};
-
 const INHERIT_WORKSPACE_DEPENDENCY: Rule = Rule {
     name: "inherit_workspace_dependency",
     help: "a package the root `[workspace.dependencies]` declares is inherited with `workspace = true`, adding\n  \
@@ -64,15 +58,8 @@ pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
     for member in &workspace.members {
         for (name, dependency) in dependencies(&member.document) {
             if dependency.get("workspace").and_then(Item::as_bool) == Some(true) {
-                if root_dependencies.iter().any(|(root_name, _)| *root_name == name) {
-                    inherited.entry(name).or_default().insert(&member.package.name);
-                } else {
-                    diagnostics.push(member.diagnostic(
-                        dependency,
-                        MISSING_WORKSPACE_DEPENDENCY,
-                        format!("`{name}` has no declaration in [workspace.dependencies]"),
-                    ));
-                }
+                // cargo rejects one the root does not declare, before the lint runs
+                inherited.entry(name).or_default().insert(&member.package.name);
                 continue;
             }
             let package = package_name(name, dependency);
@@ -374,12 +361,6 @@ windows-sys = {
 "#],
         );
         assert!(diagnostics.is_empty(), "unexpected diagnostics: {:?}", rules(&diagnostics));
-    }
-
-    #[test]
-    fn reports_missing_workspace_declarations() {
-        let diagnostics = run("", &["[dependencies]\nmissing.workspace = true\n"]);
-        assert_eq!(rules(&diagnostics), vec!["missing_workspace_dependency"]);
     }
 
     #[test]

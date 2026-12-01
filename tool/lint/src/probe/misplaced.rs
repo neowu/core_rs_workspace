@@ -8,6 +8,7 @@ use super::UNFULFILLED;
 use super::Unit;
 use super::Use;
 use super::in_src;
+use super::visibility::EXPECT_EXCESS;
 use super::visibility::written;
 use super::within;
 use crate::diagnostic::Diagnostic;
@@ -123,7 +124,9 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
             continue;
         }
         let kept = value(def) && tables.contains(&(*root, def.module.as_str()));
-        let user = movable.get(def.key.as_str()).filter(|_| !kept);
+        // one meant to be more visible than its uses need cannot become private
+        let wider = sources.marked(&def.file, def.item_line, def.line, EXPECT_EXCESS);
+        let user = movable.get(def.key.as_str()).filter(|_| !kept && !wider);
         let marked = sources.marked(&def.file, def.item_line, def.line, EXPECT);
         let (rule, message) = match user {
             Some(user) if !marked => {
