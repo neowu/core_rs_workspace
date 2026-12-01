@@ -1,0 +1,16 @@
+[package]
+name = "task_test"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+doctest = false
+
+[dev-dependencies]
+framework.workspace = true
+framework_macro.workspace = true
+
+tokio.workspace = true
+
+[lints]
+workspace = true

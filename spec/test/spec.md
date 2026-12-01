@@ -3,7 +3,7 @@
 Integration crates live under `test/`, one crate per service:
 [http](http.md) · [nats](nats.md) · [kafka](kafka.md) · [postgres](postgres.md) · [clickhouse](clickhouse.md).
 Framework features that need a downstream crate but no service also get a crate: `validator_test` exercises
-the code `#[derive(Validate)]` generates, `time_test` and `number_test` show `framework::time` and `framework::number`
+the code `#[derive(Validate)]` generates, `time_test`, `number_test` and `task_test` show `framework::time`, `framework::number` and `framework::task`
 usage and keep that public API used for the `unused_pub` lint, and `lint_test` runs `cargo lint` on the
 workspace in its `assets/` (see [lint](../lint.md)). They use plain `#[test]` and the rules below
 do not apply.
