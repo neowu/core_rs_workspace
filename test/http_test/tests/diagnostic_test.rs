@@ -54,7 +54,6 @@ async fn in_flight_actions() -> Result<(), Exception> {
         assert!(Instant::now() < deadline, "slow request must be suspended, dump={dump}");
         sleep(Duration::from_millis(10)).await;
     };
-    assert!(dump.starts_with("in_flight_actions=2\n"), "dump={dump}");
     let entry = dump
         .split("\n\n")
         .find(|entry| entry.contains("[context] path=/slow"))
@@ -68,11 +67,6 @@ async fn in_flight_actions() -> Result<(), Exception> {
     state.release.notify_one();
     let response = slow_request.await.expect("slow request must not panic")?;
     assert_eq!(response.text()?, "done");
-
-    let response = execute(&client, Method::GET, sys_server.url("/_sys/action")).await?;
-    let dump = response.text()?;
-    // only the test action is left, its trace has the previous dump, so match the count
-    assert!(dump.starts_with("in_flight_actions=1\n"), "dump={dump}");
 
     // every thread with its stack, the thread serving the request is polling its http action
     let response = execute(&client, Method::GET, sys_server.url("/_sys/thread")).await?;

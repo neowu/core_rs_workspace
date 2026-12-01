@@ -6,15 +6,13 @@ endpoint: [`web/diagnostic.rs`](../lib/framework/src/web/diagnostic.rs) · sibli
 [`thread_dump.md`](thread_dump.md), [`http_server.md`](http_server.md)
 
 An action only produces its record when it finishes, so a stuck one is invisible. `GET /_sys/action`
-lists the actions that have not finished, oldest first, each with the trace it has written so far:
+lists the actions that have not finished, each with the trace it has written so far:
 the last line of a stuck action is usually what it is waiting on.
 
 Apps serve `web::diagnostic::routes()` from the sys http server, bound to loopback, as every `/_sys/`
 endpoint: [`http_server.md`](http_server.md).
 
 ```
-in_flight_actions=2
-
 # [in-flight] id=.., kind=http, state=suspended, elapsed=12.5s
 # [action] id=.., kind=http, date=.., ref_id=None
 00:00.000081292 framework::web::server:231 [context] path=/slow
@@ -28,7 +26,8 @@ in_flight_actions=2
 - `running`: being polled right now, only id, kind and elapsed are shown, the rest is being written.
   The cell keeps its own copy of those three, written once, so they are read without touching the action.
   An action that stays `running` is holding a worker thread: blocking call, lock, busy loop,
-  `/_sys/thread` has its stack.
+  `/_sys/thread` has its stack. The dump is only served if another worker polls for IO meanwhile,
+  which needs the busy code in `block_in_place`: [`tokio.md`](tokio.md).
 - The dump request itself is not listed. The trace is masked, as on finish.
 
 ## Design decisions
@@ -69,10 +68,11 @@ fixed `[u8; 20]`, so the cell holds plain copies taken when it is created.
 
 ### The dump is streamed, one action per chunk
 
-Many stuck actions is exactly when the dump is needed, and each trace can be 512KB. The handler only
-lists the cells (a pointer and a start time each), the response body then pulls one action at a time
-as the connection is ready to write: lock the shard, check the cell is still registered, copy its
-trace, unlock, mask. One trace is in memory at a time and a shard is locked for one trace at a time.
+Many stuck actions is exactly when the dump is needed, and each trace can be 512KB. Nothing is
+listed up front: the response body walks the registry, shard by shard and slot by slot, one action
+at a time as the connection is ready to write: lock the shard, copy the next registered cell's trace,
+unlock, mask. Only the position is kept between chunks, no pointer. One trace is in memory at a time
+and a shard is locked for one trace at a time.
 
 `Response::chunks` is the body for this, a synchronous iterator of chunks.
 
@@ -80,8 +80,8 @@ trace, unlock, mask. One trace is in memory at a time and a shard is locked for 
 
 - Starting and finishing actions on a shard wait while the dump copies one trace of that shard, a
   poll of the action being copied spins. Both last as long as copying that trace.
-- The dump is a snapshot per action, not across actions. `in_flight_actions` is the count when the
-  request was handled, an action that finishes before its chunk is pulled is left out.
+- The dump is a snapshot per action, not across actions, in registry order with no count: an action
+  that finishes before its chunk is pulled is left out, one that starts meanwhile may be listed.
 - The task is dropped with its action as current, on completion and on cancellation, so a span or
   guard it holds never logs into an outer action.
 - Nested actions restore the outer one as current when the inner poll returns.
@@ -103,8 +103,8 @@ CARGO_BUILD_WARNINGS=warn MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-many-seeds=
   second thread while the action is borrowed.
 - `-Zmiri-tree-borrows` checks the same tests under the other aliasing model.
 
-Last run 2026-11-18, macOS aarch64, miri 0.1.0 (5c543b0b8c): 13 tests clean under Stacked Borrows
-and Tree Borrows, `log::inflight` clean across 64 seeds.
+Last run 2026-11-30, macOS aarch64, miri 0.1.0 (6c709eb428): 11 tests clean under Stacked Borrows
+and Tree Borrows, across 64 seeds.
 
 Not covered: a poll spinning while the dump copies its action (no test reaches it), and
 `runtime/thread.rs`, Miri cannot run signals or the OS calls.

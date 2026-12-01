@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::cell::RefCell;
 use std::cell::UnsafeCell;
 use std::hint;
+use std::iter;
 use std::marker::PhantomPinned;
 use std::pin::Pin;
 use std::ptr;
@@ -16,7 +17,6 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Instant;
-use std::vec;
 
 use crate::log::action::Action;
 use crate::log::id_generator::Id;
@@ -174,7 +174,7 @@ impl ActionCell {
         let now = Instant::now();
         let elapsed = now.saturating_duration_since(self.start_time);
         let mut out = String::new();
-        write_str!(out, "\n# [in-flight] id={}, kind={}, ", self.id, self.kind);
+        write_str!(out, "# [in-flight] id={}, kind={}, ", self.id, self.kind);
         if self.lock_for_dump() {
             write_str!(out, "state=suspended, elapsed={elapsed:?}\n");
             // SAFETY: DUMPING keeps the poll out, and nothing holds a borrow outside a poll
@@ -186,6 +186,8 @@ impl ActionCell {
             // being polled, the action itself is being written
             write_str!(out, "state=running, elapsed={elapsed:?}\n");
         }
+        // blank line between actions
+        out.push('\n');
         out
     }
 
@@ -207,73 +209,37 @@ impl Drop for ActionCell {
     }
 }
 
-/// The actions in flight, oldest first, one chunk of text per action with the trace it has written so far.
+/// The actions in flight, one chunk of text per action with the trace it has written so far, the action
+/// calling it is left out.
 ///
-/// Lazy, so the response is streamed: a chunk is copied when it is pulled, one trace is in memory at a
-/// time and a shard is locked for one trace at a time.
-pub(crate) struct Dump {
-    header: Option<String>,
-    entries: vec::IntoIter<Entry>,
-}
-
-struct Entry {
-    cell: *const ActionCell,
-    shard: usize,
-    index: usize,
-    start_time: Instant,
-}
-
-// SAFETY: the pointer is only read under the shard lock, after checking the cell is still registered
-unsafe impl Send for Dump {}
-
-/// Lists the actions in flight now, the action calling it is left out.
-pub(crate) fn dump() -> Dump {
-    let current = CURRENT.get();
-    let mut entries = Vec::new();
-    for (shard, slab) in REGISTRY.iter().enumerate() {
-        let slab = slab.0.lock().unwrap();
-        for (index, &cell) in slab.cells.iter().enumerate() {
-            // SAFETY: a registered cell is alive, unregistering takes this lock
-            if let Some(registered) = unsafe { cell.as_ref() }
-                && !ptr::eq(cell, current)
-            {
-                entries.push(Entry { cell, shard, index, start_time: registered.start_time });
+/// Lazy, so the response is streamed: the registry is walked as chunks are pulled, one trace is in memory
+/// at a time and a shard is locked for one trace at a time.
+pub(crate) fn dump() -> impl Iterator<Item = String> + Send {
+    // SAFETY: same thread as the poll that set it
+    let current = unsafe { CURRENT.get().as_ref() }.map(|cell| cell.id);
+    let mut shard = 0;
+    let mut index = 0;
+    iter::from_fn(move || {
+        while let Some(slab) = REGISTRY.get(shard) {
+            let slab = slab.0.lock().unwrap();
+            while let Some(&cell) = slab.cells.get(index) {
+                index += 1;
+                // SAFETY: a registered cell is alive while the lock is held
+                if let Some(cell) = unsafe { cell.as_ref() }
+                    && Some(cell.id) != current
+                {
+                    let mut out = cell.snapshot();
+                    drop(slab);
+                    // the trace is only masked when an action finishes
+                    mask_logs(&mut out);
+                    return Some(out);
+                }
             }
-        }
-    }
-    entries.sort_by_key(|entry| entry.start_time);
-    Dump { header: Some(format!("in_flight_actions={}\n", entries.len())), entries: entries.into_iter() }
-}
-
-impl Iterator for Dump {
-    type Item = String;
-
-    fn next(&mut self) -> Option<String> {
-        if let Some(header) = self.header.take() {
-            return Some(header);
-        }
-        for entry in self.entries.by_ref() {
-            let Some(shard) = REGISTRY.get(entry.shard) else {
-                continue;
-            };
-            let slab = shard.0.lock().unwrap();
-            // finished since it was listed, or its slot went to another action
-            if slab.cells.get(entry.index).is_none_or(|cell| !ptr::eq(*cell, entry.cell)) {
-                continue;
-            }
-            // SAFETY: still registered, so alive while the lock is held
-            let cell = unsafe { &*entry.cell };
-            if cell.start_time != entry.start_time {
-                continue;
-            }
-            let mut out = cell.snapshot();
-            drop(slab);
-            // the trace is only masked when an action finishes
-            mask_logs(&mut out);
-            return Some(out);
+            shard += 1;
+            index = 0;
         }
         None
-    }
+    })
 }
 
 #[cfg(test)]
@@ -366,15 +332,14 @@ mod tests {
     }
 
     #[test]
-    fn dump_skips_action_finished_after_listing() {
+    fn dump_skips_action_finished_before_its_chunk_is_pulled() {
         let (id, action) = action();
         let cell = pin!(ActionCell::new(action));
         cell.as_ref().poll(|| ());
 
-        let mut listed = super::dump();
+        let mut dump = super::dump();
         drop(cell.as_ref().finish());
-        assert!(listed.next().is_some_and(|header| header.starts_with("in_flight_actions=")));
-        assert!(listed.all(|entry| !entry.contains(id.as_str())));
+        assert!(dump.all(|entry| !entry.contains(id.as_str())));
     }
 
     #[test]
