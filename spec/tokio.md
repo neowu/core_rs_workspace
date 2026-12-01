@@ -53,11 +53,13 @@ A nats handler busy for 10s: `/_sys/action` sent 1s in returned after 9s, withou
 ## CPU heavy work goes in `block_in_place`
 
 ```rust
-let result = block_in_place(|| heavy(&input));
+let result = framework::task::block_in_place(|| heavy(&input));
 ```
 
 The worker hands its scheduler core, with its queue and its turn on the driver, to another thread,
-then runs the closure where it is. Why this and not `spawn_blocking`:
+then runs the closure where it is. The framework function wraps tokio's in the span `block`, so the
+action has `block_count` and `block_elapsed`, and Clippy `disallowed_methods` rejects tokio's own
+outside it. Why this and not `spawn_blocking`:
 
 | | `block_in_place` | `spawn_blocking` |
 |---|---|---|
@@ -76,10 +78,27 @@ Limits:
 Blocking calls that are not CPU work keep using `spawn_blocking` where the framework already does
 (file open, DNS), they log nothing and need no action.
 
+## Finding the handler that held a worker
+
+`ActionFuture` times every poll of an action ([`action_log.md`](action_log.md)). The longest one is
+the stat `max_poll_elapsed`: how long the action held a worker without returning to the runtime, and
+so the longest stall it can have caused. Above 1s the action logs a warning with error code
+`SLOW_POLL`.
+
+- Time inside `block_in_place` is still poll time, the closure runs inside the poll. An action with
+  `block_elapsed` close to its `max_poll_elapsed` declared the long poll and stalled nothing; it
+  warns all the same. Taking that time out of the poll is left until real applications show it.
+- It is wall time: a blocking call or a contended lock counts like a CPU loop, and so does CPU
+  throttling that hit mid poll.
+- It is an upper bound. The runtime only stalled if that worker held the driver while the others were
+  parked.
+- Code outside an action (a bare `tokio::spawn`) is not timed.
+
 ## Known gaps
 
 - **Only covers work identified in advance.** A handler nobody expected to block still stalls the
-  runtime, and takes the diagnostic endpoints with it.
+  runtime, and takes the diagnostic endpoints with it. `SLOW_POLL` names it once it finishes; nothing
+  reports a stall while it lasts.
 - **Eager driver handoff is not enabled.** `Builder::enable_eager_driver_handoff` (tokio 1.54) makes
   the worker leaving the driver wake another one before it polls a task, which removes the stall for
   sockets and timers without touching handlers. It is an unstable API: `--cfg tokio_unstable` and an

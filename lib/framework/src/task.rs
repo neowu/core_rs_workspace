@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use tokio::task;
 use tokio::time;
 use tokio_util::task::TaskTracker;
 
@@ -13,11 +14,22 @@ use crate::exception::Exception;
 use crate::log;
 use crate::metrics::Counter;
 use crate::metrics::Metrics;
+use crate::span;
 
 static EXECUTOR: OnceLock<Executor> = OnceLock::new();
 
 pub fn start_executor() -> &'static Executor {
     EXECUTOR.get_or_init(Executor::default)
+}
+
+/// For CPU heavy or blocking work inside a handler: the runtime keeps serving on another thread, the
+/// closure runs here, inside the current action, as the span `block`.
+///
+/// Panics on a current thread runtime.
+pub fn block_in_place<R>(work: impl FnOnce() -> R) -> R {
+    let _span = span!("block");
+    #[expect(clippy::disallowed_methods, reason = "the wrapper every other caller goes through")]
+    task::block_in_place(work)
 }
 
 #[macro_export]

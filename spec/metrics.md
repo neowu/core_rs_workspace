@@ -56,7 +56,7 @@ cgroup v2 first, v1 fallback; a stat whose files are missing is skipped.
 
 Tasks waiting for a worker has three causes, each covered by one signal:
 
-- one action blocks a worker → that action's `poll_elapsed / poll_count`, see
+- one action blocks a worker → that action's `max_poll_elapsed`, see
   [`action_log.md`](action_log.md);
 - the container is out of cpu quota → `container_cpu_usage` near 100%;
 - every worker is busy with many short polls → `runtime_busy_usage` near 100%.

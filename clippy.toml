@@ -5,3 +5,6 @@ allow-unwrap-types = ["std::sync::LockResult"]  # This allows .unwrap() on Mutex
 inherent-impl-lint-scope = "file"
 too-many-lines-threshold = 150
 warn-on-all-wildcard-imports = true
+disallowed-methods = [
+  { path = "tokio::task::block_in_place", reason = "use framework::task::block_in_place", allow-invalid = true },
+]
