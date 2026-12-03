@@ -9,20 +9,6 @@ Even if you do not adopt the framework directly, you can use its implementation 
 [![Build](https://github.com/neowu/core_rs_workspace/actions/workflows/build.yml/badge.svg)](https://github.com/neowu/core_rs_workspace/actions/workflows/build.yml)
 [![CodeQL](https://github.com/neowu/core_rs_workspace/actions/workflows/codeql.yml/badge.svg)](https://github.com/neowu/core_rs_workspace/actions/workflows/codeql.yml)
 
-## Environment Setup
-
-to compile framework_kafka
-
-On macOS, install `librdkafka` and `pkgconf` using Homebrew:
-
-```sh
-brew install pkgconf librdkafka
-```
-
-`openssl@3` (a librdkafka dependency) is keg-only, so `.cargo/config.toml` sets `PKG_CONFIG_PATH` to `/opt/homebrew/opt/openssl@3/lib/pkgconfig`.
-
-On Linux, install `cmake`, `libcurl4-openssl-dev`
-
 ## Lint
 
 `lint` (`tool/lint`) runs workspace checks (dependency layout, file length, visibility, module cycles) followed by `cargo clippy --workspace --all-targets -- -D warnings`. Rules are described in [spec/lint.md](spec/lint.md). The visibility and module cycle checks read what the compiler resolved, through a rustc driver (`tool/probe`) that needs the latest nightly with `rustc-dev` (not pinned; a break is fixed in the probe); `cargo lint` prints the `rustup` command when it is missing.

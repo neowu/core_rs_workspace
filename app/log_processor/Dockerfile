@@ -1,6 +1,5 @@
 FROM        rust:trixie AS builder
 WORKDIR     /usr/src
-RUN         apt-get update && apt-get install -y cmake libclang-dev && rm -rf /var/lib/apt/lists/*
 COPY        . .
 RUN         cargo build --release --bin log_processor
 

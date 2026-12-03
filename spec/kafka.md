@@ -4,13 +4,39 @@ Code: [`framework_kafka/src/consumer.rs`](../lib/framework_kafka/src/consumer.rs
 [`framework_kafka/src/producer.rs`](../lib/framework_kafka/src/producer.rs) · siblings:
 [`nats.md`](nats.md), [`test/kafka.md`](test/kafka.md)
 
+## Client
+
+[`confluent-kafka`](https://github.com/confluentinc/kafka-clients/tree/master/rust), Confluent's Rust
+translation of the Java client, built without TLS: no C library, cmake or system package is needed,
+and the client runs as tasks on the app's tokio runtime. It replaced `rdkafka` (librdkafka) for
+that. Constraints accepted with it:
+
+- consumer groups use the KIP-848 protocol only (`group.protocol = consumer`), so brokers must be
+  Kafka 4.0+;
+- SASL is `PLAIN` only; TLS needs the crate's `rustls` feature, which is off.
+
+## Producer
+
+`send` returns after the broker acknowledged the record. Failure has two separate 5s budgets, so a
+send can take up to 10s to fail: `max.block.ms` bounds the wait for topic metadata (broker down),
+then `delivery.timeout.ms` starts when the record enters a batch. They are not folded into one
+deadline: cutting the ack wait short would leave an enqueued record's delivery unknown. Records are
+zstd compressed; key and payload are written into the batch as byte slices, without a serializer copy.
+
 ## Consumer
 
 - Poll a batch until `poll_max_records`, `poll_max_wait_time`, or shutdown; group by topic, run each
-  topic's handler in its own task, wait for all, then commit the consumer state (at-least-once).
+  topic's handler in its own task, wait for all, then commit the consumed offsets (at-least-once).
+  One `poll` returns up to `poll_max_records` (`max.poll.records`) of what is already fetched, and
+  polls are repeated until the limit is reached, so a batch holds less than twice the limit. Both
+  must be greater than 0, asserted at construction: a zero wait would spin the loop without polling.
 - Offsets are committed manually (`enable.auto.commit = false`), only after the whole batch is
   handled. Messages already polled when a poll error or shutdown occurs are still handled and
-  committed; after a poll error the loop backs off 5s.
+  committed; after a poll error the loop backs off 5s. The commit is sent without waiting for the
+  broker; a commit the broker rejects is reported by a commit callback (the client's own report
+  goes to the `log` crate, compiled out in release). On shutdown the consumer is closed, which
+  waits for the last commit, runs its callback, and leaves the group, so partitions are reassigned
+  at once.
 - Handler errors, including undecodable messages, are logged in the message action and are not
   retried: the batch is still committed. A panicking handler is logged too; it does not cancel the
   other key groups or topics of the batch.
@@ -21,18 +47,10 @@ Code: [`framework_kafka/src/consumer.rs`](../lib/framework_kafka/src/consumer.rs
 
 ## Design decisions
 
-### `StreamConsumer`, not `BaseConsumer` on a worker
+### Shutdown drops the pending poll
 
-`BaseConsumer::poll(timeout)` is a blocking librdkafka call; run inside a task it parked a tokio
-worker for up to `poll_max_wait_time` every loop and delayed shutdown by the same. rdkafka's
-`StreamConsumer` polls librdkafka with a zero timeout and wakes the task from the queue's non-empty
-callback, so batch collection is a plain `select!` over the message stream, a deadline, and the
-shutdown signal.
-
-A dedicated OS thread running the blocking poll, handing batches over a channel and receiving commit
-requests back, was the alternative. It was not needed: `StreamConsumer` reads the same consumer
-queue (same per-partition ordering) and `commit_consumer_state` delegates to the same base consumer,
-so batch/commit semantics are unchanged without the extra thread and channels.
+`poll` is cancel safe: a dropped poll returns no record and leaves the positions where they were,
+so batch collection is a plain `select!` over the poll and the shutdown signal, without `wakeup`.
 
 ### `max_concurrency` bounds every handler task
 
@@ -50,4 +68,4 @@ it occupies one task for the whole batch.
 ### A payload is decoded to text once
 
 Same as nats: the lossy utf-8 view that the message log line prints is the one `from_json` parses,
-so a valid payload is borrowed from the detached message, never copied again.
+so a valid payload is borrowed from the fetched record, never copied again.

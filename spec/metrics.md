@@ -62,14 +62,14 @@ Tasks waiting for a worker has three causes, each covered by one signal:
 - every worker is busy with many short polls → `runtime_busy_usage` near 100%.
 
 `runtime_busy_usage` measures the runtime rather than the container: `container_cpu_usage` is relative
-to the quota, not the worker count, and includes non tokio threads such as rdkafka's. A worker
+to the quota, not the worker count, and includes non tokio threads. A worker
 publishes busy time only when it parks or runs maintenance, so one long poll is counted in the window
 it ends in, and that window can read over 100%.
 
 No cfs throttling stats (`nr_throttled` / `throttled_usec`): apps keep tokio's default worker count,
 `available_parallelism()`, which already honours the cgroup quota, so the runtime alone cannot
 outrun the quota and throttling shows up as `container_cpu_usage` near 100%. The blind spot is
-sub-period bursts from non tokio threads (e.g. rdkafka) throttled under a moderate 5s average; the
+sub-period bursts from non tokio threads throttled under a moderate 5s average; the
 symptom would be `poll_elapsed` rising while cpu usage looks fine, add the stats back then.
 
 Rejected: a schedule lag probe (a task that measures how late its `sleep` wakes). Catching spikes

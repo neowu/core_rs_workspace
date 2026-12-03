@@ -9,32 +9,12 @@ doctest = false
 [dependencies]
 framework.workspace = true
 
+bytes.workspace = true
+confluent-kafka = { version = "1", default-features = false, features = ["zstd"] }  # no tls: brokers are reached over plaintext, and rustls would pull in aws-lc (c build)
 futures.workspace = true
 serde.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rdkafka = {
-  version = "0.39",
-  default-features = false,
-  features = [
-    "cmake-build",
-    "tokio",
-    "zstd",
-  ]
-}
-
-[target.'cfg(target_os = "macos")'.dependencies]
-rdkafka = {
-  version = "0.39",
-  default-features = false,
-  features = [
-    "dynamic-linking",
-    "tokio",
-    "zstd",
-  ]
-}
 
 [lints]
 workspace = true

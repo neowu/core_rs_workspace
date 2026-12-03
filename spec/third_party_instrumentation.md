@@ -33,7 +33,7 @@ leaves the `log` *crate* unused, and trips the very lint it was written to satis
 | feature | compiles out |
 |---|---|
 | `tracing/release_max_level_off` | span and event construction — `span!`, `trace!`, `record_all` |
-| `log/release_max_level_off` | the `tracing` → `log` bridge — `Span::log`, `__tracing_log!` — and direct `log` calls (`rustls`, `tokio-postgres`, `rdkafka`, ...) |
+| `log/release_max_level_off` | the `tracing` → `log` bridge — `Span::log`, `__tracing_log!` — and direct `log` calls (`rustls`, `tokio-postgres`, `confluent-kafka`, ...) |
 
 The bridge is a separate path: `tracing`'s own docs state that its static max level features do
 *not* control the `log` records emitted when `tracing/log` is on. Nothing in this workspace enables

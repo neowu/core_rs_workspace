@@ -16,10 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: actions-rust-lang/setup-rust-toolchain@v1
-      - name: install native dependencies
-        uses: myci-actions/add-deb-repo@11
-        with:
-          install: libcurl4-openssl-dev
       - name: install probe toolchain
         run: rustup toolchain install nightly --profile minimal --component rustc-dev --component llvm-tools
       - name: check
