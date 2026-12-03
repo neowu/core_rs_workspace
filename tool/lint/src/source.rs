@@ -19,7 +19,7 @@ pub(super) fn check(workspace: &Workspace, max_lines: usize) -> Result<Vec<Diagn
         for file in files {
             let source = fs::read_to_string(&file)?;
             let Ok(ast) = syn::parse_file(&source) else { continue };
-            let mut findings = test_module::check(&ast);
+            let mut findings = test_module::check(&source, &ast);
             findings.extend(file_length::check(&source, &ast, max_lines));
             for finding in findings {
                 diagnostics.push(Diagnostic {

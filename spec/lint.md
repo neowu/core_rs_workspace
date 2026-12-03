@@ -95,6 +95,7 @@ diagnostic points at the first line past the limit.
 | Rule | Requirement |
 | --- | --- |
 | `tests_outside_test_module` | A test function under a member's `src` is inside a `#[cfg(test)]` module. |
+| `cfg_test_outside_test_module` | Under a member's `src`, `cfg(test)` is written only as `#[cfg(test)] mod tests { .. }`. |
 
 Replaces the Clippy lint of the same name, which cannot tell `src` from `tests/`: files under
 `tests/` only build for test, so a `#[cfg(test)]` module adds nothing there, and they are not
@@ -105,6 +106,14 @@ A test function is one with an attribute whose last path segment is `test` (`#[t
 macro writes is not seen, and a test module in a separate file (`#[cfg(test)] mod x;`) is not
 recognized, so its tests are reported. There is no exception; a test can always move into a
 `#[cfg(test)] mod tests`.
+
+Code outside `mod tests` is the same with and without tests. A helper only tests need lives in
+`mod tests`; code should be testable as it is, and what needs more setup than that is an e2e test.
+So `cfg_test_outside_test_module` reports every condition that mentions `test`: `#[cfg(test)]` on a
+function, field, `use`, impl, a module of another name or a module in a separate file, and also
+`#![cfg(test)]`, `cfg(not(test))`, `cfg(any(test, ..))`, `#[cfg_attr(test, ..)]` and `cfg!(test)`.
+Inside `mod tests` nothing is checked. The source is read as tokens, so the inside of a macro
+invocation is covered and what a macro expands to is not. There is no exception.
 
 ## Probe
 
