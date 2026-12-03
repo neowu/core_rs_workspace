@@ -230,6 +230,7 @@ rule checks, such as a private item, is reported as `unfulfilled_lint_expectatio
 rustc's `dead_code` covers everything not exported from a crate (`pub(crate)`, private
 items, and `pub` items in binaries), and `unreachable_pub` forces unexported items to be
 `pub(crate)`. This rule covers the rest: items a library exports that no one uses.
+A library is the member's library target as Cargo reports it, so `[lib] path` may put its root anywhere.
 The workspace is treated as the universe, so a library's public API must be used by code
 that is not a test: an item only tests use is dead, and is reported as only used by tests.
 That is the default because it is right for an application workspace. A type that only has

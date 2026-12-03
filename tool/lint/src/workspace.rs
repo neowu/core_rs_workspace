@@ -6,7 +6,6 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use serde_json::Value;
 use toml_edit::Document;
 use toml_edit::Item;
 
@@ -34,8 +33,7 @@ pub(super) struct Package {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) manifest_path: PathBuf,
-    #[serde(rename = "targets", deserialize_with = "first_target")]
-    pub(super) target: Value,
+    pub(super) targets: Vec<Target>,
     #[serde(default)]
     pub(super) dependencies: Vec<Dependency>,
 }
@@ -48,9 +46,23 @@ pub(super) struct Dependency {
     pub(super) path: Option<PathBuf>,
 }
 
-fn first_target<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {
-    let targets = Vec::<Value>::deserialize(deserializer)?;
-    Ok(targets.into_iter().next().unwrap_or_default())
+#[derive(Clone, Deserialize)]
+pub(super) struct Target {
+    kind: Vec<String>,
+    src_path: PathBuf,
+}
+
+impl Package {
+    /// The root file of its library, wherever `[lib] path` puts it.
+    pub(super) fn library_root(&self) -> Option<&Path> {
+        let other = ["bin", "example", "test", "bench", "custom-build"];
+        let library = self.targets.iter().find(|target| !target.kind.iter().any(|kind| other.contains(&kind.as_str())));
+        library.map(|target| target.src_path.as_path())
+    }
+
+    pub(super) fn proc_macro(&self) -> bool {
+        self.targets.iter().any(|target| target.kind.iter().any(|kind| kind == "proc-macro"))
+    }
 }
 
 impl Manifest {

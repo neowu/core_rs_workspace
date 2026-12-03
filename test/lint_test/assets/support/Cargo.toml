@@ -3,3 +3,7 @@ name = "support"
 version = "0.0.0"
 edition = "2024"
 publish = false
+
+# a library root that is not src/lib.rs is a library all the same
+[lib]
+path = "src/support.rs"

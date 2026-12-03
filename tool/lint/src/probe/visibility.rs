@@ -4,8 +4,6 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
 
-use serde_json::Value;
-
 use super::Def;
 use super::Sources;
 use super::UNFULFILLED;
@@ -117,11 +115,9 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
             }
             let declared = if def.visibility == "pub" { Level::Public } else { Level::Crate };
             let marked = |marker| sources.marked(&def.file, def.item_line, def.line, marker);
-            let kinds = member.package.target.get("kind").and_then(Value::as_array);
-            let proc_macro = kinds.is_some_and(|kinds| kinds.iter().any(|kind| kind == "proc-macro"));
             // the compiler calls the functions at the root of a proc macro crate
-            let entry_point = proc_macro && def.kind == "function" && def.module.is_empty();
-            let library = Path::new(&unit.root) == src.join("lib.rs");
+            let entry_point = member.package.proc_macro() && def.kind == "function" && def.module.is_empty();
+            let library = member.package.library_root() == Some(&sources.workspace.root.join(&unit.root));
             index.insert(&def.key, items.len());
             items.push(Item {
                 def,

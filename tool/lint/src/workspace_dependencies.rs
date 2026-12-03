@@ -202,7 +202,6 @@ mod tests {
     use std::path::Path;
     use std::path::PathBuf;
 
-    use serde_json::Value;
     use toml_edit::Document;
 
     use super::super::diagnostic::Diagnostic;
@@ -219,7 +218,7 @@ mod tests {
                 id: format!("path+file:///fixture#{name}"),
                 name: name.to_owned(),
                 manifest_path: PathBuf::from("/fixture").join(path),
-                target: Value::Null,
+                targets: Vec::new(),
                 dependencies: Vec::new(),
             },
             document: Document::parse(source.to_owned()).expect("valid fixture"),

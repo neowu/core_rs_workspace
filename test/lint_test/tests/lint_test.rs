@@ -66,7 +66,7 @@ fn reports_what_the_compiler_resolved() {
             "unfulfilled_lint_expectations visibility/src/state.rs:33:4 `// lint: expect(excess_visibility)` is not directly above an item or field the rule checks, so it does nothing; remove it",
             "unknown_lints visibility/src/state.rs:31:4 `// lint: allow(unused_pub)` names no rule; there are `expect(unused_pub)`, `expect(excess_visibility)`, `expect(misplaced_item)`, `expect(module_cycle)`, `enforce(field_write)`, `expect(wildcard_match)`, `expect(foreign_reexport)`",
             "unknown_lints visibility/src/state.rs:32:4 `// lint: expect(unused_code)` names no rule; there are `expect(unused_pub)`, `expect(excess_visibility)`, `expect(misplaced_item)`, `expect(module_cycle)`, `enforce(field_write)`, `expect(wildcard_match)`, `expect(foreign_reexport)`",
-            "unused_pub support/src/lib.rs:4:8 pub function `spare` is not used in the workspace; remove it",
+            "unused_pub support/src/support.rs:4:8 pub function `spare` is not used in the workspace; remove it",
             "unused_pub visibility/src/a.rs:23:8 pub function `six` is not used in the workspace; remove it",
             "unused_pub visibility/src/a.rs:26:8 pub function `seven` is only used by tests; remove it",
             "unused_pub visibility/src/a.rs:41:8 pub function `twelve` is not used in the workspace; remove it",
