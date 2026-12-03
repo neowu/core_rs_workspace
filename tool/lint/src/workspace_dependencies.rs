@@ -38,10 +38,33 @@ const WILDCARD_DEPENDENCY: Rule = Rule {
     help: "a registry dependency specifies a version other than `*`. Path and git dependencies are exempt.",
 };
 
+const DEV_DEPENDENCY: Rule = Rule {
+    name: "dev_dependency",
+    help: "only an e2e test crate, a member under a directory `LintConfig::e2e_tests` names, has dev-dependencies.\n  \
+           A unit test uses what its crate depends on anyway; move a test that needs more to an e2e test crate,\n  \
+           and remove the dev-dependency.",
+};
+
 const SECTIONS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 
-pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
+pub(super) fn check(workspace: &Workspace, e2e_tests: &[&str]) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
+    for member in &workspace.members {
+        if e2e_tests.iter().any(|directory| member.path.starts_with(directory)) {
+            continue;
+        }
+        for (name, dependency) in dependencies(&member.document, &["dev-dependencies"]) {
+            diagnostics.push(member.diagnostic(
+                dependency,
+                DEV_DEPENDENCY,
+                format!(
+                    "`{name}` is a dev-dependency of `{}`, which is not an e2e test crate; move the tests that need it to one",
+                    member.package.name
+                ),
+            ));
+        }
+    }
+
     let root_manifest = &workspace.manifest;
     let root_dependencies: Vec<(&str, &Item)> = root_manifest
         .document
@@ -56,7 +79,7 @@ pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
     let mut inherited: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut direct: BTreeMap<&str, Vec<(&Manifest, &Item)>> = BTreeMap::new();
     for member in &workspace.members {
-        for (name, dependency) in dependencies(&member.document) {
+        for (name, dependency) in dependencies(&member.document, &SECTIONS) {
             if dependency.get("workspace").and_then(Item::as_bool) == Some(true) {
                 // cargo rejects one the root does not declare, before the lint runs
                 inherited.entry(name).or_default().insert(&member.package.name);
@@ -130,15 +153,15 @@ pub(super) fn check(workspace: &Workspace) -> Vec<Diagnostic> {
     diagnostics
 }
 
-/// Dependency declarations in every section, including target-specific ones.
-fn dependencies(document: &Document<String>) -> Vec<(&str, &Item)> {
+/// Dependency declarations in the sections, including target-specific ones.
+fn dependencies<'a>(document: &'a Document<String>, sections: &[&str]) -> Vec<(&'a str, &'a Item)> {
     let mut tables: Vec<&dyn TableLike> = vec![document.as_table()];
     if let Some(targets) = document.get("target").and_then(Item::as_table_like) {
         tables.extend(targets.iter().filter_map(|(_, target)| target.as_table_like()));
     }
     tables
         .into_iter()
-        .flat_map(|table| SECTIONS.iter().filter_map(|section| table.get(section).and_then(Item::as_table_like)))
+        .flat_map(|table| sections.iter().filter_map(|section| table.get(section).and_then(Item::as_table_like)))
         .flat_map(TableLike::iter)
         .collect()
 }
@@ -176,6 +199,7 @@ fn check_wildcard(manifest: &Manifest, name: &str, dependency: &Item, diagnostic
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::path::PathBuf;
 
     use serde_json::Value;
@@ -203,6 +227,10 @@ mod tests {
     }
 
     fn run(root: &str, members: &[&str]) -> Vec<Diagnostic> {
+        run_with(root, members, &["m0", "m1"])
+    }
+
+    fn run_with(root: &str, members: &[&str], e2e_tests: &[&str]) -> Vec<Diagnostic> {
         let workspace = Workspace {
             root: PathBuf::from("/fixture"),
             target_directory: PathBuf::from("/fixture/target"),
@@ -213,11 +241,27 @@ mod tests {
                 .map(|(index, source)| manifest(&format!("m{index}"), &format!("m{index}/Cargo.toml"), source))
                 .collect(),
         };
-        check(&workspace)
+        check(&workspace, e2e_tests)
     }
 
     fn rules(diagnostics: &[Diagnostic]) -> Vec<&str> {
         diagnostics.iter().map(|diagnostic| diagnostic.rule.name).collect()
+    }
+
+    #[test]
+    fn rejects_dev_dependencies_outside_e2e_tests() {
+        let diagnostics = run_with(
+            "",
+            &[
+                "[dependencies]\nown = \"1\"\n[dev-dependencies]\nfirst = \"1\"\n[target.'cfg(unix)'.dev-dependencies]\nsecond = \"1\"\n",
+                "[dev-dependencies]\nthird = \"1\"\n",
+            ],
+            &["m1"],
+        );
+        assert_eq!(rules(&diagnostics), vec!["dev_dependency"; 2]);
+        let first = diagnostics.first().expect("dev_dependency diagnostic");
+        assert_eq!((first.path.as_path(), first.line, first.column), (Path::new("m0/Cargo.toml"), 4, 9));
+        assert!(first.message.contains("`first`") && first.message.contains("`m0`"), "{}", first.message);
     }
 
     #[test]

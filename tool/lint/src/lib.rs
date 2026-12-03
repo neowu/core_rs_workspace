@@ -22,11 +22,13 @@ pub struct LintConfig {
     /// Member directories, relative to the workspace root, whose tests stand for the callers of a public API:
     /// what only they use counts as used. Without it, an item only tests use is reported as unused.
     pub api_tests: Vec<&'static str>,
+    /// Member directories, relative to the workspace root, of the e2e test crates: only they have dev-dependencies.
+    pub e2e_tests: Vec<&'static str>,
 }
 
 impl Default for LintConfig {
     fn default() -> Self {
-        Self { max_file_lines: 500, api_tests: Vec::new() }
+        Self { max_file_lines: 500, api_tests: Vec::new(), e2e_tests: Vec::new() }
     }
 }
 
@@ -58,12 +60,14 @@ fn cargo() -> Command {
 
 fn lint(config: &LintConfig, custom_only: bool) -> Result<ExitCode, Box<dyn Error>> {
     let workspace = workspace::load()?;
-    for directory in &config.api_tests {
-        if !workspace.members.iter().any(|member| member.path.starts_with(directory)) {
-            return Err(format!("api_tests: no workspace member is under `{directory}`").into());
+    for (name, directories) in [("api_tests", &config.api_tests), ("e2e_tests", &config.e2e_tests)] {
+        for directory in directories {
+            if !workspace.members.iter().any(|member| member.path.starts_with(directory)) {
+                return Err(format!("{name}: no workspace member is under `{directory}`").into());
+            }
         }
     }
-    let mut diagnostics = workspace_dependencies::check(&workspace);
+    let mut diagnostics = workspace_dependencies::check(&workspace, &config.e2e_tests);
     diagnostics.extend(source::check(&workspace, config.max_file_lines)?);
     diagnostics.extend(probe::check(&workspace, &config.api_tests)?);
     // every rule is a warning, as the workspace's clippy rules are, and warnings fail the command

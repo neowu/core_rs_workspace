@@ -28,6 +28,7 @@ fn reports_what_the_compiler_resolved() {
     assert_eq!(
         diagnostics,
         [
+            "dev_dependency app/Cargo.toml:11:11 `support` is a dev-dependency of `app`, which is not an e2e test crate; move the tests that need it to one",
             "excess_visibility visibility/src/a.rs:11:8 `pub` function `four` is not used outside its crate; change it to `pub(crate)`",
             "excess_visibility visibility/src/a.rs:15:12 `pub` struct `Shown` is not used outside its crate; change it to `pub(crate)`",
             "excess_visibility visibility/src/a.rs:2:8 `pub` function `one` is not used outside its module; remove `pub`",

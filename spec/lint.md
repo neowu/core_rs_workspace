@@ -16,7 +16,7 @@ The checks live in the `lint` library (`tool/lint`) so other workspaces can run 
 same way this one does. Each workspace keeps a thin `xtask` binary member that calls
 `lint::run(&LintConfig { .. })`, plus the Cargo alias
 `lint = "run --quiet -p xtask -- lint"`. Customization is passed in code through
-`LintConfig` (`max_file_lines`, default 500; `api_tests`, default none), not a config file. Other
+`LintConfig` (`max_file_lines`, default 500; `api_tests` and `e2e_tests`, default none), not a config file. Other
 workspaces depend on it via git, like the other framework crates.
 
 The workspace is located at runtime: the library reads `CARGO_MANIFEST_DIR` and
@@ -68,6 +68,29 @@ and `unshared_workspace_dependency` rules, so the root can list every workspace 
 A package overridden in any root `[patch.<source>]` table counts the patch as a root use,
 so it is exempt from `unshared_workspace_dependency` and may stay in the root with a
 single inheriting member, keeping the declaration next to its patch.
+
+## Dev-dependencies
+
+| Rule | Requirement |
+| --- | --- |
+| `dev_dependency` | Only an e2e test crate has dev-dependencies. |
+
+A unit test checks its crate with what the crate depends on anyway. A test that needs another library, or
+another workspace crate, is an e2e test and lives in a crate of its own, so the manifest of a library or
+application lists only what it ships with. `unused_crate_dependencies` closes the other way in: a crate
+only tests use cannot be a normal dependency. Dev-dependencies are also the one place Cargo allows a
+circle between crates, which goes with them.
+
+`LintConfig::e2e_tests` names the member directories, relative to the workspace root, of the e2e test
+crates; every `[dev-dependencies]` declaration of another member is reported, target-specific ones
+included, and so is one that only adds features to a normal dependency. Examples and benches build with
+dev-dependencies too, and are left with the normal ones. A directory no member is under is an error.
+There is no exception; the test moves.
+
+`e2e_tests` says where tests may bring dependencies, `api_tests` whose tests hold a public API; an
+application workspace has the first without the second.
+
+## Dependency identity
 
 Packages are identified by their `package` name, so renamed dependencies count as
 the same package. Root use is counted by root key and distinct member; a member
