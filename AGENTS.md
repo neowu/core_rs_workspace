@@ -9,7 +9,7 @@ e2e test: `test/`, spec: `@spec/test/spec.md`
 
 # code style
 
-- Keep comments minimal and focused on intent or non-obvious behaviour
+- Default to no comments, Add one only to explain intent or non-obvious behaviour
 - Prefer straightforward code over unnecessary encapsulation and abstraction
 - Format Rust code with `cargo +nightly fmt --all`
 - Leave no warning from `cargo lint`: fix, or if the rule does not fit, mark it with `#[expect()]` or `// lint: expect()`

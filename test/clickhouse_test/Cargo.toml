@@ -1,7 +1,7 @@
 [package]
 name = "clickhouse_test"
 version = "1.0.0"
-edition = "2024"
+edition.workspace = true
 
 [lib]
 doctest = false

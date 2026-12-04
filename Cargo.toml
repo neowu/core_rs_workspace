@@ -5,6 +5,7 @@ default-members = ["app/*", "lib/*", "tool/lint", "xtask"]
 
 [workspace.package]
 version = "0.14.0"
+edition = "2024"
 
 [workspace.dependencies]
 framework = { path = "lib/framework" }
@@ -256,6 +257,9 @@ verbose_file_reads = "warn"
 negative_feature_names = "warn"
 redundant_feature_names = "warn"
 wildcard_dependencies = "warn"
+
+# style
+len_without_is_empty = "allow"  # nothing needs `is_empty`, and `unused_pub` rejects an unused one
 
 [workspace.lints.rust]
 ambiguous_negative_literals = "warn"
