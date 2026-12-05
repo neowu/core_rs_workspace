@@ -66,7 +66,7 @@ fn rustfmt_max_width(root: &Path) -> usize {
         .iter()
         .filter_map(|name| Document::parse(fs::read_to_string(root.join(name)).ok()?).ok())
         .find_map(|config| usize::try_from(config.get("max_width")?.as_integer()?).ok())
-        .unwrap_or(100)
+        .unwrap_or(120)
 }
 
 fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {
