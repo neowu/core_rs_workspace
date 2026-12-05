@@ -186,6 +186,27 @@ the first `\n` of the literal. There is no exception.
 
 Rule help text follows it: one string per printed line.
 
+## Field names
+
+| Rule | Requirement |
+| --- | --- |
+| `field_name_prefix` | A field name does not start with its struct's name, and the fields of a struct do not all share a prefix. |
+
+A prefix says who owns the field, which the struct already does: `Order.order_id` is `Order.id`, and fields that
+all start with `http_` belong to a struct named for it, or to one of their own. A suffix is the kind or unit of
+the field (`connect_timeout`, `read_timeout`, `user_id`, `order_id`), and repeating it is the point.
+
+Replaces Clippy's `struct_field_names`, which reports suffixes the same way and cannot be told not to.
+
+- Struct name: reported for each field, in a struct of any size, when the rest is a name of its own. Where the
+  rest is a keyword, the prefix is why the field has it (`Event.event_type`), and it stays.
+- Shared prefix: whole words all fields start with, in a struct of at least three named fields, reported once at
+  the struct. Not reported when every field is a `bool`, since flags read as `is_x`.
+- Checked under a member's `src`, in structs as written; tuple structs, enum variants and what a macro writes
+  are not.
+
+There is no exception; a field can be renamed, and `#[serde(rename)]` keeps a name others depend on.
+
 ## Probe
 
 `unused_pub`, `excess_visibility`, `field_write`, `wildcard_match`, `misplaced_item`, `module_cycle` and

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::LintConfig;
 use super::comment;
 use super::diagnostic::Diagnostic;
+use super::field_name;
 use super::file_length;
 use super::lexer;
 use super::multiline_string;
@@ -31,6 +32,7 @@ pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Di
                     && let Ok(ast) = syn::parse_file(&source)
                 {
                     findings.extend(test_module::check(&source, &ast));
+                    findings.extend(field_name::check(&ast));
                     findings.extend(file_length::check(&source, &ast, config.max_file_lines));
                 }
                 for finding in findings {
