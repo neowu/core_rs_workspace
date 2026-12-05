@@ -37,8 +37,7 @@ struct AlertStat {
 }
 
 /// Throttles alerts per app / severity / error_code and notifies slack.
-///
-/// The state is kept in memory only, one processor is assumed to consume the whole log stream.
+/// The state is in memory only: one processor is assumed to consume the whole log stream.
 pub(crate) struct AlertService {
     stats: Mutex<HashMap<String, AlertStat>>,
     // shared with the spawned notification task, which outlives this call
@@ -157,7 +156,7 @@ fn action_info(kind: &str, context: &[(Cow<'static, str>, ContextValues)]) -> St
     // the interesting field differs per kind, an action carries only the ones its own framework layer set
     match kind {
         "http" => {
-            // an api request names the handler, anything else (static resource, unmatched path) only has the request line
+            // an api request names the handler; a static resource or unmatched path only has the request line
             if let Some(name) = context_value(context, "fn") {
                 write_str!(line, ", fn={name}");
             } else if let Some(url) = context_value(context, "uri") {

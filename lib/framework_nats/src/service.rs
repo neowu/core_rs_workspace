@@ -54,13 +54,8 @@ impl Default for ServiceConfig {
 
 type RequestHandler = Box<dyn Fn(Arc<Client>, Message) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
-// core nats request/reply service. each subject is registered with its own handler; subscriptions
-// use the subject as queue group so multiple service instances load balance. requests are processed
-// in their own task (bounded by a semaphore) that publishes the reply itself.
-//
-// a service is built by #[nats_api] from a trait, never by hand: the constructor and handler
-// registration below are the macro's entry point, hidden so a call site reaches for the trait's
-// generated `service()` instead. `start` and `metrics` are the public surface.
+// core nats request/reply service: each subject has its own handler and is its queue group, so instances load
+// balance. Built by #[nats_api], never by hand; `start` and `metrics` are the public surface
 pub struct Service {
     client: Arc<Client>,
     handlers: HashMap<&'static str, RequestHandler>,
@@ -143,11 +138,8 @@ impl Service {
             dispatch(Some(permit), message);
         }
 
-        // graceful shutdown: drain, so new requests go to other queue group members while the ones
-        // already delivered to this client (core nats never redelivers them) are still handled, all
-        // at once without permits so a stuck handler can't hold them back, then wait for every
-        // in-flight handler (and its reply) to finish; whatever overruns the timeout is abandoned,
-        // the runtime drops it on exit.
+        // graceful shutdown: drain, so new requests go to other queue group members and those already delivered
+        // are still handled, without permits; then wait for in-flight handlers up to the timeout, see spec/nats.md
         for subscriber in &mut requests {
             if let Err(e) = subscriber.drain().await {
                 console!("ERROR failed to drain subscription, error={e:?}");

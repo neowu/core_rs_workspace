@@ -107,7 +107,8 @@ async fn main() -> Result<(), Exception> {
         let clickhouse = ClickHouse::new(&config.uri, &config.user, &config.password, None);
         init_clickhouse(clickhouse).await?;
 
-        // run at UTC 8:00am, to give 8 hours as lead time for action to finish, action use start time as timestamp, and clickhouse use timestamp for partition
+        // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
+        // which clickhouse partitions by
         scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
     }
     system.start_service(|token| scheduler.start(scheduler_state, token));

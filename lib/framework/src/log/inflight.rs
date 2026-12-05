@@ -1,7 +1,5 @@
-//! Where an action lives while it runs: the thread's current action, and the registry of actions in
-//! flight that `/_sys/action` dumps.
-//!
-//! Design: `spec/action_inflight.md`.
+//! Where an action lives while it runs: the thread's current action, and the registry of actions in flight
+//! that `/_sys/action` dumps. Design: `spec/action_inflight.md`.
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -209,11 +207,8 @@ impl Drop for ActionCell {
     }
 }
 
-/// The actions in flight, one chunk of text per action with the trace it has written so far, the action
-/// calling it is left out.
-///
-/// Lazy, so the response is streamed: the registry is walked as chunks are pulled, one trace is in memory
-/// at a time and a shard is locked for one trace at a time.
+/// The actions in flight, one chunk of text per action with its trace so far; the action calling it is left out.
+/// Lazy, so the response streams: one trace is in memory, and one shard locked, at a time.
 pub(crate) fn dump() -> impl Iterator<Item = String> + Send {
     // SAFETY: same thread as the poll that set it
     let current = unsafe { CURRENT.get().as_ref() }.map(|cell| cell.id);

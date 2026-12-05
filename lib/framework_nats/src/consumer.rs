@@ -92,9 +92,8 @@ type Queued<'a, S> = (&'static str, &'a MessageHandler<S>, jetstream::Message);
 
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 
-// one durable pull consumer over a whole stream that may carry different subject types. each
-// subject is registered with its own handler; messages are pulled in batches,
-// dispatched by subject, and processed in their own task (bounded by a semaphore) that acks itself.
+// one durable pull consumer over a stream that may carry several subject types, each with its own handler;
+// messages are pulled in batches and processed in their own task (bounded by a semaphore) that acks itself
 pub struct Consumer<S> {
     context: Context,
     stream: &'static str,
@@ -158,12 +157,8 @@ where
             });
         };
 
-        // a batch is read to its end without waiting on permits, queueing what no permit is free for:
-        // async-nats ends a batch at expires + 5s and drops what it still buffers, so a read stalled on
-        // busy handlers would leave those messages unacked until ack_wait. once the batch is over nothing
-        // more arrives for it, so the queue is all this instance holds, and it is dispatched before the
-        // next pull. on shutdown the current batch is still read to its end and what is left queued is
-        // nak'd: every pulled message is handled or handed back, none stranded.
+        // a batch is read to its end without waiting on permits, queueing what no permit is free for, and what is
+        // left queued at shutdown is nak'd: no pulled message is stranded, see spec/nats.md
         let mut queue: VecDeque<Queued<'_, S>> = VecDeque::new();
         while !shutdown_signal.is_cancelled() {
             let mut batch = match consumer
@@ -195,9 +190,8 @@ where
                         Some(Err(e)) => console!("ERROR failed to read message, error={e:?}"),
                         None => break,
                     },
-                    // dispatch while reading, not after: on a quiet stream a batch only ends at expires,
-                    // so waiting for its end would delay every message by up to batch_max_wait (measured
-                    // ~2ms to read a message vs ~900ms to batch end with expires 1s)
+                    // dispatch while reading: on a quiet stream a batch only ends at expires, so waiting for its
+                    // end would delay every message by up to batch_max_wait
                     permit = Arc::clone(&semaphore).acquire_owned(), if !queue.is_empty() => {
                         dispatch(permit.expect("semaphore should not close"), queue.pop_front().expect("queue is not empty"));
                     }
@@ -214,9 +208,8 @@ where
             }
         }
 
-        // graceful shutdown: messages not yet dispatched are nak'd for immediate redelivery (to another
-        // instance, or the next release), then in-flight handlers are waited for; any that overrun the
-        // timeout are abandoned (their messages are redelivered after ack_wait).
+        // graceful shutdown: what is not dispatched is nak'd for immediate redelivery, in-flight handlers are
+        // waited for, and those over the timeout are abandoned (redelivered after ack_wait)
         for (_, _, raw) in queue {
             nak(&raw, None).await;
         }
@@ -274,9 +267,8 @@ where
     .map(drop)
 }
 
-// one durable pull consumer for a single subject/type, one active instance per durable. a single task
-// pulls a batch, hands the whole batch to one handler, then acks the latest message; AckPolicy::All
-// makes that single ack cover the entire batch.
+// one durable pull consumer for a single subject/type, one active instance per durable. One task pulls a
+// batch, hands it to one handler, then acks the latest message, which covers the batch under AckPolicy::All
 pub struct BatchConsumer<S, M, H> {
     context: Context,
     stream: &'static str,

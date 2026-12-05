@@ -52,12 +52,8 @@ pub fn trace() {
 }
 
 pin_project! {
-    /// Hand written so the task is stored exactly once.
-    ///
-    /// An `async fn` wrapping the task would hold it three times over: as its own parameter, as the
-    /// upvar of the inner `async move` block, and again as the awaitee inside that block. Coroutine
-    /// parameters and upvars live in the layout prefix and are never overlapped, so a 6KB task turned
-    /// into an 18KB action future and tripped `clippy::large_futures`.
+    /// Hand written so the task is stored exactly once; an `async fn` wrapping it held it three times and tripped
+    /// `clippy::large_futures`, see spec/action_future.md.
     pub struct ActionFuture<F> {
         // dropped inside the action, on completion and on cancellation, then None
         #[pin]

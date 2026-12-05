@@ -25,10 +25,8 @@ impl Counter {
         CounterGuard(self)
     }
 
-    /// Returns the max since the previous call, and resets it to the current count.
-    /// Resets before reading count, so a concurrent increase() either raises max after the
-    /// swap (fetch_max only ever raises, so it survives) or shows up in the count we read.
-    /// Assumes a single reader.
+    /// Returns the max since the previous call and resets it to the current count, assuming a single reader.
+    /// Resets before reading count, so a concurrent increase() raises max after the swap or shows in the count.
     pub fn max(&self) -> u32 {
         let max = self.max.swap(0, Ordering::Relaxed);
         let count = self.count.load(Ordering::Relaxed);

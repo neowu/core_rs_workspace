@@ -10,13 +10,8 @@ use serde::Serialize;
 use serde::Serializer;
 use serde::de;
 
-// maps to clickhouse DateTime64(3, 'UTC'): RowBinary carries i64 milliseconds since epoch;
-// framework's DateTime serde impl emits an RFC3339 string, so this newtype switches on the
-// format instead of requiring #[serde(with = ...)] at every callsite.
-// Option<DateTime64> works as-is for Nullable(DateTime64), no ::option helper variant needed.
-// as a query param the SQL serializer (is_human_readable) applies instead, and the RFC3339
-// string is what the server parses; the millis form would compare as a plain number
-// against DateTime64 and silently match nothing.
+// maps to clickhouse DateTime64(3, 'UTC'): i64 millis in RowBinary, RFC3339 as a query param, switching on
+// the format so no #[serde(with = ...)] is needed at call sites, see spec/clickhouse.md
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DateTime64(DateTime);
 

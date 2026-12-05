@@ -34,10 +34,8 @@ pub struct Running {
     daemon_handles: Vec<JoinHandle<()>>,
 }
 
-/// Resolves the host name from the runtime env.
-///
-/// On managed platforms the os hostname carries no information, e.g. gcloud run always reports "localhost".
-/// An env must not fail the startup, fall back to [hostname] when it cannot resolve anything.
+/// Resolves the host name from the runtime env, as the os hostname says nothing on managed platforms (gcloud run
+/// reports "localhost"). Must not fail the startup: falls back to [hostname] when nothing resolves.
 pub trait Env {
     fn host(&self) -> impl Future<Output = String> + Send;
 }

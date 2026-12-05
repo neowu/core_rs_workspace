@@ -1,9 +1,5 @@
-//! Per-action stats taken around every poll of an action: heap accounting (`alloc_count`,
-//! `alloc_bytes`, the counting `#[global_allocator]` lives here) and poll time (`poll_elapsed`,
-//! `max_poll_elapsed`, `poll_count`).
-//!
-//! Design, and what the numbers do and do not include: `spec/action_alloc_stats.md` for the heap,
-//! `spec/action_log.md` and `spec/tokio.md` for poll time.
+//! Per-action stats taken around every poll of an action: heap accounting (the counting `#[global_allocator]`
+//! lives here) and poll time. Design: `spec/action_alloc_stats.md`, `spec/action_log.md`, `spec/tokio.md`.
 
 use std::alloc::GlobalAlloc;
 use std::alloc::Layout;

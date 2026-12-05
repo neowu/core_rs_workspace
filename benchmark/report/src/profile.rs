@@ -1,10 +1,5 @@
-//! Turns a `perf report` of the server into the `profile` part of its result file, rendered as one
-//! section below the runs.
-//!
-//! Two views: self time over everything the server ran, and total time (including callees) over
-//! the framework and app methods only — the runtime and hyper frames above them would otherwise take
-//! every row of the second table. perf samples only threads on a cpu, so nothing parked needs
-//! excluding.
+//! Turns a `perf report` of the server into the `profile` part of its result file: self time over everything,
+//! total time over framework and app methods only. Design: `spec/benchmark/http_server.md`.
 
 use std::fs::read_to_string;
 
@@ -52,9 +47,8 @@ fn round(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
-/// `perf report --stdio --sort dso,symbol -g none` lines: the percentages (children first when
-/// `children`), the dso, `[.]` or `[k]`, then the symbol. Symbols never hold spaces while mangled,
-/// so everything after is perf's ipc columns.
+/// `perf report --stdio --sort dso,symbol -g none` lines: percentages (children first when `children`), dso,
+/// `[.]` or `[k]`, symbol. A mangled symbol holds no space, so what follows it is perf's ipc columns.
 fn parse(report: &str, children: bool) -> Vec<Entry> {
     report
         .lines()
@@ -92,9 +86,8 @@ fn merge(entries: Vec<Entry>, children: bool) -> Vec<Entry> {
     merged
 }
 
-/// Demangled, without hashes, `.llvm.` suffixes or generic arguments. A `<` right after a name or
-/// a `::` opens generic arguments and is dropped with everything up to its `>`; any other `<` is a
-/// qualified path like `<T as Trait>::method` and is kept.
+/// Demangled, without hashes, `.llvm.` suffixes or generic arguments: a `<` after a name or `::` opens them
+/// and is dropped up to its `>`; any other `<` is a qualified path like `<T as Trait>::method` and is kept.
 fn simplify(symbol: &str) -> String {
     let symbol = symbol.split(".llvm.").next().unwrap_or(symbol);
     let demangled = format!("{:#}", rustc_demangle::demangle(symbol));

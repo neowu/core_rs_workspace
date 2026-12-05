@@ -21,9 +21,8 @@ const FOREIGN_REEXPORT: Rule = Rule {
 
 const EXPECT: &str = "lint: expect(foreign_reexport)";
 
-/// `foreign_reexport`: a module re-exports only what is defined inside it, and no crate re-exports another crate of
-/// the workspace, so a name is found where it is owned and the manifests are the true dependency graph. Crates from
-/// outside the workspace are free to re-export.
+/// `foreign_reexport`: a module re-exports only what is defined inside it, and no crate re-exports another
+/// workspace crate, so a name is found where it is owned. Crates from outside the workspace are free.
 pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
     // a crate can be compiled more than once, and one name can stand for several items; the first reported counts
     let mut places: BTreeMap<(&str, usize, usize), (&Reexport, Option<String>)> = BTreeMap::new();

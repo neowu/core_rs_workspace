@@ -5,9 +5,8 @@ use std::fmt::Formatter;
 use serde::Deserialize;
 use serde::Serialize;
 
-// maps to clickhouse Decimal64(S): RowBinary carries the raw Int64 value scaled by 10^S,
-// which is exactly what serde(transparent) over i64 serializes/deserializes.
-// apps pin their scale once via alias, e.g. `type Amount = framework_clickhouse::Decimal<6>;`
+// maps to clickhouse Decimal64(S): RowBinary carries the raw Int64 scaled by 10^S, which serde(transparent)
+// over i64 gives. Apps pin the scale by alias, e.g. `type Amount = framework_clickhouse::Decimal<6>;`
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Decimal64<const S: u8>(i64);

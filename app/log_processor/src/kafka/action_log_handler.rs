@@ -208,9 +208,8 @@ struct TraceRow<'a> {
     content: &'a str,
 }
 
-// a single value goes into context; multiple values go into multi_context, dropping the nulls java
-// core-ng may send. `clients` is a field of its own on the message and joins the split under the
-// "client" key. Both halves are views over the same message rather than two maps built up front.
+// one value goes into context, several into multi_context without the nulls java core-ng may send;
+// `clients` joins under the "client" key. Both are views over the message, no map is built
 struct SingleContext<'a>(&'a ActionLogMessage);
 
 struct MultiContext<'a>(&'a ActionLogMessage);
@@ -272,9 +271,8 @@ impl Serialize for Values<'_> {
     }
 }
 
-// elapsed and every perf_stat counter are flattened into the one numeric stats map as the row is
-// written, so no map is collected; the six keys per perf category are formatted into one reused
-// buffer rather than a String each.
+// elapsed and the perf_stat counters are flattened into the one stats map as the row is written,
+// with keys formatted into one reused buffer, so nothing is collected per row
 struct ActionStats<'a>(&'a ActionLogMessage);
 
 impl Serialize for ActionStats<'_> {

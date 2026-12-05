@@ -1,13 +1,5 @@
 //! Annotates benchmark result files and renders the html report of their directory.
-//!
-//! ```text
-//! report run     <result.json> [key=value]...                              add the run fields, then render
-//! report profile <result.json> <self.txt> <total.txt> <top> [key=value]...  also add the top methods, then render
-//! report render  <dir>
-//! ```
-//!
-//! A directory holds one day of one benchmark, one client result file per run, and renders to the
-//! html beside it. The fields the building host knows (time, commit, cargo profile) go under `run`.
+//! Commands and the layout of a result directory: `spec/benchmark/http_server.md`.
 
 mod html;
 mod profile;

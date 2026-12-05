@@ -47,11 +47,6 @@ async fn test_http() -> Result<(), Exception> {
 
     let _response = http_client.execute(request).await?;
 
-    // let mut lines = response.lines();
-    // while let Some(line) = lines.next().await {
-    //     let line = line?;
-    //     println!("line={line}");
-    // }
     stats!(http_client_hello = 1);
     trace();
     Ok(())

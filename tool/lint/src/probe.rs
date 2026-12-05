@@ -55,8 +55,8 @@ struct Unit {
     reexports: Vec<Reexport>,
 }
 
-/// A non-private item, module, struct field, enum variant, or method or constant of a trait. Files are relative to the workspace root, lines 1-based and columns
-/// 0-based, pointing at the name.
+/// A non-private item, module, struct field, enum variant, or method or constant of a trait. Files are relative
+/// to the workspace root, lines 1-based and columns 0-based, pointing at the name.
 #[derive(Deserialize)]
 struct Def {
     /// Where the name is written, which is how uses refer to the item from any crate.

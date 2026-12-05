@@ -14,10 +14,8 @@ use tokio_postgres::types::Type;
 use tokio_postgres::types::accepts;
 use tokio_postgres::types::to_sql_checked;
 
-// maps to postgres date: the binary format carries i32 days since 2000-01-01;
-// framework's Date carries no postgres conversion itself, so this newtype provides it instead
-// of enabling tokio_postgres's own date integrations.
-// Option<Date> works as-is for a nullable column, tokio_postgres wraps every impl.
+// maps to postgres date: i32 days since 2000-01-01 in the binary format. A newtype, as framework's Date has no
+// postgres conversion and tokio_postgres's own date integrations stay off
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Date(time::Date);
 

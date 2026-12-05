@@ -58,7 +58,8 @@ async fn event_submit_options(_state: Arc<AppState>, request: Request) -> Result
         .header(header::ACCESS_CONTROL_ALLOW_CREDENTIALS, HeaderValue::from_static("true")))
 }
 
-// event will be sent via ajax or navigator.sendBeacon(), refer to https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon
+// event is sent via ajax or navigator.sendBeacon(),
+// see https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon
 async fn event_submit(state: Arc<AppState>, mut request: Request) -> Result<Response, Exception> {
     let body = request.text().await?;
     let event_request: SubmitEventRequest = parse_body(&body)?;

@@ -93,6 +93,17 @@ the uri never holds credentials (user / password are separate `DbConfig` fields)
 `Database`, which is meant to be created once and kept, not per request. Argument errors (empty `is_in` / `updates`) have
 no code.
 
+### `#[derive(Entity)]` attributes
+
+```text
+#[table(name = "table_name")]     // on the struct
+#[primary_key(auto_increment)]    // excluded from INSERT, must be `Option<i64>`, only one allowed
+#[primary_key]                    // assigned pk, included in INSERT
+#[column(name = "column_name")]
+```
+
+It also generates a `FIELD_<NAME>` const per column.
+
 ### `#[derive(FromRow)]` maps raw sql rows, columns are explicit
 
 `Entity` maps a table, `FromRow` maps a query result (a view) for `database::select`; it has no

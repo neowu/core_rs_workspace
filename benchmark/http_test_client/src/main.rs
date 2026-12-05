@@ -172,9 +172,8 @@ async fn server_info(client: &HttpClient, base_url: &str) -> ServerInfo {
     serde_json::from_str(&body).unwrap_or_else(|err| panic!("failed to parse server info, url={address}, err={err}"))
 }
 
-/// h2c as configured for internal calls (HttpClientConfig::internal_only), one kept alive connection
-/// carrying every request of this client as a multiplexed stream. Without an action context the
-/// client's logging is a no-op. No retry, so every failure is counted.
+/// h2c as configured for internal calls (`HttpClientConfig::internal_only`), one connection multiplexing every
+/// request. Without an action context logging is a no-op; no retry, so every failure is counted.
 fn client() -> HttpClient {
     HttpClient::new(HttpClientConfig {
         timeout: Duration::from_secs(10),
@@ -183,9 +182,8 @@ fn client() -> HttpClient {
     })
 }
 
-/// Closed loop: every worker holds one in flight request and sends the next as soon as the previous
-/// one resolves, so `concurrency` is the number of open h2 streams and the server's own pace sets
-/// the rate. Workers take the connections round robin, so each carries an even share of the streams.
+/// Closed loop: a worker sends its next request as the previous resolves, so `concurrency` is the number of open
+/// h2 streams and the server sets the rate. Workers take the connections round robin.
 async fn load(clients: &[Arc<HttpClient>], target: &Target, concurrency: usize, duration: Duration) -> Summary {
     let start = Instant::now();
     let deadline = start + duration;
@@ -223,10 +221,8 @@ async fn worker(client: Arc<HttpClient>, target: Target, deadline: Instant) -> R
     recorder
 }
 
-/// Sends one request of the selected scenario and parses the response, so a wrong url or a broken
-/// server fails here instead of producing a fast benchmark of 404s. The measured loop never parses.
-/// The client speaks h2c with prior knowledge and never falls back to http/1.1, a server without h2c
-/// fails here.
+/// Sends one request and parses the response, so a wrong url, a broken server or one without h2c fails here
+/// instead of producing a fast benchmark of 404s. The measured loop never parses.
 async fn verify(client: &HttpClient, target: &Target, args: &Args) {
     let body = execute(client, target.request.clone()).await;
 

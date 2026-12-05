@@ -11,9 +11,8 @@ use framework_macro::integration_test;
 use serde::Deserialize;
 use serde::Serialize;
 
-// the row written borrows its keys and values from somewhere else and serializes the Map columns
-// straight from ordered slices; the row read back owns them, which is what an app querying the
-// table does
+// the row written borrows keys and values and serializes its Map columns from ordered slices;
+// the row read back owns them, as an app querying the table does
 #[derive(Row, Serialize)]
 struct MapEntity<'a> {
     id: &'a str,
@@ -85,9 +84,8 @@ async fn map() -> Result<(), Exception> {
     assert!(entity.multi_context.is_empty());
     assert!(entity.stats.is_empty());
 
-    // a slice of pairs can repeat a key where a HashMap cannot; clickhouse stores a Map as an array
-    // of tuples, so both entries land and a lookup resolves to the first. log_processor relies on
-    // this to keep a context key an action set twice rather than dropping one of the two values.
+    // a slice of pairs can repeat a key: clickhouse stores a Map as an array of tuples, so both land and a
+    // lookup finds the first. log_processor relies on this for a context key an action set twice
     let repeated = [("path".to_owned(), "/a".to_owned()), ("path".to_owned(), "/b".to_owned())];
     let entities = [MapEntity { id: "3", context: Map(&repeated), multi_context: Map(&[]), stats: Map(&[]) }];
     clickhouse.insert("map_entity", &entities).await?;

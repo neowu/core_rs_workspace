@@ -30,8 +30,8 @@ struct User {
     name: String,
 }
 
-// service methods don't take `Request`, the interceptor passes data by scoping a task local around the rest of the chain,
-// the value is dropped with the request future, nothing to clean up
+// service methods don't take `Request`: the interceptor scopes a task local around the rest of the chain,
+// and the value is dropped with the request future, nothing to clean up
 task_local! {
     static USER: User;
 }

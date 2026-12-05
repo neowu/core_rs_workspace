@@ -1,6 +1,5 @@
-//! The contract, and the only reason this crate has a lib target: `nats_api_test_client` shares
-//! these payload types and calls the service through the generated `BenchmarkServiceClient`, so the
-//! contract cannot drift between the two processes.
+//! The contract, and the only reason this crate has a lib target: `nats_api_test_client` shares these payload
+//! types and the generated `BenchmarkServiceClient`, so the two processes cannot drift.
 
 pub mod info;
 

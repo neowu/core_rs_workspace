@@ -25,9 +25,8 @@ impl NatsAppender {
         NatsAppender { client }
     }
 
-    // the log stream captures log.>, so a core publish still lands in the stream, without the
-    // jetstream reply inbox, whose ack the appender would never await anyway, and which the stream
-    // never sends since it is created with no_ack
+    // a core publish still lands in the log stream, which captures log.>, without the jetstream reply inbox,
+    // whose ack the appender would never await and the no_ack stream never sends
     async fn publish(&self, subject: &'static str, payload: String) {
         if let Err(e) = self.client.publish(subject, payload.into()).await {
             console!("ERROR failed to publish log message, subject={subject}, error={e}");

@@ -1,8 +1,5 @@
-// h2 (via hyper http2) carries `tracing` instrumentation this framework never reads: it installs no
-// tracing subscriber and no `log` logger, it has its own action log and appenders. Depending on
-// both crates here only to turn on their `release_max_level_off` features, which compiles that
-// instrumentation out of release builds. Cargo features are additive, so this applies to every
-// crate in the graph. `::log` must stay absolute — a bare `log` resolves to the module below.
+// only for their `release_max_level_off` features, which compile h2's unread `tracing` instrumentation out of
+// release builds, see spec/third_party_instrumentation.md. `::log` is absolute: a bare `log` is the module below
 use ::log as _;
 use tracing as _;
 

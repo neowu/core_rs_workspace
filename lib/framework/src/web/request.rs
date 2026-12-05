@@ -165,8 +165,8 @@ impl Request {
     }
 }
 
-// json escape allows "\u0000", NUL is rejected by postgres and truncates c string, serde_json already rejects lone surrogate
-// raw control chars are invalid json, so NUL can only come from escape
+// json escape allows "\u0000"; NUL is rejected by postgres and truncates a c string. Raw control chars are
+// invalid json, so NUL can only come from an escape; serde_json already rejects a lone surrogate
 fn contains_nul_escape(json: &str) -> bool {
     json.match_indices(r"\u0000").any(|(index, _)| {
         // odd number of consecutive backslashes means the last one starts the escape, otherwise it is an escaped "\\"
@@ -220,12 +220,14 @@ fn client_ip(headers: &HeaderMap, peer_addr: IpAddr, max_forwarded_ips: usize) -
     if x_forwarded_for.trim().is_empty() {
         return Ok(peer_addr);
     }
-    // x-forwarded-for = node, node, ..., take the node at max_forwarded_ips from right, values on the right are from trusted LB
+    // x-forwarded-for = node, node, ...: values on the right are from the trusted LB,
+    // so take the node at max_forwarded_ips from the right
     let node = x_forwarded_for.rsplit(',').take(max_forwarded_ips).last().unwrap_or_default().trim();
     extract_ip(node)
 }
 
-// node is ip or ipv4:port, only standard ip literals are accepted (no scope id, no legacy ipv4 forms like 1.2 or 010.1.1.1)
+// node is ip or ipv4:port; only standard ip literals are accepted,
+// no scope id and no legacy ipv4 forms like 1.2 or 010.1.1.1
 fn extract_ip(node: &str) -> Result<IpAddr, Exception> {
     // only 1 colon means ipv4:port, ipv6 has at least 2 colons
     let ip = match node.split_once(':') {

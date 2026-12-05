@@ -11,14 +11,8 @@ use serde::Serializer;
 use serde::de;
 use serde::ser;
 
-// maps to clickhouse Date: RowBinary carries u16 days since 1970-01-01, covering 1970-01-01
-// to 2149-06-06;
-// framework's Date serde impl emits a "YYYY-MM-DD" string, so this newtype switches on the
-// format instead of requiring #[serde(with = ...)] at every callsite.
-// Option<Date16> works as-is for Nullable(Date), no ::option helper variant needed.
-// as a query param the SQL serializer (is_human_readable) applies instead, and the
-// 'YYYY-MM-DD' string is what the server parses; the u16 form would be rejected outright,
-// the server refuses to compare Date with a number.
+// maps to clickhouse Date: u16 days since 1970-01-01 in RowBinary, 'YYYY-MM-DD' as a query param, switching on
+// the format so no #[serde(with = ...)] is needed at call sites, see spec/clickhouse.md
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Date16(Date);
 

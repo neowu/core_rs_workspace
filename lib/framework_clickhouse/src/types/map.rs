@@ -2,11 +2,8 @@ use serde::Serialize;
 use serde::Serializer;
 use serde::ser::SerializeMap as _;
 
-// maps to a clickhouse Map(K, V) column from an ordered slice of pairs, so a row can point at the
-// message's own (key, value) list instead of collecting a HashMap first: nothing is allocated and
-// no key is hashed on the way in. RowBinary carries a length followed by the pairs, which is what
-// serde's map protocol emits, and clickhouse stores a Map as an array of tuples, so the slice's
-// order survives into the column. A repeated key is written as-is, and a lookup finds the first.
+// maps to a clickhouse Map(K, V) column from an ordered slice of pairs, so a row points at the message's own
+// list: nothing allocated, no key hashed, order and repeated keys kept, see spec/clickhouse.md
 #[derive(Debug)]
 pub struct Map<'a, K, V>(pub &'a [(K, V)]);
 

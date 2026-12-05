@@ -216,9 +216,8 @@ fn collect_cpu_usage(metrics: &mut Metrics, cpu_stats: &mut CpuStats) {
     }
 }
 
-// share of worker capacity spent polling tasks, 100% = every worker busy for the whole window.
-// a worker publishes busy time when it parks or runs maintenance, so one long poll lands in the window
-// it ends in, which can then read over 100%
+// share of worker capacity spent polling tasks, 100% = every worker busy for the whole window. Busy time is
+// published when a worker parks, so a long poll lands in the window it ends in, which can read over 100%
 fn collect_runtime_usage(metrics: &mut Metrics, runtime_stats: &mut RuntimeStats) {
     let now = Instant::now();
     let busy_time = runtime_busy_time(&runtime_stats.metrics);

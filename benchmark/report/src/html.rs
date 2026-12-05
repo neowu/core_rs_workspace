@@ -1,7 +1,5 @@
-//! Renders a directory of result files into the html report beside it.
-//!
-//! Every result in the directory is rendered every time, so the html is always a complete view of
-//! the day and regenerating it by hand is safe.
+//! Renders a directory of result files into the html report beside it. Every result is rendered every time,
+//! so the html is a complete view of the day and regenerating it by hand is safe.
 
 use std::fmt::Write as _;
 use std::fs::write;

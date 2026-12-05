@@ -22,10 +22,8 @@ impl<V: Serialize> Serialize for OptionMap<'_, V> {
     }
 }
 
-// java core-ng sends stats as f64 and the column is Decimal64(3), so each value is converted as it
-// is written. `elapsed` is a field of its own on the message and the tables carry it as a stat, so
-// it leads the map here; a message that also carries an "elapsed" stat leaves both entries, and
-// clickhouse resolves the lookup to this one.
+// java core-ng sends stats as f64 and the column is Decimal64(3), so values are converted as written.
+// `elapsed` leads the map: clickhouse resolves a repeated key to the first entry, see spec/clickhouse.md
 struct Stats<'a> {
     elapsed: Option<i64>,
     stats: Option<&'a HashMap<String, f64>>,

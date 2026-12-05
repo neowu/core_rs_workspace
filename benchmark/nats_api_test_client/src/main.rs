@@ -47,9 +47,8 @@ async fn run(args: Args) {
     // one connection, as a framework app holds framework_nats::connect: every request rides it
     // multiplexed, replies come back on the one shared inbox subscription
     let nats_client = framework_nats::connect(&args.url).await;
-    // the client #[nats_api] generates, what a framework app calls the service with. Without an
-    // action context its logging is a no-op, so the measured loop pays only for encoding the
-    // request and decoding the reply
+    // the client #[nats_api] generates, as a framework app calls the service. Without an action context its
+    // logging is a no-op, so the measured loop pays only for encoding the request and decoding the reply
     let client = Arc::new(BenchmarkServiceClient::new(nats_client.clone()));
 
     let target = Target { scenario: args.scenario, values: args.values };
@@ -105,9 +104,8 @@ async fn server_info(client: &BenchmarkServiceClient) -> ServerInfo {
     client.info().await.unwrap_or_else(|err| panic!("failed to get server info, err={err:?}"))
 }
 
-/// Closed loop: every worker holds one in flight request and sends the next as soon as the reply
-/// arrives, so `concurrency` is the number of outstanding requests and the server's own pace sets
-/// the rate.
+/// Closed loop: a worker sends its next request as the reply arrives, so `concurrency` is the number of
+/// outstanding requests and the server sets the rate.
 async fn load(client: &Arc<BenchmarkServiceClient>, target: Target, concurrency: usize, duration: Duration) -> Summary {
     let start = Instant::now();
     let deadline = start + duration;

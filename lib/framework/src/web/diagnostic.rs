@@ -29,10 +29,8 @@ async fn runtime(_state: Arc<()>, _request: Request) -> Result<Response, Excepti
     Ok(Response::text(runtime::dump().await))
 }
 
-/// `GET /_sys/action` lists the actions in flight with the trace each has written so far,
-/// `GET /_sys/thread` dumps the stack of every thread,
-/// `GET /_sys/stats` shows the stats of the latest metrics record,
-/// `GET /_sys/runtime` reads cpu, memory, network and runtime usage as of the request. No access control, the http server serving it must bind loopback.
+/// `GET /_sys/action`, `/_sys/thread`, `/_sys/stats` and `/_sys/runtime`, see spec/action_inflight.md.
+/// No access control, the http server serving it must bind loopback.
 pub fn routes() -> Router {
     Router::state(Arc::new(()))
         .route(Method::GET, "/_sys/action", action)

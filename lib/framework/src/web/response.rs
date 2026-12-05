@@ -80,9 +80,8 @@ impl Response {
         Response { status: StatusCode::OK, headers, body: Body::Chunks(Box::new(chunks)) }
     }
 
-    /// 200 `text/event-stream`, after the http action `handler` runs as the `sse` action for the whole stream:
-    /// the stream ends when it returns, it is dropped when the stream closes (client disconnected or shutdown).
-    /// Reject the request (e.g. auth) by returning an error from the controller before this.
+    /// 200 `text/event-stream`; `handler` runs as the `sse` action for the whole stream, which ends when it returns
+    /// and is dropped when the stream closes. Reject a request (e.g. auth) from the controller, before this.
     pub fn sse<F, Fut>(handler: F) -> Response
     where
         F: FnOnce(SseChannel) -> Fut + Send + 'static,
@@ -139,7 +138,7 @@ impl Response {
         }
     }
 
-    // hyper h2 still sends the body of HEAD responses, which h2 clients reject, so keep content-length and drop the body
+    // hyper h2 still sends the body of HEAD responses, which h2 clients reject: keep content-length, drop the body
     pub(crate) fn without_body(mut self) -> Response {
         if let Some(length) = http_body::Body::size_hint(&self.body).exact()
             && length > 0

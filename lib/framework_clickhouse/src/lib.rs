@@ -53,7 +53,8 @@ pub struct ClickHouse {
 impl ClickHouse {
     pub fn new(uri: &str, user: &str, password: &str, database: Option<&str>) -> ClickHouse {
         console!("create clickhouse client, uri={uri}, user={user}, db={database:?}");
-        // same as clickhouse's default http client, only with FallbackDnsResolver; clickhouse server keep_alive_timeout is 3s by default
+        // clickhouse's default http client, only with FallbackDnsResolver;
+        // the server's keep_alive_timeout is 3s by default
         let http_client =
             HyperClient::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(2)).build(connector());
         let client = Client::with_http_client(http_client).with_url(uri).with_user(user).with_password(password);
@@ -132,9 +133,8 @@ impl ClickHouse {
         T: Row + Serialize,
     {
         let _span = span!("clickhouse");
-        // previously it used setting .with_setting("async_insert", "1").with_setting("wait_for_async_insert", "0");
-        // but found silent data loss on clickhouse, no error on both side, no error in "system.asynchronous_insert_log"
-        // so here to use without, message handler will wait until success
+        // no async_insert: with wait_for_async_insert=0 it lost data silently, no error on either side,
+        // see spec/clickhouse.md; the message handler waits until the insert succeeds
         let mut inserter = self.client.inserter::<FixedRow<T>>(table);
         for row in rows {
             inserter.write(row).await.map_err(|err| {
@@ -188,7 +188,7 @@ impl Service<Name> for Resolver {
     }
 }
 
-// the full error goes to the trace via source, the message only carries a short name to keep sql/schema out of responses
+// the full error goes to the trace via source; the message carries a short name, keeping sql out of responses
 fn clickhouse_error_code(err: &Error) -> &str {
     match err {
         // e.g. "Code: 60. DB::Exception: ... (UNKNOWN_TABLE) (version 25.8.1.1 (official build))"
@@ -222,11 +222,8 @@ fn clickhouse_error_code(err: &Error) -> &str {
     }
 }
 
-// clickhouse writes a `T::Value<'_>` - `T` re-bound to the slice's lifetime - and a projection
-// can't be inverted to infer `T`, while bounding `T: Row<Value<'a> = T>` next to `RowWrite` trips
-// rustc ("one type is more general than the other"). a row whose `Value<'_>` is `T` itself, of
-// whatever lifetime, takes `&T` as is. forwards clickhouse's `#[doc(hidden)]` row metadata, which
-// is only what `#[derive(Row)]` generates, but isn't covered by semver.
+// lets `insert` take `&[T]` where clickhouse writes `T::Value<'_>`, which rustc cannot tie back to `T`;
+// forwards the `#[doc(hidden)]` row metadata of `#[derive(Row)]`, see spec/clickhouse.md
 struct FixedRow<T>(PhantomData<T>);
 
 impl<T: Row> Row for FixedRow<T> {

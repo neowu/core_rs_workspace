@@ -22,10 +22,8 @@ pub fn start_executor() -> &'static Executor {
     EXECUTOR.get_or_init(Executor::default)
 }
 
-/// For CPU heavy or blocking work inside a handler: the runtime keeps serving on another thread, the
-/// closure runs here, inside the current action, as the span `block`.
-///
-/// Panics on a current thread runtime.
+/// For CPU heavy or blocking work inside a handler: the runtime keeps serving on another thread, the closure
+/// runs here, inside the current action, as the span `block`. Panics on a current thread runtime.
 pub fn block_in_place<R>(work: impl FnOnce() -> R) -> R {
     let _span = span!("block");
     #[expect(clippy::disallowed_methods, reason = "the wrapper every other caller goes through")]
@@ -120,10 +118,8 @@ impl Drop for TaskGuard {
 }
 
 impl TaskExecutor {
-    // names come from a fixed set per app: a literal, or interned once at registration. nothing
-    // builds one per spawn, which is what the &'static str bound is here to enforce.
-    // returns false if shutdown started, the task is dropped without running. the token is taken before the
-    // closed check, so a task admitted here is always one shutdown waits for
+    // `&'static str` keeps a name from being built per spawn, see spec/task_executor.md. Returns false if shutdown
+    // started, dropping the task; the token is taken before the closed check, so shutdown waits for what gets in
     #[must_use = "false means the executor rejected the task without running it"]
     pub fn spawn<F>(&self, name: &'static str, task: F) -> bool
     where

@@ -56,9 +56,8 @@ async fn date() -> Result<(), Exception> {
         clickhouse.select_one::<DateEntity>("SELECT ?fields FROM date_entity WHERE id = ?", &[&"1"]).await?.unwrap();
     assert_eq!(entity, entities[0]);
 
-    // params take the human readable branch of the newtypes, so Date16 binds as 'YYYY-MM-DD' and
-    // DateTime64 as RFC3339; their RowBinary forms are bare numbers, which the server either
-    // rejects (Date16) or silently fails to match (DateTime64)
+    // params take the human readable branch of the newtypes; as bare numbers the server rejects Date16 and
+    // silently fails to match DateTime64
     let entity = clickhouse
         .select_one::<DateEntity>(
             "SELECT ?fields FROM date_entity WHERE date = ? AND time = ? AND local_time = ?",

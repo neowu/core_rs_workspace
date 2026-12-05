@@ -16,9 +16,8 @@ use serde::ser::SerializeMap as _;
 use crate::AppState;
 use crate::nats::Severity;
 
-// the row borrows from the message it is built from, and the map columns serialize straight from
-// the message's own ordered pairs, so a batch is inserted without copying a string or building a
-// HashMap per row
+// the row borrows from the message and its map columns serialize from the message's own ordered pairs,
+// so a batch is inserted without copying a string or building a HashMap per row
 #[derive(Row, Serialize)]
 struct ActionRow<'a> {
     timestamp: DateTime64,
@@ -47,9 +46,8 @@ struct TraceRow<'a> {
 
 type Context = (Cow<'static, str>, ContextValues);
 
-// the two halves of the context split are two views over the same slice rather than two maps, so
-// neither half is materialized; each counts its own entries first, since RowBinary needs the
-// length up front
+// the two halves of the context split are views over the same slice, neither is materialized;
+// each counts its entries first, since RowBinary needs the length up front
 #[derive(Debug)]
 struct SingleContext<'a>(&'a [Context]);
 

@@ -113,9 +113,8 @@ impl HttpServer {
             max_body_size: self.config.max_body_size,
         });
 
-        // serves http/1.1 and h2c (prior knowledge) on the same port, detected by h2 connection preface.
-        // protocol detection has no timeout, expects to run behind an L7 load balancer that only forwards complete
-        // requests, slow / idle clients are handled there
+        // http/1.1 and h2c (prior knowledge) share the port, told apart by the h2 preface. Detection has no
+        // timeout: the L7 load balancer in front only forwards complete requests and handles slow / idle clients
         let mut builder = auto::Builder::new(TokioExecutor::new());
         builder.http1().timer(TokioTimer::new()); // enables default 30s header read timeout
         builder.http2().timer(TokioTimer::new());

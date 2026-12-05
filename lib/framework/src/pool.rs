@@ -93,7 +93,7 @@ where
                     if res.created_time.elapsed() >= self.max_life_time {
                         continue;
                     }
-                    // within the window skip is_valid, unless it was closed while idle (not by application, rather by server/network/etc)
+                    // within the window skip is_valid, unless it was closed while idle (by server or network)
                     if res.return_time.elapsed() < self.max_valid_window && !R::is_closed(&res.item) {
                         break res;
                     }

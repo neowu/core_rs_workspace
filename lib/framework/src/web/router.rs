@@ -188,9 +188,8 @@ impl<S> StateRouter<S>
 where
     S: Send + Sync + 'static,
 {
-    /// Wraps all handlers registered on this router, before or after this call,
-    /// `async fn(state, request, next) -> Result<Response, Exception>`,
-    /// call `next.run(request)` to proceed, interceptors run in registration order.
+    /// Wraps all handlers registered on this router, before or after this call, in registration order:
+    /// `async fn(state, request, next) -> Result<Response, Exception>`, calling `next.run(request)` to proceed.
     #[must_use]
     pub fn intercept<F, Fut>(mut self, interceptor: F) -> StateRouter<S>
     where

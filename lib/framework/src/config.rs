@@ -16,31 +16,8 @@ use serde::de::DeserializeOwned;
 
 use crate::console;
 
-/// Loads a JSON config into a deserializable type, panicking on any error.
-///
-/// Intended to be called once at startup. The config content comes from the
-/// first available source:
-///
-/// 1. the environment variable named by `env`, when set and not blank, which
-///    is how deployments without a writable asset dir (e.g. Cloud Run worker)
-///    supply their config;
-/// 2. `path` resolved next to the current exe;
-/// 3. `path` resolved against `CARGO_MANIFEST_DIR`, in debug builds only.
-///
-/// A `.env` file is loaded first (once per process), so that `env:` references in the config
-/// resolve against those variables, and so that the config env var itself can
-/// be set locally to exercise the deployed path. It is taken from the first
-/// place it exists: next to the current exe, then `CARGO_MANIFEST_DIR` in debug
-/// builds only. A missing `.env` is not an error, but a value it does define
-/// overwrites whatever the process environment already held.
-///
-/// Because this only runs at startup, every failure is fatal and surfaces as a
-/// panic rather than a `Result`.
-///
-/// ```ignore
-/// let config: AppConfig = load_config!("assets/conf.json");
-/// let config: AppConfig = load_config!("assets/conf.json", env = "CONFIG");
-/// ```
+/// Loads a JSON config into a deserializable type at startup, panicking on any error: `load_config!(path)` or
+/// `load_config!(path, env = "NAME")`. Sources and their order: `spec/config.md`.
 #[macro_export]
 macro_rules! load_config {
     ($path:expr) => {{ $crate::config::__load_config(None, $path, env!("CARGO_MANIFEST_DIR")) }};
@@ -140,18 +117,7 @@ fn resolve_env_path(exe_path: &Path, manifest_dir: &str) -> Option<PathBuf> {
     None
 }
 
-/// A string configuration loaded inline or from an environment variable.
-///
-/// The raw JSON value is always a string: if it starts with `env:`, the suffix
-/// names an environment variable read at resolution time; otherwise the
-/// string itself is the literal.
-///
-/// # JSON forms
-///
-/// ```json
-/// { "token": "abc123" }
-/// { "token": "env:API_TOKEN" }
-/// ```
+/// A string configuration: a literal, or `env:NAME` to read the environment variable `NAME` when resolved.
 pub struct EnvString(String);
 
 impl<'de> Deserialize<'de> for EnvString {
