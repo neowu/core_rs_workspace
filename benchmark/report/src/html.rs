@@ -47,11 +47,14 @@ pub(crate) fn render(dir: &Path, results: &[Value]) -> PathBuf {
 
     let _ = write!(
         page,
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{target} {date}</title>\n<style>{STYLE}</style></head><body><main>\n\
-         <h1>{target} — {date}</h1>\n\
-         <p class=\"meta\">{} run(s) · {} profile(s)</p>\n",
+        r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{target} {date}</title>
+<style>{STYLE}</style></head><body><main>
+<h1>{target} — {date}</h1>
+<p class="meta">{} run(s) · {} profile(s)</p>
+"#,
         runs.len(),
         profiles.len()
     );
@@ -84,11 +87,12 @@ pub(crate) fn render(dir: &Path, results: &[Value]) -> PathBuf {
 
 fn runs_table(page: &mut String, runs: &[&Value], dir: &str) {
     page.push_str(
-        "<div class=\"wrap\"><table><thead><tr>\n\
-         <th>time</th><th>scenario</th><th>proto</th><th>conn</th><th>conc</th><th>client thr</th><th>server thr</th><th>dur</th>\n\
-         <th>req/s</th><th>p50 ms</th><th>p99 ms</th><th>p99.9 ms</th>\n\
-         <th>cpu µs/req</th><th>server cpu %</th><th>client cpu %</th><th>peak rss MB</th><th>commit</th>\n\
-         </tr></thead><tbody>\n",
+        r#"<div class="wrap"><table><thead><tr>
+<th>time</th><th>scenario</th><th>proto</th><th>conn</th><th>conc</th><th>client thr</th><th>server thr</th><th>dur</th>
+<th>req/s</th><th>p50 ms</th><th>p99 ms</th><th>p99.9 ms</th>
+<th>cpu µs/req</th><th>server cpu %</th><th>client cpu %</th><th>peak rss MB</th><th>commit</th>
+</tr></thead><tbody>
+"#,
     );
     let mut bad = 0;
     for run in runs {
@@ -197,7 +201,7 @@ fn profile_section(page: &mut String, result: &Value, dir: &str) {
     let _ = writeln!(page, "<h3>Self time, top {}</h3>", self_rows.len());
     page.push_str(
         "<div class=\"wrap\"><table><thead><tr><th>#</th><th>self %</th><th></th>\
-         <th class=\"m\">method</th><th class=\"m\">in</th></tr></thead><tbody>\n",
+         <th class=\"m\">method</th><th class=\"m\">in</th></tr></thead><tbody>",
     );
     let top = self_rows.first().map_or(0.0, |r| number(r, "/pct"));
     for (rank, row) in self_rows.iter().enumerate() {
@@ -219,7 +223,7 @@ fn profile_section(page: &mut String, result: &Value, dir: &str) {
         writeln!(page, "<h3>Total time including callees, framework and app methods, top {}</h3>", total_rows.len());
     page.push_str(
         "<div class=\"wrap\"><table><thead><tr><th>#</th><th>total %</th><th>self %</th><th></th>\
-         <th class=\"m\">method</th></tr></thead><tbody>\n",
+         <th class=\"m\">method</th></tr></thead><tbody>",
     );
     let top = total_rows.first().map_or(0.0, |r| number(r, "/total_pct"));
     for (rank, row) in total_rows.iter().enumerate() {

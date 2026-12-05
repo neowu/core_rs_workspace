@@ -7,11 +7,13 @@ use super::LintConfig;
 use super::comment;
 use super::diagnostic::Diagnostic;
 use super::file_length;
+use super::lexer;
+use super::multiline_string;
 use super::test_module;
 use super::workspace::Workspace;
 
-/// The syntax rules read `.rs` files under each member's `src`; comments are read in its tests, examples and benches
-/// too. Files that fail to parse are skipped; the compiler reports those.
+/// The syntax rules read `.rs` files under each member's `src`; comments and string literals are read in its
+/// tests, examples and benches too. Files that fail to parse are skipped; the compiler reports those.
 pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
     let mut diagnostics = Vec::new();
     for member in &workspace.members {
@@ -21,7 +23,10 @@ pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Di
             rust_files(&package_dir.join(directory), &mut files)?;
             for file in files {
                 let source = fs::read_to_string(&file)?;
-                let mut findings = comment::check(&source, config.max_comment_lines, config.max_comment_width);
+                let lexed = lexer::lex(&source);
+                let mut findings =
+                    comment::check(&source, &lexed.comment, config.max_comment_lines, config.max_comment_width);
+                findings.extend(multiline_string::check(&lexed));
                 if directory == "src"
                     && let Ok(ast) = syn::parse_file(&source)
                 {

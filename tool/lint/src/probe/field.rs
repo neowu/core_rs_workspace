@@ -14,9 +14,11 @@ use crate::diagnostic::Rule;
 
 const FIELD_WRITE: Rule = Rule {
     name: "field_write",
-    help: "the struct is marked `// lint: enforce(field_write)` because its fields must agree, so a function\n  \
-           outside its module changes it in at most one place. Move the changes into a method of the struct.\n  \
-           There is no exception.",
+    help: &[
+        "the struct is marked `// lint: enforce(field_write)` because its fields must agree, so a function",
+        "outside its module changes it in at most one place. Move the changes into a method of the struct.",
+        "There is no exception.",
+    ],
 };
 
 const ENFORCE: &str = "lint: enforce(field_write)";

@@ -13,36 +13,44 @@ use super::workspace::Workspace;
 
 const INHERIT_WORKSPACE_DEPENDENCY: Rule = Rule {
     name: "inherit_workspace_dependency",
-    help: "a package the root `[workspace.dependencies]` declares is inherited with `workspace = true`, adding\n  \
-           features or `optional` as needed, not declared again in the member.",
+    help: &[
+        "a package the root `[workspace.dependencies]` declares is inherited with `workspace = true`, adding",
+        "features or `optional` as needed, not declared again in the member.",
+    ],
 };
 
 const DUPLICATE_DEPENDENCY: Rule = Rule {
     name: "duplicate_dependency",
-    help: "a package more than one member declares moves to the root `[workspace.dependencies]`, and each\n  \
-           member inherits it with `workspace = true`.",
+    help: &[
+        "a package more than one member declares moves to the root `[workspace.dependencies]`, and each",
+        "member inherits it with `workspace = true`.",
+    ],
 };
 
 const UNUSED_WORKSPACE_DEPENDENCY: Rule =
-    Rule { name: "unused_workspace_dependency", help: "no member inherits this root declaration; remove it." };
+    Rule { name: "unused_workspace_dependency", help: &["no member inherits this root declaration; remove it."] };
 
 const UNSHARED_WORKSPACE_DEPENDENCY: Rule = Rule {
     name: "unshared_workspace_dependency",
-    help: "the root `[workspace.dependencies]` holds only what two or more members share. Move the declaration,\n  \
-           with its version and features, into the one member that uses it. Path dependencies on workspace\n  \
-           members, and packages a root `[patch]` overrides, are exempt.",
+    help: &[
+        "the root `[workspace.dependencies]` holds only what two or more members share. Move the declaration,",
+        "with its version and features, into the one member that uses it. Path dependencies on workspace",
+        "members, and packages a root `[patch]` overrides, are exempt.",
+    ],
 };
 
 const WILDCARD_DEPENDENCY: Rule = Rule {
     name: "wildcard_dependency",
-    help: "a registry dependency specifies a version other than `*`. Path and git dependencies are exempt.",
+    help: &["a registry dependency specifies a version other than `*`. Path and git dependencies are exempt."],
 };
 
 const DEV_DEPENDENCY: Rule = Rule {
     name: "dev_dependency",
-    help: "only an e2e test crate, a member under a directory `LintConfig::e2e_tests` names, has dev-dependencies.\n  \
-           A unit test uses what its crate depends on anyway; move a test that needs more to an e2e test crate,\n  \
-           and remove the dev-dependency.",
+    help: &[
+        "only an e2e test crate, a member under a directory `LintConfig::e2e_tests` names, has dev-dependencies.",
+        "A unit test uses what its crate depends on anyway; move a test that needs more to an e2e test crate,",
+        "and remove the dev-dependency.",
+    ],
 };
 
 const SECTIONS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];

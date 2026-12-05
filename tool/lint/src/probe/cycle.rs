@@ -11,9 +11,11 @@ use crate::diagnostic::Rule;
 
 const MODULE_CYCLE: Rule = Rule {
     name: "module_cycle",
-    help: "sibling modules do not use each other in a circle. Cut the use the warning points at: move the item\n  \
-           to the module that uses it, or move what both need into a module both can use. To keep a use, put\n  \
-           `// lint: expect(module_cycle) <reason>` directly above its line.",
+    help: &[
+        "sibling modules do not use each other in a circle. Cut the use the warning points at: move the item",
+        "to the module that uses it, or move what both need into a module both can use. To keep a use, put",
+        "`// lint: expect(module_cycle) <reason>` directly above its line.",
+    ],
 };
 
 const EXPECT: &str = "lint: expect(module_cycle)";

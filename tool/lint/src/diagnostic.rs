@@ -6,7 +6,8 @@ use std::path::PathBuf;
 #[derive(Clone, Copy)]
 pub(super) struct Rule {
     pub(super) name: &'static str,
-    pub(super) help: &'static str,
+    /// One string per printed line.
+    pub(super) help: &'static [&'static str],
 }
 
 pub(super) struct Diagnostic {

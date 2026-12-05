@@ -6,9 +6,11 @@ use super::workspace::Workspace;
 
 const INTEGRATION_TEST_OUTSIDE_E2E: Rule = Rule {
     name: "integration_test_outside_e2e",
-    help: "only an e2e test crate, a member under a directory `LintConfig::e2e_tests` names, has integration tests\n  \
-           (`tests/`, `[[test]]`). Move the test to one, or make it a unit test in `#[cfg(test)] mod tests` if it\n  \
-           only needs its own crate. There is no exception.",
+    help: &[
+        "only an e2e test crate, a member under a directory `LintConfig::e2e_tests` names, has integration tests",
+        "(`tests/`, `[[test]]`). Move the test to one, or make it a unit test in `#[cfg(test)] mod tests` if it",
+        "only needs its own crate. There is no exception.",
+    ],
 };
 
 /// Test targets as Cargo reports them, so `[[test]] path` is seen wherever it points.

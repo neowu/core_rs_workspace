@@ -9,6 +9,8 @@ use std::process::ExitCode;
 mod comment;
 mod diagnostic;
 mod file_length;
+mod lexer;
+mod multiline_string;
 mod probe;
 mod source;
 mod test_module;
@@ -98,7 +100,10 @@ fn lint(config: &LintConfig, custom_only: bool) -> Result<ExitCode, Box<dyn Erro
             let rule = diagnostic.rule;
             if !explained.contains(&rule.name) {
                 explained.push(rule.name);
-                writeln!(stderr, "\nhelp[{}]:\n  {}", rule.name, rule.help)?;
+                writeln!(stderr, "\nhelp[{}]:", rule.name)?;
+                for line in rule.help {
+                    writeln!(stderr, "  {line}")?;
+                }
             }
         }
     }

@@ -12,15 +12,19 @@ use super::diagnostic::Rule;
 
 const TESTS_OUTSIDE_TEST_MODULE: Rule = Rule {
     name: "tests_outside_test_module",
-    help: "a test function under `src` goes inside a `#[cfg(test)] mod tests` in the same file; a test module\n  \
-           in a separate file is not recognized. There is no exception.",
+    help: &[
+        "a test function under `src` goes inside a `#[cfg(test)] mod tests` in the same file; a test module",
+        "in a separate file is not recognized. There is no exception.",
+    ],
 };
 
 const CFG_TEST_OUTSIDE_TEST_MODULE: Rule = Rule {
     name: "cfg_test_outside_test_module",
-    help: "under `src`, `cfg(test)` is only written as `#[cfg(test)] mod tests { .. }`. Move a test-only helper into\n  \
-           that module; if it is too much for a unit test, write an e2e test instead. Code outside the module is\n  \
-           the same with and without tests. There is no exception.",
+    help: &[
+        "under `src`, `cfg(test)` is only written as `#[cfg(test)] mod tests { .. }`. Move a test-only helper into",
+        "that module; if it is too much for a unit test, write an e2e test instead. Code outside the module is",
+        "the same with and without tests. There is no exception.",
+    ],
 };
 
 /// Test functions that are not inside a `#[cfg(test)]` module, and `cfg(test)` anywhere but on an inline `mod tests`.

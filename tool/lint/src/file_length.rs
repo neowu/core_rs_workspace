@@ -11,8 +11,10 @@ use super::test_module::cfg_test;
 
 const FILE_TOO_LONG: Rule = Rule {
     name: "file_too_long",
-    help: "split the file into modules. The top-level `#[cfg(test)] mod tests` is not counted, so unit tests\n  \
-           stay inline. There is no exception.",
+    help: &[
+        "split the file into modules. The top-level `#[cfg(test)] mod tests` is not counted, so unit tests",
+        "stay inline. There is no exception.",
+    ],
 };
 
 pub(super) fn check(source: &str, file: &File, max_lines: usize) -> Option<Finding> {

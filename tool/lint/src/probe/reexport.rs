@@ -12,11 +12,13 @@ use crate::diagnostic::Rule;
 
 const FOREIGN_REEXPORT: Rule = Rule {
     name: "foreign_reexport",
-    help: "a `use` that is not private names only what its module or the modules inside it define, or a crate\n  \
-           from outside the workspace. Remove the re-export and name the item where it is defined; users of\n  \
-           another workspace crate depend on that crate. To keep it, put\n  \
-           `// lint: expect(foreign_reexport) <reason>` directly above the declaration, or above the name in a\n  \
-           `use` list.",
+    help: &[
+        "a `use` that is not private names only what its module or the modules inside it define, or a crate",
+        "from outside the workspace. Remove the re-export and name the item where it is defined; users of",
+        "another workspace crate depend on that crate. To keep it, put",
+        "`// lint: expect(foreign_reexport) <reason>` directly above the declaration, or above the name in a",
+        "`use` list.",
+    ],
 };
 
 const EXPECT: &str = "lint: expect(foreign_reexport)";

@@ -15,17 +15,21 @@ use crate::workspace::Workspace;
 
 const UNUSED_PUB: Rule = Rule {
     name: "unused_pub",
-    help: "a `pub` item of a library is used by code that is not a test somewhere in the workspace. Remove it,\n  \
-           with the tests that only exist for it. If it is API for callers outside the workspace, put\n  \
-           `// lint: expect(unused_pub) <reason>` directly above it; on an enum or trait that covers its\n  \
-           variants and items.",
+    help: &[
+        "a `pub` item of a library is used by code that is not a test somewhere in the workspace. Remove it,",
+        "with the tests that only exist for it. If it is API for callers outside the workspace, put",
+        "`// lint: expect(unused_pub) <reason>` directly above it; on an enum or trait that covers its",
+        "variants and items.",
+    ],
 };
 
 const EXCESS_VISIBILITY: Rule = Rule {
     name: "excess_visibility",
-    help: "an item, module or field is no more visible than its uses need: `pub` only if another crate uses it,\n  \
-           `pub(crate)` only if another module does. Narrow it as the warning says. If it is meant to be wider,\n  \
-           put `// lint: expect(excess_visibility) <reason>` directly above it.",
+    help: &[
+        "an item, module or field is no more visible than its uses need: `pub` only if another crate uses it,",
+        "`pub(crate)` only if another module does. Narrow it as the warning says. If it is meant to be wider,",
+        "put `// lint: expect(excess_visibility) <reason>` directly above it.",
+    ],
 };
 
 const EXPECT_UNUSED: &str = "lint: expect(unused_pub)";

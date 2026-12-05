@@ -9,9 +9,11 @@ use crate::diagnostic::Rule;
 
 const WILDCARD_MATCH: Rule = Rule {
     name: "wildcard_match",
-    help: "a `match` on an enum of the workspace names its variants, so adding a variant makes the compiler\n  \
-           point at the match. Replace the catch-all arm with the variants it covers. For a match about a few\n  \
-           variants of a large enum, put `// lint: expect(wildcard_match) <reason>` directly above the arm.",
+    help: &[
+        "a `match` on an enum of the workspace names its variants, so adding a variant makes the compiler",
+        "point at the match. Replace the catch-all arm with the variants it covers. For a match about a few",
+        "variants of a large enum, put `// lint: expect(wildcard_match) <reason>` directly above the arm.",
+    ],
 };
 
 const EXPECT: &str = "lint: expect(wildcard_match)";

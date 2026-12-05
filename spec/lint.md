@@ -170,6 +170,22 @@ rustfmt does not wrap comments, and a line count means little without it.
 
 There is no exception; the comment is shortened, or its content moves to the spec.
 
+## String literals
+
+| Rule | Requirement |
+| --- | --- |
+| `newline_escape_in_multiline_string` | A string literal that spans lines holds no `\n`. |
+
+A literal broken over source lines, by a real line break or a `\` continuation, that also writes `\n` has two
+sets of lines, and the printed text cannot be read off the source. Text of several lines is written as one
+single-line string per line (a slice of lines, a `writeln!` each), or with real line breaks in the literal. A
+single-line string may use `\n`.
+
+Checked where comments are, in every kind of string literal that has escapes; a raw string has none. Reported at
+the first `\n` of the literal. There is no exception.
+
+Rule help text follows it: one string per printed line.
+
 ## Probe
 
 `unused_pub`, `excess_visibility`, `field_write`, `wildcard_match`, `misplaced_item`, `module_cycle` and

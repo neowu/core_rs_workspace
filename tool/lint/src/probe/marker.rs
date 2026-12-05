@@ -10,8 +10,10 @@ use crate::diagnostic::Rule;
 
 const UNKNOWN_LINTS: Rule = Rule {
     name: "unknown_lints",
-    help: "markers of these rules are comments, `// lint: expect(<rule>) <reason>`, and only the rules listed\n  \
-           have one. rustc and Clippy lints are excused with `#[expect(<lint>, reason = \"..\")]`.",
+    help: &[
+        "markers of these rules are comments, `// lint: expect(<rule>) <reason>`, and only the rules listed",
+        "have one. rustc and Clippy lints are excused with `#[expect(<lint>, reason = \"..\")]`.",
+    ],
 };
 
 /// What a marker stands above.

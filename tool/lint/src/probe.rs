@@ -35,9 +35,11 @@ mod wildcard;
 /// The rule of a marker that excuses nothing, as rustc names an `#[expect]` that is not met.
 const UNFULFILLED: Rule = Rule {
     name: "unfulfilled_lint_expectations",
-    help: "a `// lint:` marker must excuse something, like `#[expect]`. It goes in the comment block directly\n  \
-           above the item, field, match arm or `use` its rule would report, and is removed once the rule no\n  \
-           longer reports there.",
+    help: &[
+        "a `// lint:` marker must excuse something, like `#[expect]`. It goes in the comment block directly",
+        "above the item, field, match arm or `use` its rule would report, and is removed once the rule no",
+        "longer reports there.",
+    ],
 };
 
 /// The files the probe is built from; a change to any of them starts a new cache.

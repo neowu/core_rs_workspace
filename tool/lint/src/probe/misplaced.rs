@@ -16,9 +16,11 @@ use crate::diagnostic::Rule;
 
 const MISPLACED_ITEM: Rule = Rule {
     name: "misplaced_item",
-    help: "a function, constant or static used by only one other module, needing nothing private to its own,\n  \
-           moves to that module and becomes private there. If it is grouped here on purpose, put\n  \
-           `// lint: expect(misplaced_item) <reason>` directly above it.",
+    help: &[
+        "a function, constant or static used by only one other module, needing nothing private to its own,",
+        "moves to that module and becomes private there. If it is grouped here on purpose, put",
+        "`// lint: expect(misplaced_item) <reason>` directly above it.",
+    ],
 };
 
 const EXPECT: &str = "lint: expect(misplaced_item)";
