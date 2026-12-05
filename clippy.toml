@@ -8,3 +8,8 @@ warn-on-all-wildcard-imports = true
 disallowed-methods = [
   { path = "tokio::task::block_in_place", reason = "use framework::task::block_in_place", allow-invalid = true },
 ]
+disallowed-macros = [
+  { path = "std::debug_assert", reason = "Unit-test expected behavior. Handle recoverable errors. Use assert! only for invariants that must be enforced in release builds." },
+  { path = "std::debug_assert_eq", reason = "Unit-test expected behavior. Handle recoverable errors. Use assert_eq! only for invariants that must be enforced in release builds." },
+  { path = "std::debug_assert_ne", reason = "Unit-test expected behavior. Handle recoverable errors. Use assert_ne! only for invariants that must be enforced in release builds." },
+]
