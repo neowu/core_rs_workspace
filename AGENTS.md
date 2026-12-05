@@ -13,6 +13,7 @@ e2e test: `test/`, spec: `@spec/test/spec.md`
 - Prefer straightforward code over unnecessary encapsulation and abstraction
 - Format Rust code with `cargo +nightly fmt --all`
 - Leave no warning from `cargo lint`: fix, or if the rule does not fit, mark it with `#[expect()]` or `// lint: expect()`
+- Use the rules above for routine changes. Consult `spec/coding_style.md` only when a style decision is complex, ambiguous, or requires judgment beyond those rules.
 
 # spec
 
