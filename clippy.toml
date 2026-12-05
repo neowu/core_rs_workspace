@@ -12,4 +12,5 @@ disallowed-macros = [
   { path = "std::debug_assert", reason = "Unit-test expected behavior. Handle recoverable errors. Use assert! only for invariants that must be enforced in release builds." },
   { path = "std::debug_assert_eq", reason = "Unit-test expected behavior. Handle recoverable errors. Use assert_eq! only for invariants that must be enforced in release builds." },
   { path = "std::debug_assert_ne", reason = "Unit-test expected behavior. Handle recoverable errors. Use assert_ne! only for invariants that must be enforced in release builds." },
+  { path = "std::debug_assert_matches", reason = "Unit-test expected behavior. Handle recoverable errors. Use assert_matches! only for invariants that must be enforced in release builds." },
 ]
