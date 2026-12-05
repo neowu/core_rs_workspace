@@ -16,7 +16,7 @@ The checks live in the `lint` library (`tool/lint`) so other workspaces can run 
 same way this one does. Each workspace keeps a thin `xtask` binary member that calls
 `lint::run(&LintConfig { .. })`, plus the Cargo alias
 `lint = "run --quiet -p xtask -- lint"`. Customization is passed in code through
-`LintConfig` (`max_file_lines`, default 500; `max_nesting`, default 3; `max_comment_lines`, default 2, and `max_comment_width`, default 120;
+`LintConfig` (`max_file_lines`, default 500; `max_nesting`, default 3; `max_comment_lines`, default 2;
 `api_tests` and `e2e_tests`, default none), not a config file. Other
 workspaces depend on it via git, like the other framework crates.
 
@@ -155,12 +155,14 @@ invocation is covered and what a macro expands to is not. There is no exception.
 
 | Rule | Requirement |
 | --- | --- |
-| `comment_too_long` | A comment is at most `max_comment_lines` (default 2) lines, each at most `max_comment_width` (default 120) columns. |
+| `comment_too_long` | A comment is at most `max_comment_lines` (default 2) lines, each at most as wide as rustfmt's `max_width`. |
 
 A comment says why, or records a decision; what the code does is read from the code, and design, usage and
 examples live in the spec, which a comment can name. A lint cannot judge what a comment says, so it bounds how
 much: what does not fit two lines is the kind of text that belongs in the spec. The width is bounded because
-rustfmt does not wrap comments, and a line count means little without it.
+rustfmt does not wrap comments, and a line count means little without it. It is not a setting: it is read from
+`max_width` in the workspace root's `rustfmt.toml` (rustfmt's default of 100 without one), so comments are as wide
+as code.
 
 - A comment is a block of adjacent lines that hold nothing but a comment: `//`, `///`, `//!` and `/* */` alike,
   so a doc comment and a plain comment that touch are one. A comment after code on its line is not counted.

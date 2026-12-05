@@ -3,6 +3,8 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
+use toml_edit::Document;
+
 use super::LintConfig;
 use super::comment;
 use super::diagnostic::Diagnostic;
@@ -18,6 +20,7 @@ use super::workspace::Workspace;
 /// The syntax rules read `.rs` files under each member's `src`; comments and string literals are read in its
 /// tests, examples and benches too. Files that fail to parse are skipped; the compiler reports those.
 pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
+    let max_width = rustfmt_max_width(&workspace.root);
     let mut diagnostics = Vec::new();
     for member in &workspace.members {
         let Some(package_dir) = member.absolute_path.parent() else { continue };
@@ -27,15 +30,15 @@ pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Di
             for file in files {
                 let source = fs::read_to_string(&file)?;
                 let path = file.strip_prefix(&workspace.root).unwrap_or(&file);
-                diagnostics.extend(check_file(&source, directory == "src", config).into_iter().map(|finding| {
-                    Diagnostic {
+                diagnostics.extend(check_file(&source, directory == "src", config, max_width).into_iter().map(
+                    |finding| Diagnostic {
                         path: path.to_path_buf(),
                         line: finding.line,
                         column: finding.column,
                         rule: finding.rule,
                         message: finding.message,
-                    }
-                }));
+                    },
+                ));
             }
         }
     }
@@ -43,9 +46,9 @@ pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Di
     Ok(diagnostics)
 }
 
-fn check_file(source: &str, in_src: bool, config: &LintConfig) -> Vec<Finding> {
+fn check_file(source: &str, in_src: bool, config: &LintConfig, max_width: usize) -> Vec<Finding> {
     let lexed = lexer::lex(source);
-    let mut findings = comment::check(source, &lexed.comment, config.max_comment_lines, config.max_comment_width);
+    let mut findings = comment::check(source, &lexed.comment, config.max_comment_lines, max_width);
     findings.extend(multiline_string::check(&lexed));
     if in_src && let Ok(ast) = syn::parse_file(source) {
         findings.extend(test_module::check(source, &ast));
@@ -54,6 +57,16 @@ fn check_file(source: &str, in_src: bool, config: &LintConfig) -> Vec<Finding> {
         findings.extend(nesting::check(&ast, config.max_nesting));
     }
     findings
+}
+
+/// Comments are as wide as rustfmt keeps code, which does not wrap them: `max_width` of the root's rustfmt
+/// config, or rustfmt's default.
+fn rustfmt_max_width(root: &Path) -> usize {
+    ["rustfmt.toml", ".rustfmt.toml"]
+        .iter()
+        .filter_map(|name| Document::parse(fs::read_to_string(root.join(name)).ok()?).ok())
+        .find_map(|config| usize::try_from(config.get("max_width")?.as_integer()?).ok())
+        .unwrap_or(100)
 }
 
 fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {

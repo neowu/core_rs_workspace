@@ -33,21 +33,13 @@ pub struct LintConfig {
     /// Member directories, relative to the workspace root, of the e2e test crates: only they have dev-dependencies
     /// and integration tests.
     pub e2e_tests: Vec<&'static str>,
-    /// Maximum lines of a comment, and columns of its lines.
+    /// Maximum lines of a comment.
     pub max_comment_lines: usize,
-    pub max_comment_width: usize,
 }
 
 impl Default for LintConfig {
     fn default() -> Self {
-        Self {
-            max_file_lines: 500,
-            max_nesting: 3,
-            api_tests: Vec::new(),
-            e2e_tests: Vec::new(),
-            max_comment_lines: 2,
-            max_comment_width: 120,
-        }
+        Self { max_file_lines: 500, max_nesting: 3, api_tests: Vec::new(), e2e_tests: Vec::new(), max_comment_lines: 2 }
     }
 }
 
