@@ -62,28 +62,26 @@ fn parse_entity(model: StructModel) -> Result<EntityModel> {
     let mut found_auto_increment = false;
 
     for field in model.fields {
-        let mut primary_key = false;
-        let mut auto_increment = false;
-        if let Some(attr) = field.optional_attr("primary_key") {
-            primary_key = true;
+        let attr = field.optional_attr("primary_key");
+        let primary_key = attr.is_some();
+        let auto_increment = attr.is_some_and(|attr| attr.has_meta_path("auto_increment"));
+        if primary_key {
             primary_key_fields += 1;
-
-            if attr.has_meta_path("auto_increment") {
-                if field.field_type != "Option<i64>" {
-                    return Err(Error::new_spanned(
-                        &field.ident,
-                        "#[primary_key(auto_increment)] field must have type `Option<i64>",
-                    ));
-                }
-                if found_auto_increment {
-                    return Err(Error::new_spanned(
-                        &field.ident,
-                        "only one #[primary_key(auto_increment)] field is allowed",
-                    ));
-                }
-                auto_increment = true;
-                found_auto_increment = true;
+        }
+        if auto_increment {
+            if field.field_type != "Option<i64>" {
+                return Err(Error::new_spanned(
+                    &field.ident,
+                    "#[primary_key(auto_increment)] field must have type `Option<i64>",
+                ));
             }
+            if found_auto_increment {
+                return Err(Error::new_spanned(
+                    &field.ident,
+                    "only one #[primary_key(auto_increment)] field is allowed",
+                ));
+            }
+            found_auto_increment = true;
         }
 
         if primary_key_fields > 1 && found_auto_increment {

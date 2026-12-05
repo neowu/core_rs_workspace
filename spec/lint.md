@@ -16,7 +16,7 @@ The checks live in the `lint` library (`tool/lint`) so other workspaces can run 
 same way this one does. Each workspace keeps a thin `xtask` binary member that calls
 `lint::run(&LintConfig { .. })`, plus the Cargo alias
 `lint = "run --quiet -p xtask -- lint"`. Customization is passed in code through
-`LintConfig` (`max_file_lines`, default 500; `max_comment_lines`, default 2, and `max_comment_width`, default 120;
+`LintConfig` (`max_file_lines`, default 500; `max_nesting`, default 3; `max_comment_lines`, default 2, and `max_comment_width`, default 120;
 `api_tests` and `e2e_tests`, default none), not a config file. Other
 workspaces depend on it via git, like the other framework crates.
 
@@ -206,6 +206,28 @@ Replaces Clippy's `struct_field_names`, which reports suffixes the same way and 
   are not.
 
 There is no exception; a field can be renamed, and `#[serde(rename)]` keeps a name others depend on.
+
+## Nesting
+
+| Rule | Requirement |
+| --- | --- |
+| `deep_nesting` | Control flow in a function is nested at most `max_nesting` (default 3) levels. |
+
+Code reads in a line when a function decides one thing at a time; what is nested deeper is flattened with an
+early `return` or `continue`, `let .. else`, `?`, a combined condition, or moved into a function of its own.
+
+- `if`, `match`, `for`, `while` and `loop` are one level each. An `else if` chain is one level, and a `match`
+  arm adds none of its own.
+- Closures, `async` and `unsafe` blocks and plain blocks are no level and do not start over: only how deep the
+  decisions go is counted, not indentation. A function inside a function starts at zero.
+- Reported once, at the keyword where the limit is first passed.
+
+Clippy's `excessive_nesting` counts every block instead (modules, impls, closures, struct literals), so its
+limit says little about control flow, and it is set in each workspace's `clippy.toml`.
+
+Files are read as written, like `file_too_long`: code inside a macro invocation is not seen. `#[cfg(test)]`
+modules, impls and functions are not checked. There is no exception; an application with deep code raises
+`max_nesting` and lowers it as the code is flattened.
 
 ## Probe
 

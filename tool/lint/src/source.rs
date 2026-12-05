@@ -6,10 +6,12 @@ use std::path::PathBuf;
 use super::LintConfig;
 use super::comment;
 use super::diagnostic::Diagnostic;
+use super::diagnostic::Finding;
 use super::field_name;
 use super::file_length;
 use super::lexer;
 use super::multiline_string;
+use super::nesting;
 use super::test_module;
 use super::workspace::Workspace;
 
@@ -24,31 +26,34 @@ pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Di
             rust_files(&package_dir.join(directory), &mut files)?;
             for file in files {
                 let source = fs::read_to_string(&file)?;
-                let lexed = lexer::lex(&source);
-                let mut findings =
-                    comment::check(&source, &lexed.comment, config.max_comment_lines, config.max_comment_width);
-                findings.extend(multiline_string::check(&lexed));
-                if directory == "src"
-                    && let Ok(ast) = syn::parse_file(&source)
-                {
-                    findings.extend(test_module::check(&source, &ast));
-                    findings.extend(field_name::check(&ast));
-                    findings.extend(file_length::check(&source, &ast, config.max_file_lines));
-                }
-                for finding in findings {
-                    diagnostics.push(Diagnostic {
-                        path: file.strip_prefix(&workspace.root).unwrap_or(&file).to_path_buf(),
+                let path = file.strip_prefix(&workspace.root).unwrap_or(&file);
+                diagnostics.extend(check_file(&source, directory == "src", config).into_iter().map(|finding| {
+                    Diagnostic {
+                        path: path.to_path_buf(),
                         line: finding.line,
                         column: finding.column,
                         rule: finding.rule,
                         message: finding.message,
-                    });
-                }
+                    }
+                }));
             }
         }
     }
     diagnostics.sort_by(|left, right| (&left.path, left.line).cmp(&(&right.path, right.line)));
     Ok(diagnostics)
+}
+
+fn check_file(source: &str, in_src: bool, config: &LintConfig) -> Vec<Finding> {
+    let lexed = lexer::lex(source);
+    let mut findings = comment::check(source, &lexed.comment, config.max_comment_lines, config.max_comment_width);
+    findings.extend(multiline_string::check(&lexed));
+    if in_src && let Ok(ast) = syn::parse_file(source) {
+        findings.extend(test_module::check(source, &ast));
+        findings.extend(field_name::check(&ast));
+        findings.extend(file_length::check(source, &ast, config.max_file_lines));
+        findings.extend(nesting::check(&ast, config.max_nesting));
+    }
+    findings
 }
 
 fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {

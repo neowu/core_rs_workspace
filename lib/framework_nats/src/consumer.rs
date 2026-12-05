@@ -16,6 +16,7 @@ use async_nats::jetstream::AckKind;
 use async_nats::jetstream::Context;
 use async_nats::jetstream::consumer::AckPolicy;
 use async_nats::jetstream::consumer::DeliverPolicy;
+use async_nats::jetstream::consumer::pull::Batch;
 use async_nats::jetstream::consumer::pull::Config;
 use framework::console;
 use framework::context;
@@ -339,16 +340,8 @@ where
                 .messages()
                 .await
             {
-                Ok(mut batch) => {
-                    let mut raw_messages = Vec::new();
-                    while let Some(result) = batch.next().await {
-                        match result {
-                            Ok(message) => raw_messages.push(message),
-                            Err(e) => {
-                                console!("ERROR failed to read message, subject={subject}, error={e:?}");
-                            }
-                        }
-                    }
+                Ok(batch) => {
+                    let raw_messages = read_batch(batch, subject).await;
                     if !raw_messages.is_empty() {
                         handle_batch(subject, &raw_messages, &handler, state.clone()).await;
                     }
@@ -367,6 +360,19 @@ where
 
         console!("nats batch consumer stopped, stream={stream}, name={durable}, subject={subject}");
     }
+}
+
+async fn read_batch(mut batch: Batch, subject: &str) -> Vec<jetstream::Message> {
+    let mut raw_messages = Vec::new();
+    while let Some(result) = batch.next().await {
+        match result {
+            Ok(message) => raw_messages.push(message),
+            Err(e) => {
+                console!("ERROR failed to read message, subject={subject}, error={e:?}");
+            }
+        }
+    }
+    raw_messages
 }
 
 fn handle_batch<H, S, M, Fut>(

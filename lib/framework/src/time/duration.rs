@@ -105,21 +105,24 @@ impl Debug for SignedDuration {
                 write!(f, "{mins}M")?;
             }
             if secs > 0 || nanos > 0 || (days == 0 && hours == 0 && mins == 0) {
-                if nanos == 0 {
-                    write!(f, "{secs}S")?;
-                } else {
-                    // trailing zeros of the 9 digit fraction are trimmed, .5 rather than .500000000
-                    let (mut fraction, mut width) = (nanos, 9);
-                    while fraction % 10 == 0 {
-                        fraction /= 10;
-                        width -= 1;
-                    }
-                    write!(f, "{secs}.{fraction:0width$}S")?;
-                }
+                write_seconds(f, secs, nanos)?;
             }
         }
         Ok(())
     }
+}
+
+fn write_seconds(f: &mut Formatter<'_>, secs: u64, nanos: u32) -> fmt::Result {
+    if nanos == 0 {
+        return write!(f, "{secs}S");
+    }
+    // trailing zeros of the 9 digit fraction are trimmed, .5 rather than .500000000
+    let (mut fraction, mut width) = (nanos, 9);
+    while fraction % 10 == 0 {
+        fraction /= 10;
+        width -= 1;
+    }
+    write!(f, "{secs}.{fraction:0width$}S")
 }
 
 #[cfg(test)]

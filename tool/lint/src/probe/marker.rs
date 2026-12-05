@@ -63,42 +63,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
     // by file, line and marker, the markers that stand above something
     let mut placed: HashSet<(&str, usize, &str)> = HashSet::new();
     for unit in units.iter().filter(|unit| !unit.test) {
-        for def in unit.defs.iter().filter(|def| with_marker.contains(def.file.as_str())) {
-            for marker in markers.iter().filter(|marker| marker.file == def.file) {
-                let on = MARKERS.iter().find(|(verb, rule, _)| marker.text == format!("lint: {verb}({rule})"));
-                let fits = on.is_some_and(|(.., on)| *on == On::Item || (*on == On::Struct && def.kind == "struct"));
-                if fits && sources.marker_line(&def.file, def.item_line, def.line, marker.text) == Some(marker.line) {
-                    placed.insert((marker.file, marker.line, marker.text));
-                }
-            }
-        }
-        for used in unit.uses.iter().filter(|used| with_marker.contains(used.file.as_str())) {
-            let on = match used.kind.as_str() {
-                "wildcard" => On::Arm,
-                "through" => continue,
-                _ if used.to_module.is_some() => On::Use,
-                _ => continue,
-            };
-            for (verb, rule, _) in MARKERS.iter().filter(|marker| marker.2 == on) {
-                let text = format!("lint: {verb}({rule})");
-                if let Some(line) = sources.marker_line(&used.file, used.line, used.line, &text)
-                    && let Some(marker) = markers.iter().find(|marker| marker.file == used.file && marker.line == line)
-                {
-                    placed.insert((marker.file, marker.line, marker.text));
-                }
-            }
-        }
-        for reexport in unit.reexports.iter().filter(|reexport| with_marker.contains(reexport.file.as_str())) {
-            for (verb, rule, _) in MARKERS.iter().filter(|marker| marker.2 == On::Reexport) {
-                let text = format!("lint: {verb}({rule})");
-                if let Some(line) = sources.marker_line(&reexport.file, reexport.item_line, reexport.line, &text)
-                    && let Some(marker) =
-                        markers.iter().find(|marker| marker.file == reexport.file && marker.line == line)
-                {
-                    placed.insert((marker.file, marker.line, marker.text));
-                }
-            }
-        }
+        place(unit, &markers, &with_marker, sources, &mut placed);
     }
 
     let mut diagnostics = Vec::new();
@@ -129,6 +94,51 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
         diagnostics.push(Diagnostic::at(PathBuf::from(file), position, rule, message));
     }
     diagnostics
+}
+
+/// Adds the markers that stand above something in the unit.
+fn place<'a>(
+    unit: &Unit,
+    markers: &[Marker<'a>],
+    with_marker: &HashSet<&str>,
+    sources: &Sources<'_>,
+    placed: &mut HashSet<(&'a str, usize, &'a str)>,
+) {
+    for def in unit.defs.iter().filter(|def| with_marker.contains(def.file.as_str())) {
+        for marker in markers.iter().filter(|marker| marker.file == def.file) {
+            let on = MARKERS.iter().find(|(verb, rule, _)| marker.text == format!("lint: {verb}({rule})"));
+            let fits = on.is_some_and(|(.., on)| *on == On::Item || (*on == On::Struct && def.kind == "struct"));
+            if fits && sources.marker_line(&def.file, def.item_line, def.line, marker.text) == Some(marker.line) {
+                placed.insert((marker.file, marker.line, marker.text));
+            }
+        }
+    }
+    for used in unit.uses.iter().filter(|used| with_marker.contains(used.file.as_str())) {
+        let on = match used.kind.as_str() {
+            "wildcard" => On::Arm,
+            "through" => continue,
+            _ if used.to_module.is_some() => On::Use,
+            _ => continue,
+        };
+        for (verb, rule, _) in MARKERS.iter().filter(|marker| marker.2 == on) {
+            let text = format!("lint: {verb}({rule})");
+            if let Some(line) = sources.marker_line(&used.file, used.line, used.line, &text)
+                && let Some(marker) = markers.iter().find(|marker| marker.file == used.file && marker.line == line)
+            {
+                placed.insert((marker.file, marker.line, marker.text));
+            }
+        }
+    }
+    for reexport in unit.reexports.iter().filter(|reexport| with_marker.contains(reexport.file.as_str())) {
+        for (verb, rule, _) in MARKERS.iter().filter(|marker| marker.2 == On::Reexport) {
+            let text = format!("lint: {verb}({rule})");
+            if let Some(line) = sources.marker_line(&reexport.file, reexport.item_line, reexport.line, &text)
+                && let Some(marker) = markers.iter().find(|marker| marker.file == reexport.file && marker.line == line)
+            {
+                placed.insert((marker.file, marker.line, marker.text));
+            }
+        }
+    }
 }
 
 /// The marker in a comment line: where `lint:` starts, and the text up to the closing parenthesis.

@@ -195,20 +195,7 @@ where
 
             // messages polled before an error are still handled, otherwise the next commit would skip them
             if !topic_messages.is_empty() {
-                let mut handles = Vec::with_capacity(topic_messages.len());
-                for (topic, messages) in topic_messages {
-                    if let Some(handler) = self.handlers.get(topic.as_str()) {
-                        handles.push(
-                            tokio::spawn(handler(state.clone(), messages))
-                                .map(move |handle_result| (topic, handle_result)),
-                        );
-                    }
-                }
-                for (topic, handle_result) in join_all(handles).await {
-                    if let Err(e) = handle_result {
-                        console!("ERROR message handler panicked, topic={topic}, error={e:?}");
-                    }
-                }
+                dispatch(&self.handlers, topic_messages, &state).await;
                 // sends the commit without waiting for the broker, close waits for the last one
                 if let Err(e) = consumer.commit_async_with_callback(Arc::clone(&commit_callback)).await {
                     console!("ERROR failed to commit messages, error={e:?}");
@@ -231,6 +218,25 @@ where
                 console!("kafka consumer stopped, topics={:?}", topics);
                 return;
             }
+        }
+    }
+}
+
+async fn dispatch<S: Clone>(
+    handlers: &HashMap<&'static str, MessageHandler<S>>,
+    topic_messages: HashMap<String, Vec<Record>>,
+    state: &S,
+) {
+    let mut handles = Vec::with_capacity(topic_messages.len());
+    for (topic, messages) in topic_messages {
+        if let Some(handler) = handlers.get(topic.as_str()) {
+            handles
+                .push(tokio::spawn(handler(state.clone(), messages)).map(move |handle_result| (topic, handle_result)));
+        }
+    }
+    for (topic, handle_result) in join_all(handles).await {
+        if let Err(e) = handle_result {
+            console!("ERROR message handler panicked, topic={topic}, error={e:?}");
         }
     }
 }

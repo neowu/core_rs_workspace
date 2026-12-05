@@ -12,6 +12,7 @@ mod field_name;
 mod file_length;
 mod lexer;
 mod multiline_string;
+mod nesting;
 mod probe;
 mod source;
 mod test_module;
@@ -24,6 +25,8 @@ const USAGE: &str = "Usage: cargo lint [--custom-only]";
 pub struct LintConfig {
     /// Maximum lines per Rust source file, not counting top-level `#[cfg(test)]` items.
     pub max_file_lines: usize,
+    /// Maximum levels of `if`, `match` and loops nested in a function.
+    pub max_nesting: usize,
     /// Member directories, relative to the workspace root, whose tests stand for the callers of a public API:
     /// what only they use counts as used. Without it, an item only tests use is reported as unused.
     pub api_tests: Vec<&'static str>,
@@ -39,6 +42,7 @@ impl Default for LintConfig {
     fn default() -> Self {
         Self {
             max_file_lines: 500,
+            max_nesting: 3,
             api_tests: Vec::new(),
             e2e_tests: Vec::new(),
             max_comment_lines: 2,

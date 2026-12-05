@@ -264,14 +264,10 @@ fn collect(workspace: &Workspace) -> Result<Vec<Unit>, Box<dyn Error>> {
                 let member = message.get("package_id").and_then(Value::as_str).is_some_and(|id| members.contains(id));
                 let build_script = message.pointer("/target/kind/0").and_then(Value::as_str) == Some("custom-build");
                 let artifact = message.pointer("/filenames/0").and_then(Value::as_str).map(Path::new);
-                if let Some(stem) = artifact.and_then(Path::file_stem).and_then(|stem| stem.to_str())
-                    && member
-                    && !build_script
-                {
-                    let file = facts.join(format!("{}.json", stem.strip_prefix("lib").unwrap_or(stem)));
-                    if !files.contains(&file) {
-                        files.push(file);
-                    }
+                let Some(stem) = artifact.and_then(Path::file_stem).and_then(|stem| stem.to_str()) else { continue };
+                let file = facts.join(format!("{}.json", stem.strip_prefix("lib").unwrap_or(stem)));
+                if member && !build_script && !files.contains(&file) {
+                    files.push(file);
                 }
             }
             _ => {}

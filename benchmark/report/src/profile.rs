@@ -2,6 +2,7 @@
 //! total time over framework and app methods only. Design: `spec/benchmark/http_server.md`.
 
 use std::fs::read_to_string;
+use std::str::Chars;
 
 use serde_json::Value;
 use serde_json::json;
@@ -99,24 +100,29 @@ fn simplify(symbol: &str) -> String {
             if turbofish {
                 out.truncate(out.len() - 2);
             }
-            let (mut depth, mut previous) = (1, c);
-            for inner in chars.by_ref() {
-                match inner {
-                    '<' => depth += 1,
-                    // `->` in a closure signature is not a close
-                    '>' if previous != '-' => depth -= 1,
-                    _ => {}
-                }
-                if depth == 0 {
-                    break;
-                }
-                previous = inner;
-            }
+            skip_generic_arguments(&mut chars);
         } else {
             out.push(c);
         }
     }
     out
+}
+
+/// Reads up to the `>` that closes an already read `<`.
+fn skip_generic_arguments(chars: &mut Chars<'_>) {
+    let (mut depth, mut previous) = (1, '<');
+    for inner in chars {
+        match inner {
+            '<' => depth += 1,
+            // `->` in a closure signature is not a close
+            '>' if previous != '-' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            break;
+        }
+        previous = inner;
+    }
 }
 
 fn percent(token: &str) -> Option<f64> {
