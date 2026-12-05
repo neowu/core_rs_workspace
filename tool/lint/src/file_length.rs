@@ -11,21 +11,23 @@ use super::test_module::cfg_test;
 
 const FILE_TOO_LONG: Rule = Rule {
     name: "file_too_long",
-    help: "split the file into modules. Top-level `#[cfg(test)]` items are not counted, so unit tests stay\n  \
-           inline in `#[cfg(test)] mod tests`. There is no exception.",
+    help: "split the file into modules. The top-level `#[cfg(test)] mod tests` is not counted, so unit tests\n  \
+           stay inline. There is no exception.",
 };
 
 pub(super) fn check(source: &str, file: &File, max_lines: usize) -> Option<Finding> {
     let (line, count) = overflow(source, file, max_lines)?;
     Some(Finding {
         rule: FILE_TOO_LONG,
-        message: format!("file has {count} lines excluding `#[cfg(test)]` items, more than the limit of {max_lines}"),
+        message: format!(
+            "file has {count} lines excluding `#[cfg(test)] mod tests`, more than the limit of {max_lines}"
+        ),
         line,
         column: 1,
     })
 }
 
-/// The first line past the limit and the total line count, both ignoring top-level `#[cfg(test)]` items.
+/// The first line past the limit and the total line count, both ignoring the top-level `#[cfg(test)] mod tests`.
 fn overflow(source: &str, file: &File, max_lines: usize) -> Option<(usize, usize)> {
     // leaving test items out only lowers the count
     if source.lines().count() <= max_lines {
@@ -42,26 +44,9 @@ fn lines(span: Span) -> RangeInclusive<usize> {
     span.start().line..=span.end().line
 }
 
+/// `cfg_test_outside_test_module` leaves `mod tests` as the only item `cfg(test)` is on.
 fn is_test(item: &Item) -> bool {
-    let attrs = match item {
-        Item::Const(item) => &item.attrs,
-        Item::Enum(item) => &item.attrs,
-        Item::ExternCrate(item) => &item.attrs,
-        Item::Fn(item) => &item.attrs,
-        Item::ForeignMod(item) => &item.attrs,
-        Item::Impl(item) => &item.attrs,
-        Item::Macro(item) => &item.attrs,
-        Item::Mod(item) => &item.attrs,
-        Item::Static(item) => &item.attrs,
-        Item::Struct(item) => &item.attrs,
-        Item::Trait(item) => &item.attrs,
-        Item::TraitAlias(item) => &item.attrs,
-        Item::Type(item) => &item.attrs,
-        Item::Union(item) => &item.attrs,
-        Item::Use(item) => &item.attrs,
-        Item::Verbatim(_) | _ => return false,
-    };
-    cfg_test(attrs)
+    matches!(item, Item::Mod(module) if cfg_test(&module.attrs))
 }
 
 #[cfg(test)]
@@ -89,11 +74,10 @@ mod tests {
     #[test]
     fn excludes_cfg_test_items() {
         let tests = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn it_works() {}\n}\n";
-        let helper = "/// helper\n#[cfg(test)]\nfn helper() {}\n";
-        assert_eq!(overflow(&format!("{helper}{}{tests}", code(MAX_LINES)), MAX_LINES), None);
+        assert_eq!(overflow(&format!("{tests}{}", code(MAX_LINES)), MAX_LINES), None);
         assert_eq!(
-            overflow(&format!("{helper}{}{tests}", code(MAX_LINES + 1)), MAX_LINES),
-            Some((MAX_LINES + 4, MAX_LINES + 1)),
+            overflow(&format!("{tests}{}", code(MAX_LINES + 1)), MAX_LINES),
+            Some((MAX_LINES + 6, MAX_LINES + 1)),
             "line numbers are in the original file"
         );
     }

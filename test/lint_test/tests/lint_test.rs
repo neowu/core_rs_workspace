@@ -43,6 +43,7 @@ fn reports_what_the_compiler_resolved() {
             "foreign_reexport reexport/src/other.rs:2:21 `crate::other` re-exports `Kept` of `crate::own::inner`, which is not inside it; name it where it is defined",
             "foreign_reexport reexport/src/other.rs:3:28 `crate::other` re-exports `Kept` of `crate::own::inner`, which is not inside it; name it where it is defined",
             "foreign_reexport reexport/src/other.rs:4:24 `nine` of workspace crate `visibility` is re-exported; its users depend on `visibility` and name it there",
+            "integration_test_outside_e2e app/tests/app_test.rs:1:1 integration test `app_test` is in `app`, which is not an e2e test crate; move it to one",
             "misplaced_item cycle/src/marked/a.rs:1:15 function `item` is used only in `crate::marked::b` and needs nothing private to `crate::marked::a`; move it there and it can be private",
             "misplaced_item cycle/src/marked/b.rs:1:15 function `item` is used only in `crate::marked::a` and needs nothing private to `crate::marked::b`; move it there and it can be private",
             "misplaced_item cycle/src/nested/x.rs:2:15 function `item` is used only in `crate::nested::y` and needs nothing private to `crate::nested::x`; move it there and it can be private",

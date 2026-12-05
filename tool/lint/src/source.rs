@@ -3,36 +3,44 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
+use super::LintConfig;
+use super::comment;
 use super::diagnostic::Diagnostic;
 use super::file_length;
 use super::test_module;
 use super::workspace::Workspace;
 
-/// Checks `.rs` files under each member's `src`, so build scripts, integration tests, benches and examples are exempt.
-/// Files that fail to parse are skipped; the compiler reports those.
-pub(super) fn check(workspace: &Workspace, max_lines: usize) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
+/// The syntax rules read `.rs` files under each member's `src`; comments are read in its tests, examples and benches
+/// too. Files that fail to parse are skipped; the compiler reports those.
+pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
     let mut diagnostics = Vec::new();
     for member in &workspace.members {
         let Some(package_dir) = member.absolute_path.parent() else { continue };
-        let mut files = Vec::new();
-        rust_files(&package_dir.join("src"), &mut files)?;
-        for file in files {
-            let source = fs::read_to_string(&file)?;
-            let Ok(ast) = syn::parse_file(&source) else { continue };
-            let mut findings = test_module::check(&source, &ast);
-            findings.extend(file_length::check(&source, &ast, max_lines));
-            for finding in findings {
-                diagnostics.push(Diagnostic {
-                    path: file.strip_prefix(&workspace.root).unwrap_or(&file).to_path_buf(),
-                    line: finding.line,
-                    column: finding.column,
-                    rule: finding.rule,
-                    message: finding.message,
-                });
+        for directory in ["src", "tests", "examples", "benches"] {
+            let mut files = Vec::new();
+            rust_files(&package_dir.join(directory), &mut files)?;
+            for file in files {
+                let source = fs::read_to_string(&file)?;
+                let mut findings = comment::check(&source, config.max_comment_lines, config.max_comment_width);
+                if directory == "src"
+                    && let Ok(ast) = syn::parse_file(&source)
+                {
+                    findings.extend(test_module::check(&source, &ast));
+                    findings.extend(file_length::check(&source, &ast, config.max_file_lines));
+                }
+                for finding in findings {
+                    diagnostics.push(Diagnostic {
+                        path: file.strip_prefix(&workspace.root).unwrap_or(&file).to_path_buf(),
+                        line: finding.line,
+                        column: finding.column,
+                        rule: finding.rule,
+                        message: finding.message,
+                    });
+                }
             }
         }
     }
-    diagnostics.sort_by(|left, right| left.path.cmp(&right.path));
+    diagnostics.sort_by(|left, right| (&left.path, left.line).cmp(&(&right.path, right.line)));
     Ok(diagnostics)
 }
 

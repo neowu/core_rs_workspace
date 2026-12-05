@@ -48,8 +48,9 @@ pub(super) struct Dependency {
 
 #[derive(Clone, Deserialize)]
 pub(super) struct Target {
-    kind: Vec<String>,
-    src_path: PathBuf,
+    pub(super) name: String,
+    pub(super) kind: Vec<String>,
+    pub(super) src_path: PathBuf,
 }
 
 impl Package {

@@ -6,11 +6,13 @@ use std::path::Path;
 use std::process::Command;
 use std::process::ExitCode;
 
+mod comment;
 mod diagnostic;
 mod file_length;
 mod probe;
 mod source;
 mod test_module;
+mod test_target;
 mod workspace;
 mod workspace_dependencies;
 
@@ -22,13 +24,23 @@ pub struct LintConfig {
     /// Member directories, relative to the workspace root, whose tests stand for the callers of a public API:
     /// what only they use counts as used. Without it, an item only tests use is reported as unused.
     pub api_tests: Vec<&'static str>,
-    /// Member directories, relative to the workspace root, of the e2e test crates: only they have dev-dependencies.
+    /// Member directories, relative to the workspace root, of the e2e test crates: only they have dev-dependencies
+    /// and integration tests.
     pub e2e_tests: Vec<&'static str>,
+    /// Maximum lines of a comment, and columns of its lines.
+    pub max_comment_lines: usize,
+    pub max_comment_width: usize,
 }
 
 impl Default for LintConfig {
     fn default() -> Self {
-        Self { max_file_lines: 500, api_tests: Vec::new(), e2e_tests: Vec::new() }
+        Self {
+            max_file_lines: 500,
+            api_tests: Vec::new(),
+            e2e_tests: Vec::new(),
+            max_comment_lines: 2,
+            max_comment_width: 120,
+        }
     }
 }
 
@@ -68,7 +80,8 @@ fn lint(config: &LintConfig, custom_only: bool) -> Result<ExitCode, Box<dyn Erro
         }
     }
     let mut diagnostics = workspace_dependencies::check(&workspace, &config.e2e_tests);
-    diagnostics.extend(source::check(&workspace, config.max_file_lines)?);
+    diagnostics.extend(test_target::check(&workspace, &config.e2e_tests));
+    diagnostics.extend(source::check(&workspace, config)?);
     diagnostics.extend(probe::check(&workspace, &config.api_tests)?);
     // every rule is a warning, as the workspace's clippy rules are, and warnings fail the command
     let custom_ok = diagnostics.is_empty();

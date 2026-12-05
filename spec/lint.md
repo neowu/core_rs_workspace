@@ -16,7 +16,8 @@ The checks live in the `lint` library (`tool/lint`) so other workspaces can run 
 same way this one does. Each workspace keeps a thin `xtask` binary member that calls
 `lint::run(&LintConfig { .. })`, plus the Cargo alias
 `lint = "run --quiet -p xtask -- lint"`. Customization is passed in code through
-`LintConfig` (`max_file_lines`, default 500; `api_tests` and `e2e_tests`, default none), not a config file. Other
+`LintConfig` (`max_file_lines`, default 500; `max_comment_lines`, default 2, and `max_comment_width`, default 120;
+`api_tests` and `e2e_tests`, default none), not a config file. Other
 workspaces depend on it via git, like the other framework crates.
 
 The workspace is located at runtime: the library reads `CARGO_MANIFEST_DIR` and
@@ -61,6 +62,9 @@ local path dependencies alike.
 | `unshared_workspace_dependency` | Each root declaration is inherited by at least two members; otherwise it belongs in that member. |
 | `wildcard_dependency` | Registry dependencies in the root and members specify a version other than `*` (or an equivalent such as `x`, or none). Path and Git dependencies are exempt. |
 
+`wildcard_dependency` replaces Clippy's `wildcard_dependencies`, which reads neither the root declarations nor a
+missing version.
+
 Path dependencies on workspace members are exempt from the `unused_workspace_dependency`
 and `unshared_workspace_dependency` rules, so the root can list every workspace crate
 (such as `lint`, used only by `xtask`) and members always inherit them.
@@ -69,11 +73,16 @@ A package overridden in any root `[patch.<source>]` table counts the patch as a 
 so it is exempt from `unshared_workspace_dependency` and may stay in the root with a
 single inheriting member, keeping the declaration next to its patch.
 
-## Dev-dependencies
+## E2e test crates
 
 | Rule | Requirement |
 | --- | --- |
 | `dev_dependency` | Only an e2e test crate has dev-dependencies. |
+| `integration_test_outside_e2e` | Only an e2e test crate has integration tests (`tests/`, `[[test]]`). |
+
+A test is a unit test, inside its crate's `src`, or an e2e test, in a crate that holds nothing else. The two rules
+keep the line from both sides, by what a test needs and by where it is: an integration test beside a library
+needs no dev-dependency to exist, and a dev-dependency needs no `tests/` to be used.
 
 A unit test checks its crate with what the crate depends on anyway. A test that needs another library, or
 another workspace crate, is an e2e test and lives in a crate of its own, so the manifest of a library or
@@ -86,6 +95,10 @@ crates; every `[dev-dependencies]` declaration of another member is reported, ta
 included, and so is one that only adds features to a normal dependency. Examples and benches build with
 dev-dependencies too, and are left with the normal ones. A directory no member is under is an error.
 There is no exception; the test moves.
+
+Integration tests are the test targets Cargo reports for a member, so `[[test]] path` is seen wherever it points;
+each is reported at its root file. One that only needs its own crate becomes a unit test. Examples and benches
+are not tests and stay.
 
 `e2e_tests` says where tests may bring dependencies, `api_tests` whose tests hold a public API; an
 application workspace has the first without the second.
@@ -104,10 +117,10 @@ rule; violations produce a nonzero exit status.
 
 | Rule | Requirement |
 | --- | --- |
-| `file_too_long` | A Rust source file has at most `max_file_lines` (default 500) lines, not counting top-level `#[cfg(test)]` items. |
+| `file_too_long` | A Rust source file has at most `max_file_lines` (default 500) lines, not counting the top-level `#[cfg(test)] mod tests`. |
 
-Files are parsed with `syn` so test items are excluded by their attributes rather
-than by layout. Only `.rs` files under each member's `src` are checked; build
+Files are parsed with `syn` so the test module is excluded by its attribute rather
+than by layout; `cfg_test_outside_test_module` leaves no other `cfg(test)` item to exclude. Only `.rs` files under each member's `src` are checked; build
 scripts, `tests/`, benches, and examples are exempt. A test module in a separate
 file (`#[cfg(test)] mod x;`) is not recognized as test code, which is why unit tests
 stay inline. Files that do not parse are skipped and left to the compiler. The
@@ -137,6 +150,25 @@ function, field, `use`, impl, a module of another name or a module in a separate
 `#![cfg(test)]`, `cfg(not(test))`, `cfg(any(test, ..))`, `#[cfg_attr(test, ..)]` and `cfg!(test)`.
 Inside `mod tests` nothing is checked. The source is read as tokens, so the inside of a macro
 invocation is covered and what a macro expands to is not. There is no exception.
+
+## Comments
+
+| Rule | Requirement |
+| --- | --- |
+| `comment_too_long` | A comment is at most `max_comment_lines` (default 2) lines, each at most `max_comment_width` (default 120) columns. |
+
+A comment says why, or records a decision; what the code does is read from the code, and design, usage and
+examples live in the spec, which a comment can name. A lint cannot judge what a comment says, so it bounds how
+much: what does not fit two lines is the kind of text that belongs in the spec. The width is bounded because
+rustfmt does not wrap comments, and a line count means little without it.
+
+- A comment is a block of adjacent lines that hold nothing but a comment: `//`, `///`, `//!` and `/* */` alike,
+  so a doc comment and a plain comment that touch are one. A comment after code on its line is not counted.
+- `// lint:` marker lines are not counted in the block; their width is.
+- Checked in every `.rs` file under a member's `src`, `tests`, `examples` and `benches`. Comments are found by
+  lexing, so `//` in a string literal is not one, and a file that does not parse is still checked.
+
+There is no exception; the comment is shortened, or its content moves to the spec.
 
 ## Probe
 
