@@ -211,7 +211,7 @@ async fn worker(client: Arc<HttpClient>, target: Target, deadline: Instant) -> R
         }
         // execute reads the whole body before it returns
         match client.execute(target.request.clone()).await {
-            Ok(response) if (200..300).contains(&response.status) => {
+            Ok(response) if response.status.is_success() => {
                 recorder.record(start.elapsed().as_nanos() as u64);
             }
             Ok(_) => recorder.failed += 1,
@@ -262,7 +262,7 @@ async fn execute(client: &HttpClient, request: HttpRequest) -> String {
     let response = client.execute(request).await.unwrap_or_else(|err| panic!("failed to call, err={err}"));
     let status = response.status;
     let body = String::from_utf8_lossy(&response.body).into_owned();
-    assert!((200..300).contains(&status), "unexpected status, status={status}, body={body}");
+    assert!(status.is_success(), "unexpected status, status={status}, body={body}");
     body
 }
 

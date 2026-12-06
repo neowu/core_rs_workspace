@@ -184,7 +184,7 @@ impl HttpRequest {
 }
 
 pub struct HttpResponse {
-    pub status: u16,
+    pub status: StatusCode,
     pub headers: HeaderMap,
     pub body: Bytes,
 }
@@ -264,11 +264,12 @@ impl HttpClient {
                 .flatten();
             match result {
                 Ok((connection, response)) => {
-                    let status = response.status().as_u16();
-                    if status == 503 && attempt < max_attempts {
+                    let status = response.status();
+                    if status == StatusCode::SERVICE_UNAVAILABLE && attempt < max_attempts {
                         warn!(
                             error_code = "HTTP_REQUEST_FAILED",
-                            "http request failed, retry soon, attempt={attempt}, status={status}"
+                            "http request failed, retry soon, attempt={attempt}, status={}",
+                            status.as_str()
                         );
                         sleep(interval * attempt).await;
                         continue;
@@ -289,8 +290,8 @@ impl HttpClient {
             }
         };
 
-        let status = response.status().as_u16();
-        log!("[response] status={status}");
+        let status = response.status();
+        log!("[response] status={}", status.as_str());
 
         let (parts, body) = response.into_parts();
         let headers = parts.headers;
@@ -324,13 +325,13 @@ impl HttpClient {
             .await
             .map_err(|err| exception!("http request timeout", source = err))
             .flatten()?;
-        let status = response.status().as_u16();
-        log!("[response] status={status}");
+        let status = response.status();
+        log!("[response] status={}", status.as_str());
 
         log_headers(response.headers());
 
         let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
-        if status == 200
+        if status == StatusCode::OK
             && let Some(ref content_type) = content_type
             && content_type.as_bytes().starts_with(b"text/event-stream")
         {
@@ -342,7 +343,7 @@ impl HttpClient {
                 .map_err(|err| exception!("http request timeout", source = err))??
                 .to_bytes();
             log!("[response] body={}", String::from_utf8_lossy(&body));
-            Err(exception!(format!("invalid sse response, status={status}, content_type={content_type:?}")))
+            Err(exception!(format!("invalid sse response, status={}, content_type={content_type:?}", status.as_str())))
         }
     }
 

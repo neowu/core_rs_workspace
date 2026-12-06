@@ -83,10 +83,10 @@ fn parse_response<Res>(response: &HttpResponse) -> Result<Res, Exception>
 where
     Res: DeserializeOwned,
 {
-    let status = response.status;
+    let status = response.status.as_str();
     // lossy to keep the status in the error when an error body is not utf-8
     let body = String::from_utf8_lossy(&response.body);
-    if status < 300 {
+    if response.status.is_success() {
         // empty body (204) deserializes to ()
         json::from_json(if body.is_empty() { "null" } else { &body })
     } else if let Some(content_type) = response.headers.get(header::CONTENT_TYPE)
