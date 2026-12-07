@@ -19,6 +19,7 @@ use crate::cgroup::page_size;
 use crate::exception::Severity;
 use crate::log::id_generator;
 use crate::metrics::Metrics;
+use crate::metrics::error_code;
 use crate::number::parse_u64;
 use crate::time::DateTime;
 use crate::write_str;
@@ -208,7 +209,7 @@ fn collect_cpu_usage(metrics: &mut Metrics, cpu_stats: &mut CpuStats) {
     if container_usage > 0.8 {
         metrics.update_error(
             Severity::Warn,
-            "HIGH_CPU_USAGE",
+            error_code::HIGH_CPU_USAGE,
             format!("cpu usage is high, usage={:.2}%", container_usage * 100.0),
         );
         // pressure stall information is only exposed by cgroup v2
@@ -252,7 +253,7 @@ fn collect_mem_usage(metrics: &mut Metrics, mem_stats: &MemoryStats) {
         if mem_usage > 0.8 {
             metrics.update_error(
                 Severity::Warn,
-                "HIGH_MEM_USAGE",
+                error_code::HIGH_MEM_USAGE,
                 format!("memory usage is high, usage={:.2}%", mem_usage * 100.0),
             );
             metrics.add_info("proc_status", fs::read_to_string("/proc/self/status").unwrap_or_default());

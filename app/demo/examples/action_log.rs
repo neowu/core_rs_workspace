@@ -6,6 +6,7 @@ use std::time::Duration;
 use framework::appender::ConsoleAppender;
 use framework::context;
 use framework::exception;
+use framework::exception::ErrorCode;
 use framework::exception::Exception;
 use framework::exception::Severity;
 use framework::log;
@@ -18,6 +19,9 @@ use framework::system::System;
 use framework::task::start_executor;
 use framework::warn;
 use tokio::task::yield_now;
+
+const TEST: ErrorCode = ErrorCode::new("TEST");
+const E001: ErrorCode = ErrorCode::new("E001");
 
 #[tokio::main]
 async fn main() {
@@ -55,7 +59,7 @@ fn test_action() {
     spawn_action!("some-task", async move {
         context!(location = concat!(file!(), ":", line!()));
         *y.lock().unwrap() = 2;
-        warn!(error_code = "TEST", "trigger");
+        warn!(error_code = TEST, "trigger");
         shell::run("echo 'Hello, World!'").await?;
         Ok(())
     });
@@ -81,7 +85,7 @@ async fn handle_request() -> Result<(), Exception> {
     Err(exception!(
         format!("key length must be 16 characters, got {:?}", "key"),
         severity = Severity::Warn,
-        code = "E001"
+        code = E001
     ))
 }
 

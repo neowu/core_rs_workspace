@@ -52,6 +52,13 @@ pub use sse::Event;
 pub use sse::EventSource;
 mod tls;
 
+pub mod error_code {
+    use crate::exception::ErrorCode;
+
+    pub const HTTP_REQUEST_FAILED: ErrorCode = ErrorCode::new("HTTP_REQUEST_FAILED");
+    pub(crate) const DNS_RESOLVE_FAILED: ErrorCode = ErrorCode::new("DNS_RESOLVE_FAILED");
+}
+
 pub const APPLICATION_JSON: HeaderValue = HeaderValue::from_static("application/json");
 pub const TEXT_PLAIN: HeaderValue = HeaderValue::from_static("text/plain; charset=utf-8");
 pub const TEXT_HTML: HeaderValue = HeaderValue::from_static("text/html; charset=utf-8");
@@ -267,7 +274,7 @@ impl HttpClient {
                     let status = response.status();
                     if status == StatusCode::SERVICE_UNAVAILABLE && attempt < max_attempts {
                         warn!(
-                            error_code = "HTTP_REQUEST_FAILED",
+                            error_code = error_code::HTTP_REQUEST_FAILED,
                             "http request failed, retry soon, attempt={attempt}, status={}",
                             status.as_str()
                         );
@@ -279,13 +286,17 @@ impl HttpClient {
                 Err(err) => {
                     if request.method.is_idempotent() && attempt < max_attempts {
                         warn!(
-                            error_code = "HTTP_REQUEST_FAILED",
+                            error_code = error_code::HTTP_REQUEST_FAILED,
                             "http request failed, retry soon, attempt={attempt}, error={err}"
                         );
                         sleep(interval * attempt).await;
                         continue;
                     }
-                    return Err(exception!("http request failed", code = "HTTP_REQUEST_FAILED", source = err));
+                    return Err(exception!(
+                        "http request failed",
+                        code = error_code::HTTP_REQUEST_FAILED,
+                        source = err
+                    ));
                 }
             }
         };

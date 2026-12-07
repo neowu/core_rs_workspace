@@ -14,6 +14,12 @@ use crate::exception::Exception;
 use crate::metrics::Counter;
 use crate::metrics::CounterGuard;
 
+mod error_code {
+    use crate::exception::ErrorCode;
+
+    pub(super) const POOL_INVALID_RESOURCE: ErrorCode = ErrorCode::new("POOL_INVALID_RESOURCE");
+}
+
 pub trait ResourceManager {
     type Target: Sized;
 
@@ -102,7 +108,7 @@ where
                     if is_valid {
                         break res;
                     }
-                    warn!(error_code = "POOL_INVALID_RESOURCE", "resource is not valid, try next");
+                    warn!(error_code = error_code::POOL_INVALID_RESOURCE, "resource is not valid, try next");
                 }
             }
         };

@@ -76,6 +76,8 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
     items.retain(|(def, _)| {
         matches!(def.kind.as_str(), "function" | "constant" | "static") && in_src(sources, &def.file)
     });
+    // `error_code_outside_module` keeps error codes together, however few use each
+    items.retain(|(def, _)| def.kind != "constant" || path(&def.module).last() != Some(&"error_code"));
     // by item, the module it can move to
     let mut movable: HashMap<&str, String> = HashMap::new();
     for (def, root) in &items {

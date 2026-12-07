@@ -34,6 +34,12 @@ use tower_service::Service;
 
 pub mod types;
 
+mod error_code {
+    use framework::exception::ErrorCode;
+
+    pub(super) const CLICKHOUSE_ERROR: ErrorCode = ErrorCode::new("CLICKHOUSE_ERROR");
+}
+
 // clickhouse's Bind trait is sealed and not object-safe, so params can't be `&[&dyn Bind]`
 // like framework_postgres's `&[&dyn ToSql]`; this wrapper folds each param into query.bind().
 pub trait QueryParam: Debug + Sync {
@@ -74,7 +80,7 @@ impl ClickHouse {
         query.execute().await.map_err(|err| {
             exception!(
                 format!("failed to execute statement, error={}", clickhouse_error_code(&err)),
-                code = "CLICKHOUSE_ERROR",
+                code = error_code::CLICKHOUSE_ERROR,
                 source = err
             )
         })
@@ -93,7 +99,7 @@ impl ClickHouse {
         let row = query.fetch_optional().await.map_err(|err| {
             exception!(
                 format!("failed to select one, error={}", clickhouse_error_code(&err)),
-                code = "CLICKHOUSE_ERROR",
+                code = error_code::CLICKHOUSE_ERROR,
                 source = err
             )
         })?;
@@ -116,7 +122,7 @@ impl ClickHouse {
         let rows = query.fetch_all().await.map_err(|err| {
             exception!(
                 format!("failed to select all, error={}", clickhouse_error_code(&err)),
-                code = "CLICKHOUSE_ERROR",
+                code = error_code::CLICKHOUSE_ERROR,
                 source = err
             )
         })?;
@@ -140,7 +146,7 @@ impl ClickHouse {
             inserter.write(row).await.map_err(|err| {
                 exception!(
                     format!("failed to insert, error={}", clickhouse_error_code(&err)),
-                    code = "CLICKHOUSE_ERROR",
+                    code = error_code::CLICKHOUSE_ERROR,
                     source = err
                 )
             })?;
@@ -148,7 +154,7 @@ impl ClickHouse {
         let quantities = inserter.end().await.map_err(|err| {
             exception!(
                 format!("failed to commit insert, error={}", clickhouse_error_code(&err)),
-                code = "CLICKHOUSE_ERROR",
+                code = error_code::CLICKHOUSE_ERROR,
                 source = err
             )
         })?;

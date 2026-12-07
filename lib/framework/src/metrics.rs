@@ -2,11 +2,19 @@ use std::borrow::Cow;
 
 use crate::appender::CONTEXT;
 use crate::appender::MetricsMessage;
+use crate::exception::ErrorCode;
 use crate::exception::Severity;
 use crate::time::DateTime;
 
 mod collector;
 mod counter;
+
+mod error_code {
+    use crate::exception::ErrorCode;
+
+    pub(super) const HIGH_CPU_USAGE: ErrorCode = ErrorCode::new("HIGH_CPU_USAGE");
+    pub(super) const HIGH_MEM_USAGE: ErrorCode = ErrorCode::new("HIGH_MEM_USAGE");
+}
 
 pub(crate) use collector::MetricsCollector;
 pub(crate) use collector::dump;
@@ -24,7 +32,7 @@ pub struct Metrics {
 }
 
 struct Error {
-    code: Option<&'static str>,
+    code: Option<ErrorCode>,
     message: String,
 }
 
@@ -37,7 +45,7 @@ impl Metrics {
         self.info.push((Cow::Borrowed(key), value));
     }
 
-    fn update_error(&mut self, severity: Severity, error_code: &'static str, error_message: String) {
+    fn update_error(&mut self, severity: Severity, error_code: ErrorCode, error_message: String) {
         if self.error.as_ref().is_none() || self.severity < severity {
             self.severity = severity;
             self.error = Some(Error { code: Some(error_code), message: error_message });
@@ -48,7 +56,7 @@ impl Metrics {
 impl From<Metrics> for MetricsMessage {
     fn from(metrics: Metrics) -> MetricsMessage {
         let (error_code, error_message) = match metrics.error {
-            Some(error) => (error.code.map(str::to_owned), Some(error.message)),
+            Some(error) => (error.code.map(|code| code.as_str().to_owned()), Some(error.message)),
             None => (None, None),
         };
 

@@ -1,6 +1,7 @@
 #![allow(unused_crate_dependencies)]
 use framework::appender::ConsoleAppender;
 use framework::console;
+use framework::exception::ErrorCode;
 use framework::exception::Exception;
 use framework::http::HttpClient;
 use framework::http::HttpClientConfig;
@@ -13,6 +14,8 @@ use framework::stats;
 use framework::system::DefaultEnv;
 use framework::system::System;
 use framework::warn;
+
+const TRIGGER: ErrorCode = ErrorCode::new("TRIGGER");
 
 #[tokio::main]
 async fn main() {
@@ -62,7 +65,7 @@ async fn test_sse() -> Result<(), Exception> {
         console!("event => {event:?}");
     }
 
-    warn!(error_code = "TRIGGER", "test");
+    warn!(error_code = TRIGGER, "test");
 
     Ok(())
 }

@@ -14,6 +14,15 @@ pub mod consumer;
 pub mod producer;
 pub mod service;
 
+pub mod error_code {
+    use framework::exception::ErrorCode;
+
+    pub(crate) const NATS_INVALID_MESSAGE: ErrorCode = ErrorCode::new("NATS_INVALID_MESSAGE");
+    pub const NATS_NO_RESPONDERS: ErrorCode = ErrorCode::new("NATS_NO_RESPONDERS");
+    pub const NATS_TIMEOUT: ErrorCode = ErrorCode::new("NATS_TIMEOUT");
+    pub(crate) const NATS_ACK_FAILED: ErrorCode = ErrorCode::new("NATS_ACK_FAILED");
+}
+
 pub struct Subject<T> {
     pub name: &'static str,
     _marker: PhantomData<T>,

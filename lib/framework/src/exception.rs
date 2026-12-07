@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
 use std::fmt::Debug;
@@ -5,11 +6,12 @@ use std::fmt::Display;
 use std::fmt::Formatter;
 
 use serde::Deserialize;
+use serde::Deserializer;
 use serde::Serialize;
+use serde::Serializer;
 
+use crate::string::intern;
 use crate::write_str;
-
-pub mod error_code;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Severity {
@@ -37,12 +39,52 @@ impl Display for Severity {
     }
 }
 
+/// Declare each code once as a `const`, in the `error_code` module of its crate or subsystem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ErrorCode(&'static str);
+
+impl ErrorCode {
+    pub const fn new(code: &'static str) -> ErrorCode {
+        ErrorCode(code)
+    }
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+impl Serialize for ErrorCode {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.0)
+    }
+}
+
+// a received code is interned, the set of codes across services is small and fixed
+impl<'de> Deserialize<'de> for ErrorCode {
+    fn deserialize<D>(deserializer: D) -> Result<ErrorCode, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let code = Cow::<str>::deserialize(deserializer)?;
+        Ok(ErrorCode(intern(&code)))
+    }
+}
+
+impl Display for ErrorCode {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
 pub struct Exception {
     pub severity: Severity,
-    pub code: Option<&'static str>,
+    pub code: Option<ErrorCode>,
     pub message: String,
-    pub(crate) location: Option<&'static str>,
-    source: Option<Box<Exception>>,
+    pub location: Option<&'static str>,
+    pub source: Option<Box<Exception>>,
 }
 
 impl Exception {
@@ -56,42 +98,6 @@ impl Exception {
             location: None,
             source: source(error.source()),
         }
-    }
-
-    #[inline]
-    #[doc(hidden)]
-    pub fn __new(message: impl Into<String>, location: &'static str) -> Exception {
-        Exception {
-            severity: Severity::Error,
-            code: None,
-            message: message.into(),
-            location: Some(location),
-            source: None,
-        }
-    }
-
-    #[inline]
-    #[must_use]
-    #[doc(hidden)]
-    pub const fn __with_severity(mut self, severity: Severity) -> Exception {
-        self.severity = severity;
-        self
-    }
-
-    #[inline]
-    #[must_use]
-    #[doc(hidden)]
-    pub const fn __with_code(mut self, code: &'static str) -> Exception {
-        self.code = Some(code);
-        self
-    }
-
-    #[inline]
-    #[must_use]
-    #[doc(hidden)]
-    pub fn __with_source(mut self, source: impl Into<Exception>) -> Exception {
-        self.source = Some(Box::new(source.into()));
-        self
     }
 
     #[inline]
@@ -135,13 +141,17 @@ impl Display for Exception {
 #[macro_export]
 macro_rules! exception {
     ($message:expr $(, severity = $severity:expr)? $(, code = $code:expr)? $(, source = $source:expr)?) => {{
-        let result = $crate::exception::Exception::__new(
-            $message,
-            concat!(file!(), ":", line!()),
-        );
-        $( let result = result.__with_severity($severity); )?
-        $( let result = result.__with_code($code); )?
-        $( let result = result.__with_source($source); )?
+        #[allow(unused_mut)]
+        let mut result = $crate::exception::Exception {
+            severity: $crate::exception::Severity::Error,
+            code: ::core::option::Option::None,
+            message: ::core::convert::Into::into($message),
+            location: ::core::option::Option::Some(concat!(file!(), ":", line!())),
+            source: ::core::option::Option::None,
+        };
+        $( result.severity = $severity; )?
+        $( result.code = ::core::option::Option::Some($code); )?
+        $( result.source = ::core::option::Option::Some(::std::boxed::Box::new(::core::convert::Into::into($source))); )?
         result
     }};
 }
@@ -182,7 +192,7 @@ mod tests {
     fn backtrace_with_single() {
         let exception = Exception {
             severity: Severity::Error,
-            code: Some("E001"),
+            code: Some(ErrorCode::new("E001")),
             message: "bad input".to_owned(),
             location: Some("src/foo.rs:10"),
             source: None,
@@ -201,14 +211,14 @@ mod tests {
         };
         let middle = Exception {
             severity: Severity::Error,
-            code: Some("MID"),
+            code: Some(ErrorCode::new("MID")),
             message: "middle".to_owned(),
             location: None,
             source: Some(Box::new(root)),
         };
         let top = Exception {
             severity: Severity::Warn,
-            code: Some("TOP"),
+            code: Some(ErrorCode::new("TOP")),
             message: "top".to_owned(),
             location: Some("src/top.rs:5"),
             source: Some(Box::new(middle)),

@@ -2,13 +2,15 @@ use std::sync::Arc;
 
 use framework::api::ErrorResponse;
 use framework::exception;
+use framework::exception::ErrorCode;
 use framework::exception::Exception;
 use framework::exception::Severity;
-use framework::exception::error_code;
 use framework::http::APPLICATION_JSON;
 use framework::http::Method;
+use framework::http::error_code::HTTP_REQUEST_FAILED;
 use framework::http::header;
 use framework::json;
+use framework::validate::error_code::VALIDATION_ERROR;
 use framework_macro::api;
 use framework_macro::integration_test;
 use http_test::GreetRequest;
@@ -16,6 +18,8 @@ use http_test::GreetResponse;
 use http_test::TestServer;
 use http_test::execute;
 use http_test::http_client;
+
+const TEST_FAILURE: ErrorCode = ErrorCode::new("TEST_FAILURE");
 
 #[api]
 trait GreetingService {
@@ -60,7 +64,7 @@ impl GreetingService for GreetingServiceImpl {
     }
 
     async fn fail(&self) -> Result<(), Exception> {
-        Err(exception!("expected failure", severity = Severity::Warn, code = "TEST_FAILURE"))
+        Err(exception!("expected failure", severity = Severity::Warn, code = TEST_FAILURE))
     }
 }
 
@@ -85,13 +89,13 @@ async fn api() -> Result<(), Exception> {
     // request is validated before calling the service
     let error = client.update(GreetRequest { name: " ".to_owned() }).await.unwrap_err();
     assert_eq!(error.severity, Severity::Warn);
-    assert_eq!(error.code, Some(error_code::VALIDATION_ERROR));
+    assert_eq!(error.code, Some(VALIDATION_ERROR));
     assert!(error.message.contains("status=400"), "message={}", error.message);
     assert!(error.message.contains("name must not be blank"), "message={}", error.message);
 
     let error = client.fail().await.unwrap_err();
     assert_eq!(error.severity, Severity::Warn);
-    assert_eq!(error.code, Some("TEST_FAILURE"));
+    assert_eq!(error.code, Some(TEST_FAILURE));
     assert!(error.message.contains("status=500"), "message={}", error.message);
     assert!(error.message.contains("expected failure"), "message={}", error.message);
 
@@ -100,7 +104,7 @@ async fn api() -> Result<(), Exception> {
     assert_eq!(response.headers[header::CONTENT_TYPE], APPLICATION_JSON);
     let error: ErrorResponse = json::from_json(response.text()?)?;
     assert_eq!(error.severity, Severity::Warn);
-    assert_eq!(error.code.as_deref(), Some("TEST_FAILURE"));
+    assert_eq!(error.code, Some(TEST_FAILURE));
     assert_eq!(error.message, "expected failure");
 
     let missing_client = GreetingServiceClient::new(Arc::clone(&http1), format!("{}/unknown", server.url));
@@ -109,6 +113,6 @@ async fn api() -> Result<(), Exception> {
 
     server.shutdown().await;
     let error = client.ping().await.unwrap_err();
-    assert_eq!(error.code, Some("HTTP_REQUEST_FAILED"));
+    assert_eq!(error.code, Some(HTTP_REQUEST_FAILED));
     Ok(())
 }

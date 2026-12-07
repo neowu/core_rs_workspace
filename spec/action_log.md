@@ -207,6 +207,22 @@ one recorded. The action's severity is therefore the worst thing that happened i
 An exception's `error_message` comes from the exception itself, not from the log line — the line
 carries the backtrace too, which does not belong in a queryable field.
 
+### An error code is an `ErrorCode` const, declared once in an `error_code` module
+
+`exception!(code = ..)`, `warn!`/`error!(error_code = ..)` take `framework::exception::ErrorCode`, a
+`Copy` newtype over `&'static str`, not a string literal. Each crate declares its codes as consts in
+an inline `mod error_code`, so the codes read as one list and callers and tests refer to the const
+instead of repeating the string. An app or a single-purpose lib crate has one, in `main.rs`/`lib.rs`.
+`framework` holds several subsystems, so each declares its own in its module file
+(`web::error_code`, `http::error_code`, `validate::error_code`, ..). Inline rather than an
+`error_code.rs`: the codes are reviewed beside the module they belong to. `cargo lint` enforces it
+(`error_code_outside_module`, see [`lint.md`](lint.md)). A const is `pub` only when another crate
+matches on it.
+
+It is a newtype, not an enum: the set is open. Codes cross crates, and arrive from other services in
+an `ErrorResponse` (`code: Option<ErrorCode>`, interned as it deserializes), so no enum could be exhaustive. The consts
+still work as `match` patterns, which is all the rare code-specific handling needs.
+
 ### The appender is a daemon behind an unbounded channel
 
 The producing task does a `send` and moves on; a single daemon owns the `Appender` and awaits it. An

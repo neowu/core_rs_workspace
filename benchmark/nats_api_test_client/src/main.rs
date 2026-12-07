@@ -4,6 +4,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use framework::exception::Exception;
+use framework_nats::error_code;
 use nats_api_test_server::BenchmarkService as _;
 use nats_api_test_server::BenchmarkServiceClient;
 use nats_api_test_server::GetRequest;
@@ -22,8 +23,6 @@ mod args;
 mod stats;
 
 const ID: i64 = 7;
-const NO_RESPONDERS: &str = "NATS_NO_RESPONDERS";
-const TIMEOUT: &str = "NATS_TIMEOUT";
 
 fn main() {
     let args = Args::parse();
@@ -133,7 +132,9 @@ async fn worker(client: Arc<BenchmarkServiceClient>, target: Target, deadline: I
         match request(&client, target).await {
             Ok(()) => recorder.record(start.elapsed().as_nanos() as u64),
             // no reply at all is an error, anything else is a reply that failed
-            Err(err) if matches!(err.code, Some(NO_RESPONDERS | TIMEOUT)) => recorder.errors += 1,
+            Err(err) if matches!(err.code, Some(error_code::NATS_NO_RESPONDERS | error_code::NATS_TIMEOUT)) => {
+                recorder.errors += 1
+            }
             Err(_) => recorder.failed += 1,
         }
     }
@@ -163,7 +164,9 @@ async fn verify(client: &BenchmarkServiceClient, target: Target) {
                 ready = true;
                 break;
             }
-            Err(err) if err.code == Some(NO_RESPONDERS) => tokio::time::sleep(Duration::from_millis(100)).await,
+            Err(err) if err.code == Some(error_code::NATS_NO_RESPONDERS) => {
+                tokio::time::sleep(Duration::from_millis(100)).await
+            }
             Err(err) => panic!("failed to call, scenario={scenario}, err={err:?}"),
         }
     }

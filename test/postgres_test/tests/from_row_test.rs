@@ -2,6 +2,7 @@ use framework::exception::Exception;
 use framework_macro::FromRow;
 use framework_macro::integration_test;
 use framework_postgres::database;
+use framework_postgres::error_code;
 use postgres_test::client;
 
 #[derive(FromRow, Debug, PartialEq)]
@@ -40,7 +41,7 @@ async fn from_row() -> Result<(), Exception> {
     // a missing column fails the mapping instead of defaulting
     let result: Result<Vec<TableStats>, Exception> =
         database::select(&db, "SELECT 'a' AS name, 'table' AS type, 1::bigint AS rows", &[]).await;
-    assert_eq!(result.unwrap_err().code, Some("DB_ERROR"));
+    assert_eq!(result.unwrap_err().code, Some(error_code::DB_ERROR));
 
     Ok(())
 }

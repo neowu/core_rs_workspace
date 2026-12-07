@@ -31,6 +31,12 @@ pub mod repository;
 mod transaction;
 pub mod types;
 
+pub mod error_code {
+    use framework::exception::ErrorCode;
+
+    pub const DB_ERROR: ErrorCode = ErrorCode::new("DB_ERROR");
+}
+
 // a borrowed query param, shaped exactly as tokio_postgres takes them: `&[&(dyn ToSql + Sync)]`.
 // `Send` cannot be added here, a `Vec<&(dyn ToSql + Sync + Send)>` does not coerce to that slice.
 pub type QueryParam = dyn ToSql + Sync;
@@ -140,7 +146,11 @@ impl Database {
 
     async fn checkout(&self) -> Result<ResourceGuard<'_, ConnectionManager>, Exception> {
         self.pool.checkout().await.map_err(|err| {
-            exception!(format!("failed to get db connection, uri={}", self.uri), code = "DB_ERROR", source = err)
+            exception!(
+                format!("failed to get db connection, uri={}", self.uri),
+                code = error_code::DB_ERROR,
+                source = err
+            )
         })
     }
 

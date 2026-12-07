@@ -14,6 +14,12 @@ use serde::Deserialize;
 mod kafka;
 mod web;
 
+mod error_code {
+    use framework::exception::ErrorCode;
+
+    pub(crate) const INVALID_EVENT: ErrorCode = ErrorCode::new("INVALID_EVENT");
+}
+
 #[derive(Debug, Deserialize)]
 struct AppConfig {
     nats_appender_url: String,

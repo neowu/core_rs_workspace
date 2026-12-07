@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use framework::api::ErrorResponse;
 use framework::exception;
+use framework::exception::ErrorCode;
 use framework::exception::Exception;
 use framework::exception::Severity;
-use framework::exception::error_code;
 use framework::http::APPLICATION_JSON;
 use framework::http::HeaderName;
 use framework::http::HeaderValue;
@@ -16,6 +16,7 @@ use framework::http::TEXT_PLAIN;
 use framework::http::header;
 use framework::json;
 use framework::network::hostname;
+use framework::web::error_code;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
@@ -25,6 +26,8 @@ use http_test::GreetResponse;
 use http_test::TestServer;
 use http_test::execute;
 use http_test::http_client;
+
+const TEST_FAILURE: ErrorCode = ErrorCode::new("TEST_FAILURE");
 
 struct AppState {
     prefix: &'static str,
@@ -63,7 +66,7 @@ async fn inspect(_state: Arc<AppState>, mut request: Request) -> Result<Response
 }
 
 async fn fail(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
-    Err(exception!("expected failure", severity = Severity::Warn, code = "TEST_FAILURE"))
+    Err(exception!("expected failure", severity = Severity::Warn, code = TEST_FAILURE))
 }
 
 async fn panic(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
@@ -175,7 +178,7 @@ async fn request_response() -> Result<(), Exception> {
         let response = client.execute(json_request(Method::POST, path, body)?).await?;
         assert_eq!(response.status, 400);
         let error: ErrorResponse = json::from_json(response.text()?)?;
-        assert_eq!(error.code.as_deref(), Some(error_code::BAD_REQUEST));
+        assert_eq!(error.code, Some(error_code::BAD_REQUEST));
         assert_eq!(error.severity, Severity::Warn);
         assert_eq!(error.message, message);
     }
@@ -188,7 +191,7 @@ async fn request_response() -> Result<(), Exception> {
     let response = execute(client, Method::GET, server.url("/fail")).await?;
     assert_eq!(response.status, 500);
     let error: ErrorResponse = json::from_json(response.text()?)?;
-    assert_eq!(error.code.as_deref(), Some("TEST_FAILURE"));
+    assert_eq!(error.code, Some(TEST_FAILURE));
     assert_eq!(error.severity.as_str(), "WARN");
     assert_eq!(error.message, "expected failure");
 

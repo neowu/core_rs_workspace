@@ -2,19 +2,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use framework::exception;
+use framework::exception::ErrorCode;
 use framework::exception::Exception;
 use framework::exception::Severity;
-use framework::exception::error_code;
 use framework::log;
 use framework::system::CancellationToken;
+use framework::validate::error_code::VALIDATION_ERROR;
 use framework_macro::Validate;
 use framework_macro::integration_test;
 use framework_macro::nats_api;
+use framework_nats::error_code::NATS_NO_RESPONDERS;
 use framework_nats::service::ServiceConfig;
 use nats_test::client;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::time::sleep;
+
+const TEST_FAILURE: ErrorCode = ErrorCode::new("TEST_FAILURE");
 
 #[derive(Serialize, Deserialize, Debug, Validate)]
 struct GreetRequest {
@@ -52,7 +56,7 @@ impl GreetingService for GreetingServiceImpl {
     }
 
     async fn fail(&self) -> Result<(), Exception> {
-        Err(exception!("expected failure", severity = Severity::Warn, code = "TEST_FAILURE"))
+        Err(exception!("expected failure", severity = Severity::Warn, code = TEST_FAILURE))
     }
 }
 
@@ -76,7 +80,7 @@ async fn service() -> Result<(), Exception> {
     // request is validated before calling the service
     let error = client.greet(GreetRequest { name: " ".to_owned() }).await.unwrap_err();
     assert_eq!(error.severity, Severity::Warn);
-    assert_eq!(error.code, Some(error_code::VALIDATION_ERROR));
+    assert_eq!(error.code, Some(VALIDATION_ERROR));
     assert!(error.message.contains("name must not be blank"), "message={}", error.message);
 
     // both request and response can be ()
@@ -85,7 +89,7 @@ async fn service() -> Result<(), Exception> {
     // exception is propagated back to the client, with severity and code
     let error = client.fail().await.unwrap_err();
     assert_eq!(error.severity, Severity::Warn);
-    assert_eq!(error.code, Some("TEST_FAILURE"));
+    assert_eq!(error.code, Some(TEST_FAILURE));
     assert!(error.message.contains("expected failure"), "message={}", error.message);
 
     // service unsubscribes on shutdown, requests are rejected right away
@@ -93,7 +97,7 @@ async fn service() -> Result<(), Exception> {
     service.await.unwrap();
 
     let error = client.ping().await.unwrap_err();
-    assert_eq!(error.code, Some("NATS_NO_RESPONDERS"));
+    assert_eq!(error.code, Some(NATS_NO_RESPONDERS));
 
     Ok(())
 }

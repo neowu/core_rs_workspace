@@ -21,6 +21,12 @@ use crate::time::Time;
 mod controller;
 mod trigger;
 
+mod error_code {
+    use crate::exception::ErrorCode;
+
+    pub(super) const MANUAL_OPERATION: ErrorCode = ErrorCode::new("MANUAL_OPERATION");
+}
+
 pub struct JobContext {
     pub name: &'static str,
     /// Scheduled time in the scheduler timezone.
@@ -140,7 +146,7 @@ where
             fn = type_name::<J>()
         );
         if triggered {
-            warn!(error_code = "MANUAL_OPERATION", "trigger job manually");
+            warn!(error_code = error_code::MANUAL_OPERATION, "trigger job manually");
         }
         job(state, context).await
     })

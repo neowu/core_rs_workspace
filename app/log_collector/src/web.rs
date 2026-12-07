@@ -4,7 +4,6 @@ use std::sync::Arc;
 use framework::exception;
 use framework::exception::Exception;
 use framework::exception::Severity;
-use framework::exception::error_code;
 use framework::http::HeaderValue;
 use framework::http::Method;
 use framework::http::StatusCode;
@@ -16,6 +15,7 @@ use framework::time::DateTime;
 use framework::validate::Validator;
 use framework::validation_error;
 use framework::warn;
+use framework::web::error_code;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
@@ -24,6 +24,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::AppState;
+use crate::error_code::INVALID_EVENT;
 use crate::kafka::EventMessage;
 
 pub(super) fn routes(state: Arc<AppState>) -> Router {
@@ -89,7 +90,7 @@ async fn process_events(state: &AppState, app: &str, events: Vec<Event>, request
     let now = DateTime::now();
     for event in events {
         if let Err(error) = event.custom_validate() {
-            warn!(error_code = "INVALID_EVENT", "skip invalid event, error={error}");
+            warn!(error_code = INVALID_EVENT, "skip invalid event, error={error}");
             continue;
         }
 

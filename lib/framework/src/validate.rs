@@ -1,5 +1,11 @@
 use crate::exception::Exception;
 
+pub mod error_code {
+    use crate::exception::ErrorCode;
+
+    pub const VALIDATION_ERROR: ErrorCode = ErrorCode::new("VALIDATION_ERROR");
+}
+
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not implement `Validator`",
     note = "add `#[derive(Validate)]` to `{Self}`, it's required by `#[api]` / `#[nats_api]` request and `#[validate]` field"
@@ -29,12 +35,15 @@ impl<T: Validator> Validator for Vec<T> {
 #[macro_export]
 macro_rules! validation_error {
     ($message:expr $(, severity = $severity:expr)?) => {{
-        let result = $crate::exception::Exception::__new(
-            $message,
-            concat!(file!(), ":", line!(), ":", column!()),
-        );
-        let result = result.__with_code($crate::exception::error_code::VALIDATION_ERROR).__with_severity($crate::exception::Severity::Warn);
-        $( let result = result.__with_severity($severity); )?
+        #[allow(unused_mut)]
+        let mut result = $crate::exception::Exception {
+            severity: $crate::exception::Severity::Warn,
+            code: ::core::option::Option::Some($crate::validate::error_code::VALIDATION_ERROR),
+            message: ::core::convert::Into::into($message),
+            location: ::core::option::Option::Some(concat!(file!(), ":", line!(), ":", column!())),
+            source: ::core::option::Option::None,
+        };
+        $( result.severity = $severity; )?
         result
     }};
 }

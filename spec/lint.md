@@ -209,6 +209,25 @@ Replaces Clippy's `struct_field_names`, which reports suffixes the same way and 
 
 There is no exception; a field can be renamed, and `#[serde(rename)]` keeps a name others depend on.
 
+## Error codes
+
+| Rule | Requirement |
+| --- | --- |
+| `error_code_outside_module` | `ErrorCode::new` is written only in a `const` of a module named `error_code`. |
+
+Every error code a crate raises is declared once and in one list, so a reviewer reads them in one place and a
+call site names a const instead of repeating a string. The module is an `error_code.rs` (or
+`error_code/mod.rs`) or an inline `mod error_code { .. }` at any depth. Inline is the convention, one per
+application or single-purpose crate and one per subsystem of a crate that holds several; neither is checked.
+
+- Tokens are read, not expressions, so a call in a macro argument is seen:
+  `exception!(.., code = ErrorCode::new(".."))` is reported. Any path ending in `ErrorCode::new` counts; a
+  renamed import is not seen.
+- A code received from another service is deserialized (`ErrorResponse.code`), never built with `new`.
+- Checked under a member's `src`; `#[cfg(test)]` modules, `tests/` and examples make codes where they need them.
+
+There is no exception.
+
 ## Nesting
 
 | Rule | Requirement |
@@ -458,8 +477,9 @@ An item is reported when all of these hold:
   constant and static of its module that other modules can see is.
 
 Not checked: methods and types, which bring their impls along, items used by another
-crate, its tests included, which could not reach a private item, and items marked
-`// lint: expect(excess_visibility)`, which are meant to be wider than their uses.
+crate, its tests included, which could not reach a private item, items marked
+`// lint: expect(excess_visibility)`, which are meant to be wider than their uses, and constants of
+a module named `error_code`, which `error_code_outside_module` keeps there.
 
 ## Module cycles
 

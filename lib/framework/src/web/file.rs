@@ -12,7 +12,7 @@ use tokio::task::spawn_blocking;
 
 use crate::exception::Exception;
 use crate::exception::Severity;
-use crate::exception::error_code;
+use crate::web::error_code;
 use crate::web::request::Request;
 use crate::web::response::Response;
 

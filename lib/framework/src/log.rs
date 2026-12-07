@@ -9,6 +9,7 @@ use smallvec::SmallVec;
 use crate::appender::ContextValues;
 use crate::appender::Message;
 use crate::appender::SENDER;
+use crate::exception::ErrorCode;
 use crate::exception::Exception;
 use crate::exception::Severity;
 use crate::log::action::Action;
@@ -24,6 +25,13 @@ pub(crate) mod inflight;
 mod mask;
 mod span;
 mod stats;
+
+mod error_code {
+    use crate::exception::ErrorCode;
+
+    pub(super) const HIGH_MEM_ALLOC: ErrorCode = ErrorCode::new("HIGH_MEM_ALLOC");
+    pub(super) const SLOW_POLL: ErrorCode = ErrorCode::new("SLOW_POLL");
+}
 
 pub use span::__span;
 pub use span::Span;
@@ -170,7 +178,7 @@ macro_rules! error {
 pub fn __log(
     message: fmt::Arguments<'_>,
     severity: Option<Severity>,
-    error_code: Option<&'static str>,
+    error_code: Option<ErrorCode>,
     location: &'static str,
 ) {
     let _result = with_current(|action| {

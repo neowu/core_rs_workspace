@@ -7,13 +7,13 @@ use serde::Deserialize;
 
 use crate::exception::Exception;
 use crate::exception::Severity;
-use crate::exception::error_code;
 use crate::schedule::JobContext;
 use crate::schedule::Schedule;
 use crate::schedule::Scheduler;
 use crate::task::TaskExecutor;
 use crate::time::DateTime;
 use crate::time::Offset;
+use crate::web::error_code;
 use crate::web::request::Request;
 use crate::web::response::Response;
 use crate::web::router::Router;

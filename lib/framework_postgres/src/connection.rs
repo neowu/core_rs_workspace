@@ -16,6 +16,7 @@ use tokio_postgres::NoTls;
 use tokio_postgres::Statement;
 
 use crate::PgError;
+use crate::error_code;
 
 #[doc(hidden)] // only reachable via Executor, used by framework
 pub struct Connection {
@@ -52,18 +53,22 @@ impl Connection {
                 guard.succeeded = true;
                 Ok(value)
             }
-            Ok(Err(err)) => {
-                Err(exception!(format!("failed to call db, uri={}", self.uri), code = "DB_ERROR", source = err))
-            }
+            Ok(Err(err)) => Err(exception!(
+                format!("failed to call db, uri={}", self.uri),
+                code = error_code::DB_ERROR,
+                source = err
+            )),
             Err(_elapsed) => {
                 // the timed out query is still in flight and cancel is racy, never reuse this connection
                 log!("cancel query");
                 let cancel_result = self.cancel_token.cancel_query(NoTls).await;
                 match cancel_result {
-                    Ok(()) => Err(exception!(format!("query timed out, uri={}", self.uri), code = "DB_ERROR")),
+                    Ok(()) => {
+                        Err(exception!(format!("query timed out, uri={}", self.uri), code = error_code::DB_ERROR))
+                    }
                     Err(err) => Err(exception!(
                         format!("query timed out, failed to cancel, uri={}", self.uri),
-                        code = "DB_ERROR",
+                        code = error_code::DB_ERROR,
                         source = err
                     )),
                 }
@@ -108,7 +113,7 @@ impl ResourceManager for ConnectionManager {
             .config
             .connect(NoTls)
             .await
-            .map_err(|err| exception!("failed to connect to db", code = "DB_ERROR", source = err))?;
+            .map_err(|err| exception!("failed to connect to db", code = error_code::DB_ERROR, source = err))?;
 
         // use native tokio spawn, not wire current span
         let uri = self.uri;

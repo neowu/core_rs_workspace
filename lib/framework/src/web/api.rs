@@ -15,7 +15,6 @@ use crate::http::HttpRequest;
 use crate::http::HttpResponse;
 use crate::json;
 use crate::log;
-use crate::string::intern;
 use crate::system;
 use crate::web::CLIENT;
 use crate::web::REF_ID;
@@ -93,18 +92,12 @@ where
         && content_type == APPLICATION_JSON
         && let Ok(error) = json::from_json::<ErrorResponse>(&body)
     {
-        if let Some(ref code) = error.code {
-            Err(exception!(
-                format!("failed to call api, status={status}, error={}", error.message),
-                severity = error.severity,
-                code = intern(code)
-            ))
-        } else {
-            Err(exception!(
-                format!("failed to call api, status={status}, error={}", error.message),
-                severity = error.severity
-            ))
-        }
+        let mut exception = exception!(
+            format!("failed to call api, status={status}, error={}", error.message),
+            severity = error.severity
+        );
+        exception.code = error.code;
+        Err(exception)
     } else {
         Err(exception!(format!("failed to call api, status={status}, body={body}")))
     }

@@ -14,6 +14,14 @@ pub mod router;
 pub mod server;
 pub mod sse;
 
+pub mod error_code {
+    use crate::exception::ErrorCode;
+
+    pub const BAD_REQUEST: ErrorCode = ErrorCode::new("BAD_REQUEST");
+    pub const NOT_FOUND: ErrorCode = ErrorCode::new("NOT_FOUND");
+    pub const FORBIDDEN: ErrorCode = ErrorCode::new("FORBIDDEN");
+}
+
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
 

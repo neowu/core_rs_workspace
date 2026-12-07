@@ -2,7 +2,7 @@ use std::env;
 
 use framework::exception;
 use framework::exception::Exception;
-use framework::exception::error_code::NOT_FOUND;
+use framework::web::error_code::NOT_FOUND;
 use framework_macro::Entity;
 use framework_postgres::Database;
 use framework_postgres::DbConfig;

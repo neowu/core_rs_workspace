@@ -22,12 +22,13 @@ use tokio_util::io::ReaderStream;
 
 use crate::api::ErrorResponse;
 use crate::exception::Exception;
-use crate::exception::error_code;
 use crate::http::APPLICATION_JSON;
 use crate::http::TEXT_EVENT_STREAM;
 use crate::http::TEXT_HTML;
 use crate::http::TEXT_PLAIN;
 use crate::json;
+use crate::validate::error_code::VALIDATION_ERROR;
+use crate::web::error_code;
 use crate::web::sse::SseBody;
 use crate::web::sse::SseChannel;
 
@@ -122,16 +123,13 @@ impl Response {
     // json body without logging, the exception is already logged with the action
     pub(crate) fn error(exception: &Exception) -> Response {
         let status = exception.code.map_or(StatusCode::INTERNAL_SERVER_ERROR, |code| match code {
-            error_code::BAD_REQUEST | error_code::VALIDATION_ERROR => StatusCode::BAD_REQUEST,
+            error_code::BAD_REQUEST | VALIDATION_ERROR => StatusCode::BAD_REQUEST,
             error_code::NOT_FOUND => StatusCode::NOT_FOUND,
             error_code::FORBIDDEN => StatusCode::FORBIDDEN,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         });
-        let body = ErrorResponse {
-            severity: exception.severity,
-            code: exception.code.map(str::to_owned),
-            message: exception.message.clone(),
-        };
+        let body =
+            ErrorResponse { severity: exception.severity, code: exception.code, message: exception.message.clone() };
         match json::to_json(&body) {
             Ok(body) => Response::bytes(body, APPLICATION_JSON).status(status),
             Err(_) => Response::empty().status(status),
@@ -248,11 +246,7 @@ mod tests {
 
     #[tokio::test]
     async fn error() {
-        let response = Response::error(&exception!(
-            "invalid name",
-            severity = Severity::Warn,
-            code = error_code::VALIDATION_ERROR
-        ));
+        let response = Response::error(&exception!("invalid name", severity = Severity::Warn, code = VALIDATION_ERROR));
         assert_eq!(response.status_code(), StatusCode::BAD_REQUEST);
         let body = response.into_http().into_body().collect().await.unwrap().to_bytes();
         assert_eq!(body, r#"{"severity":"WARN","code":"VALIDATION_ERROR","message":"invalid name"}"#);

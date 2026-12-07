@@ -3,5 +3,3 @@
 - https://github.com/rkyv/rkyv, adopt zero copy?
 
 - think about how to add more design harness rules
-
-- make error_code strong type?

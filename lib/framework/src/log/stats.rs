@@ -12,6 +12,7 @@ use std::time::Instant;
 use crate::cgroup::container_mem_max;
 use crate::exception::Severity;
 use crate::log::action::Action;
+use crate::log::error_code;
 
 thread_local! {
     // `(allocations, bytes allocated)`, const init so reading it never allocates
@@ -119,7 +120,7 @@ impl PollStats {
         {
             action.log(
                 Some(Severity::Warn),
-                Some("HIGH_MEM_ALLOC"),
+                Some(error_code::HIGH_MEM_ALLOC),
                 None,
                 format_args!(
                     "action allocated more than 50% of max memory in total, alloc_bytes={}, max_memory={max}",
@@ -131,7 +132,7 @@ impl PollStats {
         if self.max_elapsed > Duration::from_secs(1).as_nanos() as u64 {
             action.log(
                 Some(Severity::Warn),
-                Some("SLOW_POLL"),
+                Some(error_code::SLOW_POLL),
                 None,
                 format_args!(
                     "action held a worker thread too long in one poll, the runtime may have stalled that long unless task::block_in_place covers it, max_poll_elapsed={:?}",

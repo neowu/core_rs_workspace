@@ -9,6 +9,7 @@ use super::LintConfig;
 use super::comment;
 use super::diagnostic::Diagnostic;
 use super::diagnostic::Finding;
+use super::error_code;
 use super::field_name;
 use super::file_length;
 use super::lexer;
@@ -30,7 +31,7 @@ pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Di
             for file in files {
                 let source = fs::read_to_string(&file)?;
                 let path = file.strip_prefix(&workspace.root).unwrap_or(&file);
-                diagnostics.extend(check_file(&source, directory == "src", config, max_width).into_iter().map(
+                diagnostics.extend(check_file(&source, &file, directory == "src", config, max_width).into_iter().map(
                     |finding| Diagnostic {
                         path: path.to_path_buf(),
                         line: finding.line,
@@ -46,7 +47,7 @@ pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Di
     Ok(diagnostics)
 }
 
-fn check_file(source: &str, in_src: bool, config: &LintConfig, max_width: usize) -> Vec<Finding> {
+fn check_file(source: &str, file: &Path, in_src: bool, config: &LintConfig, max_width: usize) -> Vec<Finding> {
     let lexed = lexer::lex(source);
     let mut findings = comment::check(source, &lexed.comment, config.max_comment_lines, max_width);
     findings.extend(multiline_string::check(&lexed));
@@ -55,8 +56,15 @@ fn check_file(source: &str, in_src: bool, config: &LintConfig, max_width: usize)
         findings.extend(field_name::check(&ast));
         findings.extend(file_length::check(source, &ast, config.max_file_lines));
         findings.extend(nesting::check(&ast, config.max_nesting));
+        findings.extend(error_code::check(source, &ast, is_error_code_module(file)));
     }
     findings
+}
+
+/// `error_code.rs` or `error_code/mod.rs`.
+fn is_error_code_module(file: &Path) -> bool {
+    let module = if file.file_stem().is_some_and(|stem| stem == "mod") { file.parent() } else { Some(file) };
+    module.and_then(Path::file_stem).is_some_and(|stem| stem == "error_code")
 }
 
 /// Comments are as wide as rustfmt keeps code, which does not wrap them: `max_width` of the root's rustfmt

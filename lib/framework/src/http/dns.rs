@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use tokio::task;
 
+use crate::http::error_code;
 use crate::warn;
 
 // always resolves via dns first, only falls back to the last resolved addrs when dns fails,
@@ -54,7 +55,7 @@ impl FallbackDnsResolver {
                     }
                 };
                 warn!(
-                    error_code = "DNS_RESOLVE_FAILED",
+                    error_code = error_code::DNS_RESOLVE_FAILED,
                     "failed to resolve host, fallback to last resolved addrs, host={host}, addrs={addrs:?}, error={err}"
                 );
                 Ok(addrs)

@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 mod comment;
 mod diagnostic;
+mod error_code;
 mod field_name;
 mod file_length;
 mod lexer;

@@ -5,6 +5,7 @@ use framework::exception::Exception;
 use framework::system::CancellationToken;
 use framework_macro::integration_test;
 use framework_macro::nats_api;
+use framework_nats::error_code::NATS_NO_RESPONDERS;
 use framework_nats::service::ServiceConfig;
 use nats_test::client;
 use tokio::sync::Notify;
@@ -90,7 +91,7 @@ async fn wait_until_started(client: &ShutdownServiceClient) {
 async fn wait_until_unsubscribed(client: &ShutdownServiceClient) {
     for _ in 0..100 {
         if let Ok(Err(e)) = timeout(Duration::from_millis(20), client.ping()).await
-            && e.code == Some("NATS_NO_RESPONDERS")
+            && e.code == Some(NATS_NO_RESPONDERS)
         {
             return;
         }

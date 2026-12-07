@@ -24,7 +24,6 @@ use framework::metrics::Counter;
 use framework::metrics::Metrics;
 use framework::span;
 use framework::stats;
-use framework::string::intern;
 use framework::task::TaskExecutor;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
@@ -38,6 +37,7 @@ use tokio_util::sync::CancellationToken;
 use crate::CLIENT;
 use crate::MESSAGE_TYPE;
 use crate::REF_ID;
+use crate::error_code;
 use crate::link_context;
 
 #[derive(Clone, Copy)]
@@ -178,12 +178,12 @@ where
         stats!(nats_request_bytes = message.payload.len());
 
         let Some(reply) = message.reply else {
-            return Err(exception!("invalid reply subject", code = "NATS_INVALID_MESSAGE"));
+            return Err(exception!("invalid reply subject", code = error_code::NATS_INVALID_MESSAGE));
         };
 
         let result = match decode::<Req>(&request_payload) {
             Ok(request) => handler(request).await,
-            Err(e) => Err(exception!("failed to decode request", code = "NATS_INVALID_MESSAGE", source = e)),
+            Err(e) => Err(exception!("failed to decode request", code = error_code::NATS_INVALID_MESSAGE, source = e)),
         };
 
         match result {
@@ -195,8 +195,7 @@ where
                 Ok(())
             }
             Err(e) => {
-                let body =
-                    ErrorResponse { severity: e.severity, code: e.code.map(str::to_owned), message: e.message.clone() };
+                let body = ErrorResponse { severity: e.severity, code: e.code, message: e.message.clone() };
                 let payload = to_json(&body)?;
                 log!("[reply] payload={payload}");
                 stats!(nats_response_bytes = payload.len());
@@ -242,10 +241,18 @@ impl ServiceClient {
 
             match e.kind() {
                 RequestErrorKind::NoResponders => {
-                    exception!(format!("no responders, subject={subject}"), code = "NATS_NO_RESPONDERS", source = e)
+                    exception!(
+                        format!("no responders, subject={subject}"),
+                        code = error_code::NATS_NO_RESPONDERS,
+                        source = e
+                    )
                 }
                 RequestErrorKind::TimedOut => {
-                    exception!(format!("request timed out, subject={subject}"), code = "NATS_TIMEOUT", source = e)
+                    exception!(
+                        format!("request timed out, subject={subject}"),
+                        code = error_code::NATS_TIMEOUT,
+                        source = e
+                    )
                 }
                 RequestErrorKind::InvalidSubject | RequestErrorKind::MaxPayloadExceeded | RequestErrorKind::Other => {
                     exception!(format!("failed to send request, subject={subject}"), source = e)
@@ -261,18 +268,12 @@ impl ServiceClient {
         });
         if is_error {
             let error: ErrorResponse = from_json(&reply_payload)?;
-            if let Some(ref code) = error.code {
-                Err(exception!(
-                    format!("failed to call service, subject={subject}, error={}", error.message),
-                    severity = error.severity,
-                    code = intern(code)
-                ))
-            } else {
-                Err(exception!(
-                    format!("failed to call service, subject={subject}, error={}", error.message),
-                    severity = error.severity
-                ))
-            }
+            let mut exception = exception!(
+                format!("failed to call service, subject={subject}, error={}", error.message),
+                severity = error.severity
+            );
+            exception.code = error.code;
+            Err(exception)
         } else if TypeId::of::<Res>() == TypeId::of::<()>() {
             // SAFETY: We've verified Res is () via TypeId, so this transmute is sound.
             Ok(unsafe { transmute_copy(&()) })

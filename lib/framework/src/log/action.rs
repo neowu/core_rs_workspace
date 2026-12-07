@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use crate::appender::ActionMessage;
 use crate::appender::CONTEXT;
+use crate::exception::ErrorCode;
 use crate::exception::Exception;
 use crate::exception::Severity;
 use crate::log::ContextValues;
@@ -37,7 +38,7 @@ pub(crate) struct Action {
 }
 
 struct Error {
-    code: Option<&'static str>,
+    code: Option<ErrorCode>,
     message: String,
 }
 
@@ -106,7 +107,7 @@ impl Action {
     pub(crate) fn log(
         &mut self,
         severity: Option<Severity>,
-        error_code: Option<&'static str>,
+        error_code: Option<ErrorCode>,
         location: Option<&'static str>,
         message: fmt::Arguments<'_>,
     ) {
@@ -146,7 +147,7 @@ impl Action {
     fn log_line(
         &mut self,
         severity: Option<Severity>,
-        error_code: Option<&'static str>,
+        error_code: Option<ErrorCode>,
         location: Option<&'static str>,
         message: fmt::Arguments<'_>,
         max_log_bytes: usize,
@@ -170,7 +171,7 @@ impl Action {
         }
         if let Some(error_code) = error_code {
             logs.push('[');
-            logs.push_str(error_code);
+            logs.push_str(error_code.as_str());
             logs.push_str("] ");
         }
 
@@ -188,7 +189,7 @@ impl Action {
         }
     }
 
-    fn update_error(&mut self, severity: Severity, error_code: Option<&'static str>, error_message: &str) {
+    fn update_error(&mut self, severity: Severity, error_code: Option<ErrorCode>, error_message: &str) {
         if self.error.is_none() || self.severity < severity {
             self.severity = severity;
             self.error = Some(Error {
@@ -267,7 +268,7 @@ impl From<Action> for ActionMessage {
         let logs = action.flush_trace().then_some(action.logs);
 
         let (error_code, error_message) = match action.error {
-            Some(error) => (error.code.map(str::to_owned), Some(error.message)),
+            Some(error) => (error.code.map(|code| code.as_str().to_owned()), Some(error.message)),
             None => (None, None),
         };
 
@@ -300,6 +301,7 @@ mod tests {
     use crate::appender::ActionMessage;
     use crate::appender::CONTEXT;
     use crate::appender::Context;
+    use crate::exception::ErrorCode;
     use crate::exception::Severity;
     use crate::log::ScalarContextValue as _;
     use crate::log::id_generator::next_id;
@@ -413,11 +415,11 @@ mod tests {
     #[test]
     fn log_error() {
         let mut action = action();
-        action.log(Some(Severity::Error), Some("CODE"), Some("location"), format_args!("boom"));
+        action.log(Some(Severity::Error), Some(ErrorCode::new("CODE")), Some("location"), format_args!("boom"));
 
         assert_eq!(action.severity, Severity::Error);
         let error = action.error.as_ref().expect("error must be set");
-        assert_eq!(error.code, Some("CODE"));
+        assert_eq!(error.code, Some(ErrorCode::new("CODE")));
         assert_eq!(error.message, "boom");
         assert!(action.logs.ends_with("location ERROR [CODE] boom\n"));
     }
@@ -434,11 +436,11 @@ mod tests {
     #[test]
     fn update_error_keeps_the_highest_severity() {
         let mut action = action();
-        action.log(Some(Severity::Error), Some("FIRST"), Some("location"), format_args!("first"));
-        action.log(Some(Severity::Warn), Some("SECOND"), Some("location"), format_args!("second"));
+        action.log(Some(Severity::Error), Some(ErrorCode::new("FIRST")), Some("location"), format_args!("first"));
+        action.log(Some(Severity::Warn), Some(ErrorCode::new("SECOND")), Some("location"), format_args!("second"));
 
         assert_eq!(action.severity, Severity::Error);
-        assert_eq!(action.error.as_ref().and_then(|error| error.code), Some("FIRST"));
+        assert_eq!(action.error.as_ref().and_then(|error| error.code), Some(ErrorCode::new("FIRST")));
     }
 
     #[test]
