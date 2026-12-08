@@ -6,9 +6,11 @@ use std::time::Duration;
 use futures::FutureExt as _;
 use http::HeaderMap;
 use http::HeaderName;
+use http::HeaderValue;
 use http::Method;
 use http::StatusCode;
 use http::Uri;
+use http::Version;
 use http::header;
 use http::request::Parts;
 use http::uri::Authority;
@@ -19,10 +21,10 @@ use hyper_util::rt::TokioExecutor;
 use hyper_util::rt::TokioIo;
 use hyper_util::rt::TokioTimer;
 use hyper_util::server::conn::auto;
-use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::TcpListener;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::exception::Exception;
 use crate::log;
@@ -43,7 +45,8 @@ use crate::web::router::Routes;
 pub struct HttpServerConfig {
     pub bind_address: String,
     pub max_forwarded_ips: usize,
-    /// Delay before stopping acceptance and starting graceful drain; not a drain timeout.
+    /// Delay before stopping acceptance and starting graceful drain; not a drain timeout. Requests during the
+    /// delay are served and their connection is closed after the response.
     pub shutdown_delay: Duration,
     pub max_body_size: usize,
 }
@@ -69,8 +72,9 @@ struct Shared {
     routes: Routes,
     counter: Arc<Counter>,
     sse_counter: Arc<Counter>,
-    // cancelled when acceptance stops, closes all sse streams
-    sse_shutdown: CancellationToken,
+    shutdown_signal: CancellationToken,
+    // cancelled when acceptance stops or the server future is dropped, closes connections and sse streams
+    drain: CancellationToken,
     max_forwarded_ips: usize,
     max_body_size: usize,
 }
@@ -108,7 +112,8 @@ impl HttpServer {
             routes: router.routes,
             counter: self.counter,
             sse_counter: self.sse_counter,
-            sse_shutdown: CancellationToken::new(),
+            shutdown_signal: shutdown_signal.clone(),
+            drain: CancellationToken::new(),
             max_forwarded_ips: self.config.max_forwarded_ips,
             max_body_size: self.config.max_body_size,
         });
@@ -120,7 +125,8 @@ impl HttpServer {
         builder.http2().timer(TokioTimer::new());
 
         console!("start http server, bind={local_addr}");
-        let graceful = GracefulShutdown::new();
+        let connections = TaskTracker::new();
+        let _drain_guard = shared.drain.drop_guard_ref();
         let shutdown = async {
             shutdown_signal.cancelled().await;
             let delay = self.config.shutdown_delay;
@@ -147,20 +153,35 @@ impl HttpServer {
             let _ = stream.set_nodelay(true);
 
             let shared = Arc::clone(&shared);
+            // cancelled to close this connection, by drain or by its first request during shutdown delay
+            let close = shared.drain.child_token();
+            let close_on_request = close.clone();
             let service = service_fn(move |request| {
-                handle(Arc::clone(&shared), peer_addr.ip(), request).map(Ok::<_, Infallible>)
+                let shutdown = shared.shutdown_signal.is_cancelled();
+                if shutdown {
+                    close_on_request.cancel();
+                }
+                handle(Arc::clone(&shared), peer_addr.ip(), request, shutdown).map(Ok::<_, Infallible>)
             });
             let io = TokioIo::new(stream);
-            let connection = graceful.watch(builder.serve_connection(io, service).into_owned());
-            tokio::spawn(async move {
-                // client resets and timeouts are expected, not logged
+            let connection = builder.serve_connection(io, service).into_owned();
+            connections.spawn(async move {
+                tokio::pin!(connection);
+                tokio::select! {
+                    // client resets and timeouts are expected, not logged
+                    _ = connection.as_mut() => return,
+                    () = close.cancelled() => {}
+                }
+                // h2 sends GOAWAY, in-flight requests complete
+                connection.as_mut().graceful_shutdown();
                 let _ = connection.await;
             });
         }
 
         drop(listener);
-        shared.sse_shutdown.cancel();
-        graceful.shutdown().await;
+        shared.drain.cancel();
+        connections.close();
+        connections.wait().await;
         console!("http server stopped");
     }
 }
@@ -172,11 +193,14 @@ fn handle(
     shared: Arc<Shared>,
     peer_addr: IpAddr,
     request: http::Request<Incoming>,
+    shutdown: bool,
 ) -> impl Future<Output = http::Response<Body>> {
     async move {
         // skip log for health check, gce lb health check requires to return 200
+        // h2 forbids connection header, the connection is closed by GOAWAY
+        let close = shutdown && request.version() < Version::HTTP_2;
         if request.uri().path() == "/health-check" {
-            return Response::empty().status(StatusCode::OK).into_http();
+            return into_http(Response::empty().status(StatusCode::OK), close);
         }
 
         let head = request.method() == Method::HEAD;
@@ -200,10 +224,18 @@ fn handle(
         };
         // after the http action and the HEAD check, the sse handler runs as its own action
         if let Some(sse) = response.sse_body() {
-            sse.start(&shared.sse_shutdown, &shared.sse_counter);
+            sse.start(&shared.drain, &shared.sse_counter);
         }
-        response.into_http()
+        into_http(response, close)
     }
+}
+
+fn into_http(response: Response, close: bool) -> http::Response<Body> {
+    let mut response = response.into_http();
+    if close {
+        response.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
+    response
 }
 
 async fn process(shared: &Shared, http_request: http::Request<Incoming>, peer_addr: IpAddr) -> Response {
@@ -302,8 +334,6 @@ fn request_url(uri: &Uri, headers: &HeaderMap) -> String {
 
 #[cfg(test)]
 mod tests {
-    use http::HeaderValue;
-
     use super::*;
     use crate::web::diagnostic;
 

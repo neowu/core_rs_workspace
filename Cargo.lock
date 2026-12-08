@@ -1013,6 +1013,8 @@ dependencies = [
  "framework",
  "framework_macro",
  "futures",
+ "h2",
+ "http",
  "serde",
  "tokio",
 ]

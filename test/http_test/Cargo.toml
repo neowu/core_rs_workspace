@@ -11,6 +11,8 @@ framework.workspace = true
 framework_macro.workspace = true
 
 futures.workspace = true
+h2 = "0"
+http.workspace = true
 serde.workspace = true
 tokio.workspace = true
 

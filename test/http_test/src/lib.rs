@@ -51,10 +51,15 @@ pub struct TestServer {
 
 impl TestServer {
     pub async fn start(router: impl Into<Router>) -> TestServer {
+        TestServer::start_with_shutdown_delay(router, Duration::ZERO).await
+    }
+
+    pub async fn start_with_shutdown_delay(router: impl Into<Router>, shutdown_delay: Duration) -> TestServer {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("failed to bind");
         let url = format!("http://{}", listener.local_addr().expect("failed to get local address"));
         let shutdown_signal = CancellationToken::new();
-        let http_server = HttpServer::new(HttpServerConfig { max_body_size: 1024, ..Default::default() });
+        let http_server =
+            HttpServer::new(HttpServerConfig { max_body_size: 1024, shutdown_delay, ..Default::default() });
         let task = tokio::spawn(http_server.start_with_listener(listener, router.into(), shutdown_signal.clone()));
         let server = TestServer { url, shutdown_signal, task };
 
@@ -78,6 +83,11 @@ impl TestServer {
 
     pub fn url(&self, path: &str) -> String {
         format!("{}{path}", self.url)
+    }
+
+    // starts shutdown without waiting, the server keeps accepting during shutdown delay
+    pub fn begin_shutdown(&self) {
+        self.shutdown_signal.cancel();
     }
 
     pub async fn shutdown(&mut self) {

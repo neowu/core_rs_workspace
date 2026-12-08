@@ -23,7 +23,8 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   non GET `405`, over both protocols.
 - `api_test`: `#[api]` generated routes and clients for GET, POST and PUT, no-argument calls, empty `204`
   responses, validation errors and service exceptions; status, JSON error bodies, and severity, code and
-  message kept in client exceptions, including a non-JSON `404`; calls fail after shutdown.
+  message kept in client exceptions, including a non-JSON `404`; calls fail after shutdown. A client with
+  retry succeeds on a POST answered `503` twice, over both protocols.
 - `api_interceptor_test`: an interceptor chained on `#[api]` `route` rejects with `403` and passes data to the
   service method through a scoped task local.
 - `sse_test`: event encoding, headers and `last-event-id`, the stream ends when the closure returns, the
@@ -31,6 +32,10 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   client disconnect drops the closure, shutdown with open streams (one without any event) completes, each stream
   ends with a `retry` frame and its closure is dropped, over both protocols. Keepalive (15s) and a stalled h2
   client are not covered; the unit test covers the closure dropped on shutdown without the body being polled.
+- `shutdown_test`: during shutdown delay requests are served over both protocols, with `connection: close`
+  on HTTP/1.1, and the next request works on a new connection; a raw `h2` connection is closed by the server
+  after its request while the delay still runs (GOAWAY); `/health-check` stays `200`, requests in flight
+  when shutdown begins complete, requests fail after the delay.
 - `interceptor_test`: interceptors run in order around the handler of exact and prefix routes registered before or after them, short circuit
   with `403`, pass a request extension, don't apply to another router with the same state.
 - `diagnostic_test`: sys routes on their own server, next to the app server; `/_sys/action` lists a request

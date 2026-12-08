@@ -10,11 +10,11 @@ doctest = false
 backtrace = "0"
 bytes.workspace = true
 futures.workspace = true
-http = "1"
+http.workspace = true
 http-body = "1"
 http-body-util = "0"
 hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
-hyper-util = { workspace = true, features = ["server-auto", "server-graceful", "tokio"] }
+hyper-util = { workspace = true, features = ["server-auto", "tokio"] }
 libc.workspace = true
 memchr = "2"
 percent-encoding = "2"

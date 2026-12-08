@@ -1,4 +1,7 @@
 use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use framework::api::ErrorResponse;
 use framework::exception;
@@ -6,11 +9,18 @@ use framework::exception::ErrorCode;
 use framework::exception::Exception;
 use framework::exception::Severity;
 use framework::http::APPLICATION_JSON;
+use framework::http::HttpClient;
+use framework::http::HttpClientConfig;
 use framework::http::Method;
+use framework::http::RetryConfig;
+use framework::http::StatusCode;
 use framework::http::error_code::HTTP_REQUEST_FAILED;
 use framework::http::header;
 use framework::json;
 use framework::validate::error_code::VALIDATION_ERROR;
+use framework::web::request::Request;
+use framework::web::response::Response;
+use framework::web::router::Router;
 use framework_macro::api;
 use framework_macro::integration_test;
 use http_test::GreetRequest;
@@ -114,5 +124,37 @@ async fn api() -> Result<(), Exception> {
     server.shutdown().await;
     let error = client.ping().await.unwrap_err();
     assert_eq!(error.code, Some(HTTP_REQUEST_FAILED));
+
+    retry().await
+}
+
+async fn unavailable_twice(attempts: Arc<AtomicU32>, mut request: Request) -> Result<Response, Exception> {
+    if attempts.fetch_add(1, Ordering::Relaxed) < 2 {
+        return Ok(Response::empty().status(StatusCode::SERVICE_UNAVAILABLE));
+    }
+    let request: GreetRequest = request.json().await?;
+    Response::json(&GreetResponse { greeting: format!("created, {}", request.name) })
+}
+
+async fn retry() -> Result<(), Exception> {
+    for h2c in [false, true] {
+        let attempts = Arc::new(AtomicU32::new(0));
+        let router = Router::state(Arc::clone(&attempts)).route(Method::POST, "/api/greet", unavailable_twice);
+        let mut server = TestServer::start(router).await;
+        let http_client = Arc::new(HttpClient::new(HttpClientConfig {
+            timeout: Duration::from_secs(2),
+            retry: RetryConfig { max_attempts: 3, interval: Duration::from_millis(10) },
+            prefer_http2: h2c,
+            ..Default::default()
+        }));
+
+        // 503 is retried for non idempotent method
+        let client = GreetingServiceClient::new(http_client, server.url.clone());
+        let response = client.create(GreetRequest { name: "world".to_owned() }).await?;
+        assert_eq!(response.greeting, "created, world");
+        assert_eq!(attempts.load(Ordering::Relaxed), 3);
+
+        server.shutdown().await;
+    }
     Ok(())
 }

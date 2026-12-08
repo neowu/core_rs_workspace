@@ -21,6 +21,15 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
   dropped by a LB / NAT is detected as closed instead of hanging the next request until timeout.
 - A request on a pooled connection that the peer closed before it was sent (`is_canceled`) is
   resent once on a new connection, independent of `RetryConfig`.
+- `RetryConfig` (`max_attempts`, `interval` multiplied by the attempt): `503` is retried for any method,
+  taken as the server or a proxy refusing the request before processing it; a failed request (connect,
+  timeout, reset) only for idempotent methods. A handler that returns `503` after committing a write gets
+  that write repeated by a retried POST, so it must not use `503` for such failures. Default is 1 attempt
+  (no retry), `internal_only()` is 3; `#[api]` clients retry as their `HttpClient` is configured.
+- A pooled HTTP/2 connection that received GOAWAY (e.g. our server during
+  [shutdown delay](http_server.md#shutdown)) cancels the next request before it is sent, which is resent on a
+  new connection as above; requests in flight complete. A request racing with the GOAWAY can still fail
+  with an HTTP/2 error, which is not resent.
 - Protocol: https negotiates `h2` / `http/1.1` via ALPN; plain http uses h2c only with
   `prefer_http2`, otherwise HTTP/1.
 - Certs: platform verifier (`rustls-platform-verifier`) by default; `accept_certs` trusts only the
