@@ -13,6 +13,9 @@ use framework::load_config;
 use framework::log;
 use framework::system::System;
 use framework::task::start_executor;
+use framework::web::diagnostic;
+use framework::web::server::HttpServer;
+use framework::web::server::HttpServerConfig;
 use framework_clickhouse::ClickHouse;
 use framework_nats::Client;
 use framework_nats::Subject;
@@ -108,6 +111,11 @@ async fn main() -> Result<(), Exception> {
     let action_state = Arc::clone(&state);
     system.start_service(|token| action_consumer.start(action_state, token));
     system.start_service(|token| metrics_consumer.start(state, token));
+
+    system.start_service(|token| {
+        HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
+            .start(diagnostic::routes(), token)
+    });
 
     system.wait().await;
     executor.shutdown(Duration::from_secs(15)).await;

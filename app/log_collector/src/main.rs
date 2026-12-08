@@ -3,6 +3,7 @@ use std::sync::Arc;
 use framework::load_config;
 use framework::system::DefaultEnv;
 use framework::system::System;
+use framework::web::diagnostic;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
 use framework_kafka::Topic;
@@ -52,6 +53,11 @@ async fn main() {
     let system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
 
     system.start_service(|token| http_server.start(app, token));
+
+    system.start_service(|token| {
+        HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
+            .start(diagnostic::routes(), token)
+    });
 
     system.wait().await;
     system.shutdown_logger().await;

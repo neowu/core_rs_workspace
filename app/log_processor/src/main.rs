@@ -17,6 +17,9 @@ use framework::system::System;
 use framework::task::start_executor;
 use framework::time::Offset;
 use framework::time::Time;
+use framework::web::diagnostic;
+use framework::web::server::HttpServer;
+use framework::web::server::HttpServerConfig;
 use framework_clickhouse::ClickHouse;
 use framework_kafka::Topic;
 use framework_kafka::consumer::ConsumerConfig;
@@ -114,6 +117,11 @@ async fn main() -> Result<(), Exception> {
     system.start_service(|token| scheduler.start(scheduler_state, token));
 
     system.start_service(|token| consumer.start(state, token));
+
+    system.start_service(|token| {
+        HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
+            .start(diagnostic::routes(), token)
+    });
 
     system.wait().await;
     executor.shutdown(Duration::from_secs(15)).await;

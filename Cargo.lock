@@ -518,7 +518,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "demo"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "framework",
  "framework_macro",
@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "framework"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "backtrace",
  "bytes",
@@ -699,7 +699,7 @@ dependencies = [
  "memchr",
  "percent-encoding",
  "pin-project-lite",
- "rand 0.10.4",
+ "rand 0.8.8",
  "rustls-platform-verifier",
  "serde",
  "serde_html_form",
@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "framework_clickhouse"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "clickhouse",
  "framework",
@@ -729,7 +729,7 @@ dependencies = [
 
 [[package]]
 name = "framework_kafka"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "bytes",
  "confluent-kafka",
@@ -742,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "framework_macro"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "framework_nats"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "async-nats",
  "framework",
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "framework_postgres"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "bytes",
  "framework",
@@ -1019,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "http_test_client"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "framework",
  "http_test_server",
@@ -1029,7 +1029,7 @@ dependencies = [
 
 [[package]]
 name = "http_test_server"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "framework",
  "framework_macro",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "lint"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "proc-macro2",
  "semver",
@@ -1383,7 +1383,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "log_collector"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "framework",
  "framework_kafka",
@@ -1395,7 +1395,7 @@ dependencies = [
 
 [[package]]
 name = "log_processor"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "framework",
  "framework_clickhouse",
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "log_processor_rs"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "framework",
  "framework_clickhouse",
@@ -1462,7 +1462,7 @@ dependencies = [
 
 [[package]]
 name = "nats_api_test_client"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "framework",
  "framework_nats",
@@ -1473,7 +1473,7 @@ dependencies = [
 
 [[package]]
 name = "nats_api_test_server"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "framework",
  "framework_macro",
@@ -1912,7 +1912,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "report"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "rustc-demangle",
  "serde_json",
@@ -3008,7 +3008,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "lint",
 ]
