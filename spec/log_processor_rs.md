@@ -5,10 +5,11 @@
 `log_processor_rs` is the ingestion tail of the framework's observability pipeline. Every application
 built on `framework` publishes its action logs and metrics to NATS JetStream through
 `framework_nats::appender`. This service is the single consumer on the other end: it drains those
-subjects, writes them into ClickHouse for querying, and raises Slack alerts on the WARN/ERROR ones.
+subjects, writes them into ClickHouse for querying, raises Slack alerts on the WARN/ERROR ones, and
+archives actions to GCS daily.
 
-It is a background service only — no HTTP endpoint, no API surface. Its contract is entirely defined
-by the NATS subjects it consumes and the ClickHouse tables it owns.
+It is a background service only — no API surface beyond the loopback `/_sys/` routes (diagnostic and job trigger). Its contract is
+entirely defined by the NATS subjects it consumes and the ClickHouse tables it owns.
 
 ## 2. Architecture
 
@@ -52,6 +53,7 @@ handler. One batch becomes one ClickHouse insert.
 | `src/nats/metrics_handler.rs` | `MetricsMessage` batch → `metrics_rs` rows                                    |
 | `src/alert.rs`                | alert throttling state and message formatting                                 |
 | `src/alert/slack.rs`          | `chat.postMessage` client, channel selection per severity                     |
+| `src/job.rs`                  | daily `action_rs` archive to GCS                                              |
 
 The crate uses the `foo.rs` + `foo/` module layout (no `mod.rs`), as the workspace `mod_module_files`
 lint requires.
@@ -67,7 +69,7 @@ lint requires.
 4. `init_jetstream` creates/updates the `log` stream (`log.>`, 7-day max age, `no_ack`).
 5. `init_clickhouse` creates the `log` database and the three tables from `assets/clickhouse/*.sql`.
    Schema is idempotent DDL owned by this service; it is applied on every boot.
-6. Both consumers start as `System` services with a shared cancellation token.
+6. The scheduler and both consumers start as `System` services with a shared cancellation token.
 
 Shutdown drains in dependency order: `system.wait()` returns once the consumers stop (a batch always
 completes before the cancellation check, so no batch is torn in half), then the executor is given 15 s
@@ -131,6 +133,14 @@ SETTINGS ttl_only_drop_parts = 1
 `severity` is `Enum8('INFO' = 1, 'WARN' = 2, 'ERROR' = 3)`. The local `nats::Severity` mirrors
 `framework::exception::Severity`'s discriminants exactly: the JSON message carries the name, RowBinary carries
 the `i8`, and the two must not drift.
+
+### 6.1 GCS archive
+
+`archive_to_gcs_job` runs daily at 08:00 UTC and exports yesterday's `action_rs` partition to
+`log/action_rs/{year}/action_rs-{date}.parquet` through ClickHouse's `gcs(gcs_archive, ...)` table
+function; the `gcs_archive` named collection must exist on the ClickHouse server. The 8-hour delay lets
+long actions finish, since `timestamp` is an action's start time. `trace_rs` and `metrics_rs` are not
+archived. `PUT /_sys/job/trigger` with `{"job": "archive_to_gcs_job"}` reruns it on demand.
 
 ## 7. Alerting
 

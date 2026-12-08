@@ -18,6 +18,7 @@ use framework::task::start_executor;
 use framework::time::Offset;
 use framework::time::Time;
 use framework::web::diagnostic;
+use framework::web::router::Router;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
 use framework_clickhouse::ClickHouse;
@@ -102,10 +103,8 @@ async fn main() -> Result<(), Exception> {
 
     init_elasticsearch(&state.elasticsearch).await?;
 
-    let scheduler_state = Arc::clone(&state);
     let mut scheduler = Scheduler::new(Offset::UTC);
     scheduler.schedule_daily("cleanup_old_index_job", cleanup_old_index_job, Time::new(1, 0, 0));
-
     if let Some(config) = &config.clickhouse {
         let clickhouse = ClickHouse::new(&config.uri, &config.user, &config.password, None);
         init_clickhouse(clickhouse).await?;
@@ -114,13 +113,17 @@ async fn main() -> Result<(), Exception> {
         // which clickhouse partitions by
         scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
     }
+
+    let sys_routes = Router::new().merge(scheduler.routes(Arc::clone(&state))).merge(diagnostic::routes());
+
+    let scheduler_state = Arc::clone(&state);
     system.start_service(|token| scheduler.start(scheduler_state, token));
 
     system.start_service(|token| consumer.start(state, token));
 
     system.start_service(|token| {
         HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
-            .start(diagnostic::routes(), token)
+            .start(sys_routes, token)
     });
 
     system.wait().await;

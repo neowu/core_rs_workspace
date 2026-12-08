@@ -11,9 +11,13 @@ use framework::context;
 use framework::exception::Exception;
 use framework::load_config;
 use framework::log;
+use framework::schedule::Scheduler;
 use framework::system::System;
 use framework::task::start_executor;
+use framework::time::Offset;
+use framework::time::Time;
 use framework::web::diagnostic;
+use framework::web::router::Router;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
 use framework_clickhouse::ClickHouse;
@@ -30,10 +34,12 @@ use serde::Deserialize;
 
 use crate::alert::AlertService;
 use crate::alert::slack::SlackClient;
+use crate::job::archive_to_gcs_job;
 use crate::nats::action_handler::action_message_handler;
 use crate::nats::metrics_handler::metrics_message_handler;
 
 mod alert;
+mod job;
 mod nats;
 
 #[derive(Debug, Deserialize)]
@@ -108,13 +114,23 @@ async fn main() -> Result<(), Exception> {
         consumer_config,
     );
 
+    let mut scheduler = Scheduler::new(Offset::UTC);
+    // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
+    // which clickhouse partitions by
+    scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
+
+    let sys_routes = Router::new().merge(scheduler.routes(Arc::clone(&state))).merge(diagnostic::routes());
+
+    let scheduler_state = Arc::clone(&state);
+    system.start_service(|token| scheduler.start(scheduler_state, token));
+
     let action_state = Arc::clone(&state);
     system.start_service(|token| action_consumer.start(action_state, token));
     system.start_service(|token| metrics_consumer.start(state, token));
 
     system.start_service(|token| {
         HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
-            .start(diagnostic::routes(), token)
+            .start(sys_routes, token)
     });
 
     system.wait().await;
