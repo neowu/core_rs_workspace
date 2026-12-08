@@ -19,13 +19,13 @@ jobs:
         with:
           context: .
           file: app/log_collector/Dockerfile
-          tags: "neowu/log-collector:${{ env.TAG }}-rust"
+          tags: "neowu/log-collector:${{ env.TAG }}"
           push: true
       - uses: docker/build-push-action@v7
         with:
           context: .
           file: app/log_processor/Dockerfile
-          tags: "neowu/log-processor:${{ env.TAG }}-rust"
+          tags: "neowu/log-processor:${{ env.TAG }}"
           push: true
       - uses: docker/build-push-action@v7
         with:
