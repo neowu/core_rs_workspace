@@ -1,17 +1,20 @@
 # Log processor
 
-Code: [`app/log_processor/src/kafka`](../app/log_processor/src/kafka),
-[`elasticsearch.rs`](../app/log_processor/src/elasticsearch.rs).
+Code: [`app/log_processor/src`](../app/log_processor/src), schema:
+[`assets/clickhouse`](../app/log_processor/assets/clickhouse).
 
-- Both ClickHouse and Elasticsearch clients reuse the last resolved IP when DNS fails, see
+- ClickHouse is the only output and is required: Elasticsearch and Kibana are retired. Startup
+  creates the `log` database and the `action`, `trace`, `event` and `stat` tables, and fails if
+  ClickHouse is unreachable.
+- The ClickHouse client reuses the last resolved IP when DNS fails, see
   [http client](http_client.md#fallback-dns-cache).
-- Kafka batches are written to ClickHouse, when configured, before Elasticsearch. A failed
-  ClickHouse insert prevents Elasticsearch indexing for that batch.
-- Both outputs borrow strings and collections from the original messages. Elasticsearch consumes
-  document views through iterators, without collecting document batches or cloning fields shared
-  between action and trace documents. The HTTP request body is still buffered in memory.
-- Elasticsearch preserves the existing document schema, including renamed fields, explicit nulls,
-  and empty collections. IDs come from the messages; daily index names use the processing date.
-- Action documents are indexed before trace documents. Only messages with a trace produce a trace
-  document, including empty traces; no trace request is sent when all traces are absent.
-- Elasticsearch write statistics count serialized documents and bulk request body bytes.
+- Rows borrow strings and collections from the original Kafka batch, see
+  [clickhouse](clickhouse.md). A failed insert fails the batch.
+- Action rows are inserted before trace rows. Only messages with a trace produce a trace row,
+  including empty traces; no trace insert is sent when all traces are absent.
+- Action context with a single value goes to `context`, anything else to `multi_context` with nulls
+  dropped; `clients` joins under the `client` key. A single ref id goes to `ref_id`, several to
+  `ref_ids`. `elapsed` and perf stat counters are flattened into `stats`.
+- `correlation_ids` of the action message is not stored.
+- Retention is 30 days by table TTL. `archive_to_gcs_job` exports the previous day's `action` and
+  `event` rows to GCS as parquet daily at 8:00 UTC; `stat` is not archived.

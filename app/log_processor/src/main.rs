@@ -11,7 +11,6 @@ use framework::exception::Exception;
 use framework::load_config;
 use framework::log;
 use framework::schedule::Scheduler;
-use framework::spawn_action;
 use framework::system::DefaultEnv;
 use framework::system::System;
 use framework::task::start_executor;
@@ -27,25 +26,18 @@ use framework_kafka::consumer::ConsumerConfig;
 use framework_kafka::consumer::MessageConsumer;
 use serde::Deserialize;
 
-use crate::elasticsearch::Elasticsearch;
 use crate::job::archive_to_gcs_job;
-use crate::job::cleanup_old_index_job;
 use crate::kafka::action_log_handler::action_log_message_handler;
 use crate::kafka::event_handler::event_message_handler;
 use crate::kafka::stat_handler::stat_message_handler;
 
-mod elasticsearch;
 mod job;
 mod kafka;
-mod kibana;
 
 #[derive(Debug, Deserialize)]
 struct AppConfig {
     kafka_uri: String,
-    elasticsearch_uri: String,
-    kibana_uri: String,
-    banner: String,
-    clickhouse: Option<ClickhouseConfig>,
+    clickhouse: ClickhouseConfig,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,8 +48,7 @@ struct ClickhouseConfig {
 }
 
 pub(crate) struct AppState {
-    elasticsearch: Elasticsearch,
-    clickhouse: Option<ClickHouse>,
+    clickhouse: ClickHouse,
 }
 
 #[tokio::main]
@@ -81,38 +72,17 @@ async fn main() -> Result<(), Exception> {
 
     let system = system.start_logger(ConsoleAppender);
 
-    let kibana_uri = config.kibana_uri;
-    let banner = config.banner;
+    let mut scheduler = Scheduler::new(Offset::UTC);
+    // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
+    // which clickhouse partitions by
+    scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
 
-    // kibana init is fallible
-    spawn_action!("import_kibana_objects", async move {
-        let objects = fs::read_to_string(asset_path!("assets/kibana_objects.json"))?;
-        let objects = objects.replace("${NOTIFICATION_BANNER}", &banner);
-        kibana::import(&kibana_uri, objects).await?;
-        console!("kibana objects are imported");
-        Ok(())
-    });
+    let clickhouse = &config.clickhouse;
+    init_clickhouse(ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, None)).await?;
 
     let state = Arc::new(AppState {
-        elasticsearch: Elasticsearch::new(config.elasticsearch_uri),
-        clickhouse: config
-            .clickhouse
-            .as_ref()
-            .map(|config| ClickHouse::new(&config.uri, &config.user, &config.password, Some("log"))),
+        clickhouse: ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, Some("log")),
     });
-
-    init_elasticsearch(&state.elasticsearch).await?;
-
-    let mut scheduler = Scheduler::new(Offset::UTC);
-    scheduler.schedule_daily("cleanup_old_index_job", cleanup_old_index_job, Time::new(1, 0, 0));
-    if let Some(config) = &config.clickhouse {
-        let clickhouse = ClickHouse::new(&config.uri, &config.user, &config.password, None);
-        init_clickhouse(clickhouse).await?;
-
-        // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
-        // which clickhouse partitions by
-        scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
-    }
 
     let sys_routes = Router::new().merge(scheduler.routes(Arc::clone(&state))).merge(diagnostic::routes());
 
@@ -131,28 +101,6 @@ async fn main() -> Result<(), Exception> {
     system.shutdown_logger().await;
 
     Ok(())
-}
-
-async fn init_elasticsearch(elasticsearch: &Elasticsearch) -> Result<(), Exception> {
-    console!("init elasticsearch");
-
-    log::action("task", None, async {
-        context!(task = "init_elasticsearch");
-        elasticsearch
-            .put_index_template("action", fs::read_to_string(asset_path!("assets/index/action-index-template.json"))?)
-            .await?;
-        elasticsearch
-            .put_index_template("event", fs::read_to_string(asset_path!("assets/index/event-index-template.json"))?)
-            .await?;
-        elasticsearch
-            .put_index_template("stat", fs::read_to_string(asset_path!("assets/index/stat-index-template.json"))?)
-            .await?;
-        elasticsearch
-            .put_index_template("trace", fs::read_to_string(asset_path!("assets/index/trace-index-template.json"))?)
-            .await?;
-        Ok(())
-    })
-    .await
 }
 
 async fn init_clickhouse(clickhouse: ClickHouse) -> Result<(), Exception> {

@@ -99,3 +99,13 @@ fn time_of_day() {
     assert_eq!(Time::parse("17:30:00.5").unwrap().to_rfc3339(), "17:30:00.5");
     Time::parse("25:00:00").unwrap_err();
 }
+
+// a calendar date has no time or offset
+#[test]
+fn calendar_date() {
+    let date = Date::parse("2023-11-14").unwrap();
+    assert_eq!(date, Date::new(2023, 11, 14));
+    assert_eq!(date.to_rfc3339(), "2023-11-14");
+    Date::parse("2023-02-30").unwrap_err();
+    Date::parse("2023.11.14").unwrap_err();
+}

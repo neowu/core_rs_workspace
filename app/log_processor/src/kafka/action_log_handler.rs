@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use framework::exception::Exception;
-use framework::time::Date;
 use framework::time::DateTime;
 use framework::write_str;
 use framework_clickhouse::ClickHouse;
@@ -19,7 +18,6 @@ use serde::ser::SerializeMap as _;
 use serde::ser::SerializeSeq as _;
 
 use crate::AppState;
-use crate::elasticsearch::Elasticsearch;
 
 // action log message schema from java core-ng framework
 #[derive(Debug, Deserialize)]
@@ -30,7 +28,6 @@ pub(crate) struct ActionLogMessage {
     host: String,
     result: String,
     action: String,
-    correlation_ids: Option<Vec<String>>,
     clients: Option<Vec<String>>,
     ref_ids: Option<Vec<String>>,
     error_code: Option<String>,
@@ -42,7 +39,7 @@ pub(crate) struct ActionLogMessage {
     trace_log: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct PerformanceStatMessage {
     total_elapsed: i64,
     count: i64,
@@ -73,105 +70,8 @@ pub(crate) async fn action_log_message_handler(
     state: Arc<AppState>,
     messages: Vec<Message<ActionLogMessage>>,
 ) -> Result<(), Exception> {
-    if let Some(clickhouse) = &state.clickhouse {
-        insert_to_clickhouse(clickhouse, &messages).await?;
-    }
-
-    index_to_elasticsearch(&state.elasticsearch, &messages).await?;
+    insert_to_clickhouse(&state.clickhouse, &messages).await?;
     Ok(())
-}
-
-#[derive(Debug, Serialize)]
-struct ActionLogDocument<'a> {
-    #[serde(rename = "@timestamp")]
-    timestamp: DateTime,
-    app: &'a str,
-    host: &'a str,
-    result: &'a str,
-    action: &'a str,
-    #[serde(rename = "correlation_id")]
-    correlation_ids: Option<&'a [String]>,
-    #[serde(rename = "client")]
-    clients: Option<&'a [String]>,
-    #[serde(rename = "ref_id")]
-    ref_ids: Option<&'a [String]>,
-    error_code: Option<&'a str>,
-    error_message: Option<&'a str>,
-    elapsed: i64,
-    context: &'a HashMap<String, Vec<Option<String>>>,
-    stats: Option<&'a HashMap<String, f64>>,
-    perf_stats: Option<&'a HashMap<String, PerformanceStatMessage>>,
-}
-
-#[derive(Debug, Serialize)]
-struct TraceDocument<'a> {
-    #[serde(rename = "@timestamp")]
-    timestamp: DateTime,
-    app: &'a str,
-    result: &'a str,
-    action: &'a str,
-    error_code: Option<&'a str>,
-    content: &'a str,
-}
-
-async fn index_to_elasticsearch(
-    elasticsearch: &Elasticsearch,
-    messages: &[Message<ActionLogMessage>],
-) -> Result<(), Exception> {
-    let documents = messages.iter().map(|message| {
-        let payload = &message.payload;
-        (payload.id.as_str(), to_action_document(payload))
-    });
-    let now = DateTime::now().date();
-    elasticsearch.bulk_index(&action_index(now), documents).await?;
-    if messages.iter().any(|message| message.payload.trace_log.is_some()) {
-        let traces = messages.iter().filter_map(|message| {
-            let payload = &message.payload;
-            to_trace_document(payload).map(|document| (payload.id.as_str(), document))
-        });
-        elasticsearch.bulk_index(&trace_index(now), traces).await?;
-    }
-    Ok(())
-}
-
-fn to_action_document(payload: &ActionLogMessage) -> ActionLogDocument<'_> {
-    ActionLogDocument {
-        timestamp: payload.date,
-        app: &payload.app,
-        host: &payload.host,
-        result: &payload.result,
-        action: &payload.action,
-        correlation_ids: payload.correlation_ids.as_deref(),
-        clients: payload.clients.as_deref(),
-        ref_ids: payload.ref_ids.as_deref(),
-        error_code: payload.error_code.as_deref(),
-        error_message: payload.error_message.as_deref(),
-        elapsed: payload.elapsed,
-        context: &payload.context,
-        stats: payload.stats.as_ref(),
-        perf_stats: payload.perf_stats.as_ref(),
-    }
-}
-
-fn to_trace_document(payload: &ActionLogMessage) -> Option<TraceDocument<'_>> {
-    payload.trace_log.as_deref().map(|content| TraceDocument {
-        timestamp: payload.date,
-        app: &payload.app,
-        result: &payload.result,
-        action: &payload.action,
-        error_code: payload.error_code.as_deref(),
-        content,
-    })
-}
-
-fn action_index(now: Date) -> String {
-    let (year, month, day) = now.to_ymd();
-    format!("action-{year}.{month:02}.{day:02}")
-}
-
-fn trace_index(now: Date) -> String {
-    let (year, month, day) = now.to_ymd();
-    format!("trace-{year}.{month:02}.{day:02}")
 }
 
 #[derive(Row, Serialize)]
@@ -357,50 +257,5 @@ fn to_action_result(result: &str) -> ActionResult {
         "WARN" => ActionResult::Warn,
         "ERROR" => ActionResult::Error,
         _ => ActionResult::Ok,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use framework::json;
-    use framework::time::Date;
-
-    #[test]
-    fn borrowed_documents_preserve_json() {
-        let payload = json::from_json::<super::ActionLogMessage>(
-            r#"{"id":"a1","date":"2026-08-12T01:02:03Z","app":"app","host":"host",
-                "result":"ERROR","action":"test","correlation_ids":["c1"],"clients":[],
-                "error_code":"FAILED","error_message":"failure","elapsed":12,
-                "context":{"key":["value",null]},"stats":{"size":1.5},
-                "perf_stats":{"db":{"total_elapsed":2,"count":1,"read_entries":3}},
-                "trace_log":"line 1\nline 2"}"#,
-        )
-        .expect("valid action message");
-        assert_eq!(
-            json::to_json(&super::to_action_document(&payload)).expect("serialize action"),
-            concat!(
-                r#"{"@timestamp":"2026-08-12T01:02:03Z","app":"app","host":"host","result":"ERROR","action":"test","#,
-                r#""correlation_id":["c1"],"client":[],"ref_id":null,"error_code":"FAILED","error_message":"failure","#,
-                r#""elapsed":12,"context":{"key":["value",null]},"stats":{"size":1.5},"#,
-                r#""perf_stats":{"db":{"total_elapsed":2,"count":1,"read_entries":3,"write_entries":null,"read_bytes":null,"write_bytes":null}}}"#,
-            ),
-        );
-        assert_eq!(
-            json::to_json(&super::to_trace_document(&payload).expect("trace present")).expect("serialize trace"),
-            concat!(
-                r#"{"@timestamp":"2026-08-12T01:02:03Z","app":"app","result":"ERROR","action":"test","#,
-                r#""error_code":"FAILED","content":"line 1\nline 2"}"#,
-            ),
-        );
-        let mut payload = payload;
-        payload.trace_log = Some(String::new());
-        assert_eq!(super::to_trace_document(&payload).expect("empty trace present").content, "");
-        payload.trace_log = None;
-        assert!(super::to_trace_document(&payload).is_none(), "absent trace is skipped");
-    }
-
-    #[test]
-    fn action_index() {
-        assert_eq!(super::action_index(Date::new(2026, 8, 12)), "action-2026.08.12");
     }
 }

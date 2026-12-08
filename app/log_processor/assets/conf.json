@@ -1,8 +1,5 @@
 {
   "kafka_uri": "dev.internal:9092",
-  "elasticsearch_uri": "http://dev.internal:9200",
-  "kibana_uri": "http://dev.internal:5601",
-  "banner": "# local",
   "clickhouse": {
     "uri": "http://dev.internal:8123",
     "user": "root",
