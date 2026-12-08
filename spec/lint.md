@@ -17,7 +17,7 @@ same way this one does. Each workspace keeps a thin `xtask` binary member that c
 `lint::run(&LintConfig { .. })`, plus the Cargo alias
 `lint = "run --quiet -p xtask -- lint"`. Customization is passed in code through
 `LintConfig` (`max_file_lines`, default 500; `max_nesting`, default 3; `max_comment_lines`, default 2;
-`api_tests` and `e2e_tests`, default none), not a config file. Other
+`max_closure_lines`, default 50; `api_tests` and `e2e_tests`, default none), not a config file. Other
 workspaces depend on it via git, like the other framework crates.
 
 The workspace is located at runtime: the library reads `CARGO_MANIFEST_DIR` and
@@ -249,6 +249,29 @@ limit says little about control flow, and it is set in each workspace's `clippy.
 Files are read as written, like `file_too_long`: code inside a macro invocation is not seen. `#[cfg(test)]`
 modules, impls and functions are not checked. There is no exception; an application with deep code raises
 `max_nesting` and lowers it as the code is flattened.
+
+## Closures
+
+| Rule | Requirement |
+| --- | --- |
+| `closure_too_long` | A closure or `async` block has at most `max_closure_lines` (default 50) lines of code. |
+
+A long closure or `async` block is a function without a name or signature, and what it captures is written
+nowhere; it moves into a `fn` or `async fn` that takes what it needs. `deep_nesting` gives closures and blocks
+no level, so this is what bounds them.
+
+- Lines are counted from the first to the last line of the closure or block, without blank lines and lines
+  that hold only a comment, as Clippy's `too_many_lines` counts a function.
+- Every closure and `async` block is checked, one inside another too, and one that is the whole body of its
+  function. `|| async { .. }` is one body, reported as the closure.
+- Reported at its start.
+
+Clippy has no such lint: `too_many_lines` counts a closure's lines in the function around it, so the function
+limit is all that holds one.
+
+Files are read as written, like `file_too_long`: code inside a macro invocation is not seen. `#[cfg(test)]`
+modules are not checked. There is no exception; an application with long closures raises `max_closure_lines`
+and lowers it as they are moved.
 
 ## Probe
 

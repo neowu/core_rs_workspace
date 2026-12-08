@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use toml_edit::Document;
 
 use super::LintConfig;
+use super::closure;
 use super::comment;
 use super::diagnostic::Diagnostic;
 use super::diagnostic::Finding;
@@ -56,6 +57,7 @@ fn check_file(source: &str, file: &Path, in_src: bool, config: &LintConfig, max_
         findings.extend(field_name::check(&ast));
         findings.extend(file_length::check(source, &ast, config.max_file_lines));
         findings.extend(nesting::check(&ast, config.max_nesting));
+        findings.extend(closure::check(source, &ast, &lexed.comment, config.max_closure_lines));
         findings.extend(error_code::check(source, &ast, is_error_code_module(file)));
     }
     findings

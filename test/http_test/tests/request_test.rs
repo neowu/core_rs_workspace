@@ -8,6 +8,7 @@ use framework::exception::Severity;
 use framework::http::APPLICATION_JSON;
 use framework::http::HeaderName;
 use framework::http::HeaderValue;
+use framework::http::HttpClient;
 use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::http::StatusCode;
@@ -81,6 +82,58 @@ async fn no_content(_state: Arc<AppState>, _request: Request) -> Result<Response
     Ok(Response::text("ignored").status(StatusCode::NO_CONTENT))
 }
 
+async fn error_responses(client: &HttpClient, server: &TestServer) -> Result<(), Exception> {
+    let mut request = HttpRequest::new(Method::GET, server.url("/whoami"))?;
+    let forwarded_for = HeaderName::from_static("x-forwarded-for");
+    request.headers.append(&forwarded_for, HeaderValue::from_static("1.1.1.1"));
+    request.headers.append(&forwarded_for, HeaderValue::from_static("108.0.0.1, 10.0.0.1"));
+    let response = client.execute(request).await?;
+    assert_eq!(response.status, 400);
+    let error: ErrorResponse = json::from_json(response.text()?)?;
+    assert_eq!(error.message, "duplicate header, name=x-forwarded-for");
+
+    let mut request = HttpRequest::new(Method::GET, server.url("/whoami"))?;
+    request.header(forwarded_for, "1.2.3, 10.0.0.1")?;
+    let response = client.execute(request).await?;
+    assert_eq!(response.status, 400);
+    let error: ErrorResponse = json::from_json(response.text()?)?;
+    assert_eq!(error.message, "invalid client ip address, value=1.2.3");
+
+    for (path, body, message) in [
+        ("/greet", "{", "failed to parse json body"),
+        ("/greet", r#"{"name":42}"#, "failed to parse json body"),
+        ("/greet", r#"{"name":"a\u0000"}"#, "json body must not contain NUL char"),
+        ("/echo", &*"x".repeat(2048), "failed to read body, error=length limit exceeded"),
+    ] {
+        let mut request = HttpRequest::new(Method::POST, server.url(path))?;
+        request.body(body.to_owned(), APPLICATION_JSON);
+        let response = client.execute(request).await?;
+        assert_eq!(response.status, 400);
+        let error: ErrorResponse = json::from_json(response.text()?)?;
+        assert_eq!(error.code, Some(error_code::BAD_REQUEST));
+        assert_eq!(error.severity, Severity::Warn);
+        assert_eq!(error.message, message);
+    }
+
+    let response = execute(client, Method::GET, server.url("/greet")).await?;
+    assert_eq!(response.status, 400);
+    let error: ErrorResponse = json::from_json(response.text()?)?;
+    assert_eq!(error.message, "failed to parse query");
+
+    let response = execute(client, Method::GET, server.url("/fail")).await?;
+    assert_eq!(response.status, 500);
+    let error: ErrorResponse = json::from_json(response.text()?)?;
+    assert_eq!(error.code, Some(TEST_FAILURE));
+    assert_eq!(error.severity.as_str(), "WARN");
+    assert_eq!(error.message, "expected failure");
+
+    let response = execute(client, Method::GET, server.url("/panic")).await?;
+    assert_eq!(response.status, 500);
+    let error: ErrorResponse = json::from_json(response.text()?)?;
+    assert_eq!(error.message, "handler panicked, error=expected panic");
+    Ok(())
+}
+
 #[integration_test]
 async fn request_response() -> Result<(), Exception> {
     let router = Router::new()
@@ -98,11 +151,6 @@ async fn request_response() -> Result<(), Exception> {
         .merge(Router::state(Arc::new(AppState { prefix: "unused" })).route(Method::GET, "/ping", ping));
     let mut server = TestServer::start(router).await;
     let client = &http_client(false);
-    let json_request = |method, path, body: &str| {
-        let mut request = HttpRequest::new(method, server.url(path))?;
-        request.body(body.to_owned(), APPLICATION_JSON);
-        Ok::<_, Exception>(request)
-    };
 
     let response = execute(client, Method::GET, server.url("/greet?name=world+%26+friends")).await?;
     assert_eq!(response.status, 200);
@@ -119,7 +167,8 @@ async fn request_response() -> Result<(), Exception> {
     let body: GreetResponse = json::from_json(client.execute(request).await?.text()?)?;
     assert_eq!(body.greeting, "hello, world");
 
-    let request = json_request(Method::POST, "/greet", &json::to_json(&GreetRequest { name: "世界".to_owned() })?)?;
+    let mut request = HttpRequest::new(Method::POST, server.url("/greet"))?;
+    request.body(json::to_json(&GreetRequest { name: "世界".to_owned() })?, APPLICATION_JSON);
     let body: GreetResponse = json::from_json(client.execute(request).await?.text()?)?;
     assert_eq!(body.greeting, "hello, 世界");
 
@@ -145,21 +194,7 @@ async fn request_response() -> Result<(), Exception> {
     assert_eq!(response.headers[header::CONTENT_TYPE], TEXT_HTML);
     assert_eq!(response.text()?, "<p>POST /inspect /inspect?a=1 3</p>");
 
-    let mut request = HttpRequest::new(Method::GET, server.url("/whoami"))?;
-    let forwarded_for = HeaderName::from_static("x-forwarded-for");
-    request.headers.append(&forwarded_for, HeaderValue::from_static("1.1.1.1"));
-    request.headers.append(&forwarded_for, HeaderValue::from_static("108.0.0.1, 10.0.0.1"));
-    let response = client.execute(request).await?;
-    assert_eq!(response.status, 400);
-    let error: ErrorResponse = json::from_json(response.text()?)?;
-    assert_eq!(error.message, "duplicate header, name=x-forwarded-for");
-
-    let mut request = HttpRequest::new(Method::GET, server.url("/whoami"))?;
-    request.header(forwarded_for, "1.2.3, 10.0.0.1")?;
-    let response = client.execute(request).await?;
-    assert_eq!(response.status, 400);
-    let error: ErrorResponse = json::from_json(response.text()?)?;
-    assert_eq!(error.message, "invalid client ip address, value=1.2.3");
+    error_responses(client, &server).await?;
 
     let response = execute(client, Method::GET, server.url("/ping")).await?;
     assert_eq!(response.status, 204);
@@ -168,37 +203,6 @@ async fn request_response() -> Result<(), Exception> {
     assert_eq!(response.status, 200);
     assert_eq!(response.headers[header::CONTENT_LENGTH], r#"{"greeting":"hello, world"}"#.len().to_string());
     assert!(response.body.is_empty());
-
-    for (path, body, message) in [
-        ("/greet", "{", "failed to parse json body"),
-        ("/greet", r#"{"name":42}"#, "failed to parse json body"),
-        ("/greet", r#"{"name":"a\u0000"}"#, "json body must not contain NUL char"),
-        ("/echo", &*"x".repeat(2048), "failed to read body, error=length limit exceeded"),
-    ] {
-        let response = client.execute(json_request(Method::POST, path, body)?).await?;
-        assert_eq!(response.status, 400);
-        let error: ErrorResponse = json::from_json(response.text()?)?;
-        assert_eq!(error.code, Some(error_code::BAD_REQUEST));
-        assert_eq!(error.severity, Severity::Warn);
-        assert_eq!(error.message, message);
-    }
-
-    let response = execute(client, Method::GET, server.url("/greet")).await?;
-    assert_eq!(response.status, 400);
-    let error: ErrorResponse = json::from_json(response.text()?)?;
-    assert_eq!(error.message, "failed to parse query");
-
-    let response = execute(client, Method::GET, server.url("/fail")).await?;
-    assert_eq!(response.status, 500);
-    let error: ErrorResponse = json::from_json(response.text()?)?;
-    assert_eq!(error.code, Some(TEST_FAILURE));
-    assert_eq!(error.severity.as_str(), "WARN");
-    assert_eq!(error.message, "expected failure");
-
-    let response = execute(client, Method::GET, server.url("/panic")).await?;
-    assert_eq!(response.status, 500);
-    let error: ErrorResponse = json::from_json(response.text()?)?;
-    assert_eq!(error.message, "handler panicked, error=expected panic");
 
     for h2c in [false, true] {
         let client = &http_client(h2c);

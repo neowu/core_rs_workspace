@@ -3,7 +3,7 @@ allow-unwrap-in-tests = true
 allow-dbg-in-tests = true
 allow-unwrap-types = ["std::sync::LockResult"]  # This allows .unwrap() on Mutex lock results without triggering clippy::unwrap_used
 inherent-impl-lint-scope = "file"
-too-many-lines-threshold = 150
+too-many-lines-threshold = 100
 warn-on-all-wildcard-imports = true
 disallowed-methods = [
   { path = "tokio::task::block_in_place", reason = "use framework::task::block_in_place", allow-invalid = true },

@@ -114,13 +114,22 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
         }
     }
     // a constant stays with the constants beside it: one that stays keeps the others of its module
-    let value = |def: &Def| matches!(def.kind.as_str(), "constant" | "static");
     let tables: HashSet<(&str, &str)> = items
         .iter()
         .filter(|(def, _)| value(def) && !movable.contains_key(def.key.as_str()))
         .map(|(def, root)| (*root, def.module.as_str()))
         .collect();
 
+    report(&items, sources, &movable, &tables)
+}
+
+/// `tables` holds, by crate root and module, where a constant or static stays, which keeps the others there.
+fn report(
+    items: &[&(&Def, &str)],
+    sources: &Sources<'_>,
+    movable: &HashMap<&str, String>,
+    tables: &HashSet<(&str, &str)>,
+) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for (def, root) in items {
         if sources.member(&def.file).is_none() {
@@ -153,6 +162,10 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>) -> Vec<Diagnostic> {
         diagnostics.push(Diagnostic::at(PathBuf::from(&def.file), position, rule, message));
     }
     diagnostics
+}
+
+fn value(def: &Def) -> bool {
+    matches!(def.kind.as_str(), "constant" | "static")
 }
 
 fn path(module: &str) -> Vec<&str> {

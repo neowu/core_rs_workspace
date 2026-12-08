@@ -107,6 +107,89 @@ impl Item<'_> {
 /// `unused_pub` and `excess_visibility` for the items, modules and fields under each member's `src`, from where the
 /// compiler found them used.
 pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -> Vec<Diagnostic> {
+    let (mut items, index) = declared_items(units, sources);
+
+    // a name in an interface must be as visible as the interface, or rustc's `private_interfaces` fires
+    let mut interfaces: Vec<(&str, usize)> = Vec::new();
+    // by item, the modules that `pub use` it
+    let mut handed: Vec<(usize, &str)> = Vec::new();
+    for unit in units {
+        let member = sources.member(&unit.root);
+        let api_test =
+            member.is_some_and(|member| api_tests.iter().any(|directory| member.path.starts_with(directory)));
+        // a catch-all arm does not name the enum
+        for used in unit.uses.iter().filter(|used| used.kind != "wildcard") {
+            let Some(&id) = index.get(used.to.as_str()) else { continue };
+            let item = &mut items[id];
+            let level = if unit.root != item.root {
+                Level::Public
+            } else if within(&used.module, &item.def.module) {
+                Level::Private
+            } else {
+                Level::Crate
+            };
+            item.used = item.used.max(level);
+            let direct = !used.import && !used.own;
+            let counted = !unit.test || api_test || item.support;
+            item.real |= direct && counted;
+            item.tested |= direct && !counted;
+            item.live |= direct && !unit.test;
+            // a module on the way to what a `pub use` names is not re-exported
+            let reexport = used.reexport && used.kind != "through" && unit.root == item.root;
+            if reexport && !item.reexports.contains(&(used.file.as_str(), used.line)) {
+                item.reexports.push((&used.file, used.line));
+                handed.push((id, &used.module));
+            }
+            if let Some(interface) = &used.interface {
+                interfaces.push((interface, id));
+            }
+        }
+    }
+    keep_api_modules(&mut items, &handed);
+    let needed = needed_levels(&items, &index, &interfaces);
+
+    let mut unused = Vec::new();
+    let mut excess = Vec::new();
+    let mut unfulfilled = Vec::new();
+    for (item, needed) in items.iter().zip(needed) {
+        let Def { file, kind, name, line, column, .. } = item.def;
+        let report = |rule, message| Diagnostic::at(PathBuf::from(file), (*line, *column), rule, message);
+        let not_needed = |marker| format!("`// {marker}` on {kind} `{name}` is not needed; remove the comment");
+        let owner = item.def.owner.as_deref().and_then(|owner| index.get(owner)).map(|owner| &items[*owner]);
+        let is_unused = item.unused() && !(item.part() && owner.is_some_and(Item::unused));
+        // an item nothing uses is left to rustc's `dead_code`
+        let is_excess = !is_unused && !item.part() && needed < item.declared && (item.live || item.unseen());
+        if item.expect_unused && !is_unused {
+            unfulfilled.push(report(UNFULFILLED, not_needed(EXPECT_UNUSED)));
+        }
+        if item.expect_excess && !is_excess {
+            unfulfilled.push(report(UNFULFILLED, not_needed(EXPECT_EXCESS)));
+        }
+        if is_unused && !item.expect_unused {
+            let fix = format!("remove it, or mark it with `// {EXPECT_UNUSED}`");
+            let what = match owner {
+                Some(owner) if item.part() => format!("{kind} `{name}` of pub {} `{}`", owner.def.kind, owner.def.name),
+                _ => format!("pub {kind} `{name}`"),
+            };
+            let found = if item.tested { "is only used by tests" } else { "is not used in the workspace" };
+            unused.push(report(UNUSED_PUB, format!("{what} {found}; {fix}")));
+        } else if is_excess && !item.keep {
+            let visibility = written(sources.text(file), item.def);
+            let fix = item.narrowing(needed, &visibility);
+            let message = format!("`{visibility}` {kind} `{name}` {fix}, or mark it with `// {EXPECT_EXCESS}`");
+            excess.push(report(EXCESS_VISIBILITY, message));
+        }
+    }
+    for diagnostics in [&mut unused, &mut excess, &mut unfulfilled] {
+        diagnostics.sort_by(|left, right| (&left.path, left.line).cmp(&(&right.path, right.line)));
+    }
+    unused.extend(excess);
+    unused.extend(unfulfilled);
+    unused
+}
+
+/// The items, modules and fields under each member's `src`, as declared and marked, with where each is by key.
+fn declared_items<'a>(units: &'a [Unit], sources: &Sources<'_>) -> (Vec<Item<'a>>, HashMap<&'a str, usize>) {
     let support = test_support(sources.workspace);
     let mut items: Vec<Item<'_>> = Vec::new();
     let mut index: HashMap<&str, usize> = HashMap::new();
@@ -154,52 +237,18 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
         let owned = owner.is_none_or(|owner| !items[*owner].expect_unused && items[*owner].exported);
         items[id].exported &= !part || owned;
     }
+    (items, index)
+}
 
-    // a name in an interface must be as visible as the interface, or rustc's `private_interfaces` fires
-    let mut interfaces: Vec<(&str, usize)> = Vec::new();
-    // by item, the modules that `pub use` it
-    let mut handed: Vec<(usize, &str)> = Vec::new();
-    for unit in units {
-        let member = sources.member(&unit.root);
-        let api_test =
-            member.is_some_and(|member| api_tests.iter().any(|directory| member.path.starts_with(directory)));
-        // a catch-all arm does not name the enum
-        for used in unit.uses.iter().filter(|used| used.kind != "wildcard") {
-            let Some(&id) = index.get(used.to.as_str()) else { continue };
-            let item = &mut items[id];
-            let level = if unit.root != item.root {
-                Level::Public
-            } else if within(&used.module, &item.def.module) {
-                Level::Private
-            } else {
-                Level::Crate
-            };
-            item.used = item.used.max(level);
-            let direct = !used.import && !used.own;
-            let counted = !unit.test || api_test || item.support;
-            item.real |= direct && counted;
-            item.tested |= direct && !counted;
-            item.live |= direct && !unit.test;
-            // a module on the way to what a `pub use` names is not re-exported
-            let reexport = used.reexport && used.kind != "through" && unit.root == item.root;
-            if reexport && !item.reexports.contains(&(used.file.as_str(), used.line)) {
-                item.reexports.push((&used.file, used.line));
-                handed.push((id, &used.module));
-            }
-            if let Some(interface) = &used.interface {
-                interfaces.push((interface, id));
-            }
-        }
-    }
-    keep_api_modules(&mut items, &handed);
-
+/// What each item needs when it is not kept: where it is used from, and what the interfaces naming it need.
+fn needed_levels(items: &[Item<'_>], index: &HashMap<&str, usize>, interfaces: &[(&str, usize)]) -> Vec<Level> {
     let mut required: Vec<Level> =
         items.iter().map(|item| if item.narrowed() { item.used.min(item.declared) } else { item.declared }).collect();
     // the interface of an item that is reported is taken at the visibility it needs, not the one it declares, so
     // one run reports a whole chain
     loop {
         let mut changed = false;
-        for (interface, id) in &interfaces {
+        for (interface, id) in interfaces {
             let level = match *interface {
                 "pub" => Level::Public,
                 "crate" => Level::Crate,
@@ -219,7 +268,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
 
     // what each item needs when it is not kept, to tell whether its marker excuses anything
     let mut needed: Vec<Level> = items.iter().map(|item| item.used.min(item.declared)).collect();
-    for (interface, id) in &interfaces {
+    for (interface, id) in interfaces {
         let level = match *interface {
             "pub" => Level::Public,
             "crate" => Level::Crate,
@@ -227,45 +276,7 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
         };
         needed[*id] = needed[*id].max(level.min(items[*id].declared));
     }
-
-    let mut unused = Vec::new();
-    let mut excess = Vec::new();
-    let mut unfulfilled = Vec::new();
-    for (item, needed) in items.iter().zip(needed) {
-        let Def { file, kind, name, line, column, .. } = item.def;
-        let report = |rule, message| Diagnostic::at(PathBuf::from(file), (*line, *column), rule, message);
-        let not_needed = |marker| format!("`// {marker}` on {kind} `{name}` is not needed; remove the comment");
-        let owner = item.def.owner.as_deref().and_then(|owner| index.get(owner)).map(|owner| &items[*owner]);
-        let is_unused = item.unused() && !(item.part() && owner.is_some_and(Item::unused));
-        // an item nothing uses is left to rustc's `dead_code`
-        let is_excess = !is_unused && !item.part() && needed < item.declared && (item.live || item.unseen());
-        if item.expect_unused && !is_unused {
-            unfulfilled.push(report(UNFULFILLED, not_needed(EXPECT_UNUSED)));
-        }
-        if item.expect_excess && !is_excess {
-            unfulfilled.push(report(UNFULFILLED, not_needed(EXPECT_EXCESS)));
-        }
-        if is_unused && !item.expect_unused {
-            let fix = format!("remove it, or mark it with `// {EXPECT_UNUSED}`");
-            let what = match owner {
-                Some(owner) if item.part() => format!("{kind} `{name}` of pub {} `{}`", owner.def.kind, owner.def.name),
-                _ => format!("pub {kind} `{name}`"),
-            };
-            let found = if item.tested { "is only used by tests" } else { "is not used in the workspace" };
-            unused.push(report(UNUSED_PUB, format!("{what} {found}; {fix}")));
-        } else if is_excess && !item.keep {
-            let visibility = written(sources.text(file), item.def);
-            let fix = item.narrowing(needed, &visibility);
-            let message = format!("`{visibility}` {kind} `{name}` {fix}, or mark it with `// {EXPECT_EXCESS}`");
-            excess.push(report(EXCESS_VISIBILITY, message));
-        }
-    }
-    for diagnostics in [&mut unused, &mut excess, &mut unfulfilled] {
-        diagnostics.sort_by(|left, right| (&left.path, left.line).cmp(&(&right.path, right.line)));
-    }
-    unused.extend(excess);
-    unused.extend(unfulfilled);
-    unused
+    needed
 }
 
 /// API for other workspaces is reached through the modules above it, or above its `pub use`, which stay open.

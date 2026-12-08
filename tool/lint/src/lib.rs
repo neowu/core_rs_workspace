@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 use std::process::ExitCode;
 
+mod closure;
 mod comment;
 mod diagnostic;
 mod error_code;
@@ -36,11 +37,20 @@ pub struct LintConfig {
     pub e2e_tests: Vec<&'static str>,
     /// Maximum lines of a comment.
     pub max_comment_lines: usize,
+    /// Maximum lines of code in a closure or `async` block.
+    pub max_closure_lines: usize,
 }
 
 impl Default for LintConfig {
     fn default() -> Self {
-        Self { max_file_lines: 500, max_nesting: 3, api_tests: Vec::new(), e2e_tests: Vec::new(), max_comment_lines: 2 }
+        Self {
+            max_file_lines: 500,
+            max_nesting: 3,
+            api_tests: Vec::new(),
+            e2e_tests: Vec::new(),
+            max_comment_lines: 2,
+            max_closure_lines: 50,
+        }
     }
 }
 
