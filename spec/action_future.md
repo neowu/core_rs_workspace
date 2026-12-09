@@ -77,10 +77,9 @@ pub fn action<F: Future>(kind: &'static str, ref_ids: Option<Vec<String>>, task:
     ActionFuture { task: Some(task), cell: ActionCell::new(action), poll_stats: PollStats::new() }
 }
 
-impl<F, R, E> Future for ActionFuture<F>
+impl<F, R> Future for ActionFuture<F>
 where
-    F: Future<Output = Result<R, E>>,
-    E: AsRef<Exception>,
+    F: Future<Output = Result<R, Exception>>,
 {
     type Output = F::Output;
 
@@ -97,7 +96,7 @@ where
         });
         let Poll::Ready(result) = polled else { return Poll::Pending };
         let mut current_action = cell.finish();
-        if let Some(e) = result.exception() { current_action.log_exception(e); }
+        if let Err(e) = &result { current_action.log_exception(e); }
         this.poll_stats.write_to(&mut current_action);
         current_action.finish();
         if let Some(sender) = SENDER.get() {
@@ -130,25 +129,20 @@ let _result = with_current(|action| {
 
 `with_current` returning `None` outside an action is the "no current action" signal.
 
-### The output bound lives on the `Future` impl, deliberately
+### Output is always `Result<R, Exception>`
 
-`action` is bounded only by `F: Future`. Moving the output bound onto `action` breaks callers: the old
-`-> F::Output` normalised through the bound and anchored the output type, but `-> ActionFuture<F>` does
-not mention it, leaving a free inference variable resolvable only after the inline async block is
-checked — `E0282: type annotations needed` at `task.rs`. On the impl it is deferred to the `.await`,
-where `F::Output` is known.
+The bound sits on the single `Future` impl. With one error type, an inline async block ending in `?` /
+`Ok(..)` infers `Exception` without annotation; `?` alone only says `E: From<Exception>`, so a second
+accepted error type makes every such caller name it.
 
-### Error type: `Exception` or `Infallible`
+The action logs the `Err` on finish. The HTTP server is the only caller that uses the result, and it has
+no error to return: `process` converts every failure to a response and logs it inside the action, so
+the response status and headers are recorded there. It returns `Ok(response)` and `handle` marks the
+`Err` arm `unreachable!`.
 
-The task output is `Result<R, E>` with `E: AsRef<Exception>`, the action logs the error on finish.
-`E` is `Exception`, or `Infallible` for a task that cannot fail (std provides `AsRef<T> for !`): the
-HTTP server converts every failure to a response and logs it inside the action, so `process` returns
-`Result<Response, Infallible>` and the call site is `let Ok(response) = ..`, with no unreachable `Err`
-arm. `process` returns the `Result` itself rather than being wrapped in an `async { Ok(..) }` block,
-which would hold the request twice.
-
-Cost: an inline async block ending in a bare `Ok(..)` no longer infers `E`, it must name it
-(`Ok::<_, Exception>(..)`) unless the result flows into a typed position.
+Rejected, each added machinery to `log::action` for this one caller: an output trait implemented for
+`Response`; a generic error type with `Infallible` (the inference cost above); a second entry point
+selected by a fn pointer.
 
 ### Dependency
 

@@ -187,7 +187,9 @@ async fn handle(
     let ref_ids = request.headers().get(REF_ID).and_then(|v| v.to_str().ok()).map(|id| vec![id.to_owned()]);
     let _counter = shared.counter.increase();
 
-    let Ok(response) = log::action("http", ref_ids, process(&shared, request, peer_addr)).await;
+    let Ok(response) = log::action("http", ref_ids, process(&shared, request, peer_addr)).await else {
+        unreachable!("process converts every failure to a response")
+    };
     let mut response = match response.status_code() {
         // hyper h2 still sends the body of 204 / 304 responses, which must not have content
         StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED => response.without_content(),
@@ -201,8 +203,12 @@ async fn handle(
     Ok(response.into_http())
 }
 
-// Infallible, process converts every failure to a response and logs it itself, the action has nothing more to record
-async fn process(shared: &Shared, http_request: http::Request<Incoming>, peer_addr: IpAddr) -> Result<Response, !> {
+// always Ok, every failure is converted to a response and logged here, to record the response in the action
+async fn process(
+    shared: &Shared,
+    http_request: http::Request<Incoming>,
+    peer_addr: IpAddr,
+) -> Result<Response, Exception> {
     let (parts, body) = http_request.into_parts();
     // log before parsing, to gather more info in case of invalid request
     log_request(&parts);

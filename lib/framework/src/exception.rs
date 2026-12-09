@@ -168,12 +168,6 @@ fn source(error: Option<&(dyn Error + 'static)>) -> Option<Box<Exception>> {
     })
 }
 
-impl AsRef<Exception> for Exception {
-    fn as_ref(&self) -> &Exception {
-        self
-    }
-}
-
 impl<T> From<T> for Exception
 where
     T: Error + 'static,
