@@ -39,7 +39,9 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
 - `timeout` covers connect, request and reading the body of `execute`; for `sse` it only covers until
   response headers.
 - No redirects, no proxy env vars, no decompression; urls must be valid `http::Uri` (already encoded),
-  an explicit port must be a valid u16 (`http::Uri` doesn't check it); the url is parsed in
+  an explicit port must be a valid u16 (`http::Uri` doesn't check it); userinfo (`user:pass@host`) is
+  rejected, it is forbidden in `Host` / `:authority` and would leak into logs, use the `Authorization`
+  header instead, and the error doesn't include the url; the url is parsed in
   `HttpRequest::new`, which returns an error for an invalid url, so it fails before sending.
 - `HttpRequest.headers` is public for raw values (repeated or non-UTF-8); `header()` is the validated
   shortcut that replaces. `body(body, content_type)` takes a `HeaderValue`; the common content types

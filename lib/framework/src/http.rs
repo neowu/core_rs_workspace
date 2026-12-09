@@ -142,6 +142,12 @@ impl HttpRequest {
     pub fn new(method: Method, url: impl Into<String>) -> Result<HttpRequest, Exception> {
         let url = url.into();
         let uri: Uri = url.parse().map_err(|err| exception!(format!("invalid url, url={url}"), source = err))?;
+        // userinfo is forbidden in host header and :authority, url is not logged as it contains credentials
+        let authority = uri.authority().map_or("", Authority::as_str);
+        if authority.contains('@') {
+            let host = uri.host().unwrap_or_default();
+            return Err(exception!(format!("url must not contain userinfo, host={host}")));
+        }
         let https = match uri.scheme_str() {
             Some("https") => true,
             Some("http") => false,
@@ -155,9 +161,7 @@ impl HttpRequest {
             .trim_end_matches(']')
             .to_owned();
         // uri parsing doesn't validate port, port_u16() returns None for both absent and invalid port
-        let authority = uri.authority().map_or("", Authority::as_str);
-        let host_port = authority.rsplit_once('@').map_or(authority, |(_, host_port)| host_port);
-        let port = match host_port.rsplit_once(':') {
+        let port = match authority.rsplit_once(':') {
             Some((_, port)) if !port.is_empty() && !port.ends_with(']') => {
                 port.parse().map_err(|err| exception!(format!("invalid url port, url={url}"), source = err))?
             }
@@ -457,7 +461,8 @@ mod tests {
         assert_eq!(port("http://example.com/path"), Some(80));
         assert_eq!(port("https://example.com"), Some(443));
         assert_eq!(port("http://example.com:8080/path"), Some(8080));
-        assert_eq!(port("http://user:pass@example.com/path"), Some(80));
+        assert_eq!(port("http://user:pass@example.com/path"), None);
+        assert_eq!(port("http://user@example.com:8080/path"), None);
         assert_eq!(port("http://[::1]/path"), Some(80));
         assert_eq!(port("http://[::1]:8080/path"), Some(8080));
         assert_eq!(port("http://example.com:99999/path"), None);
