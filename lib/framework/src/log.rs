@@ -83,7 +83,7 @@ pin_project! {
     }
 }
 
-// the `Result<_, Exception>` bound lives on the `Future` impl instead of here, so callers passing an
+// the output bound lives on the `Future` impl instead of here, so callers passing an
 // inline async block do not need to annotate its output type
 #[inline]
 pub fn action<F: Future>(kind: &'static str, ref_ids: Option<Vec<String>>, task: F) -> ActionFuture<F> {
@@ -93,9 +93,20 @@ pub fn action<F: Future>(kind: &'static str, ref_ids: Option<Vec<String>>, task:
     ActionFuture { task: Some(task), cell: ActionCell::new(action), poll_stats: PollStats::new() }
 }
 
-impl<F, R> Future for ActionFuture<F>
+/// What an action task may return: `Result<_, Exception>`, or a type that already carries its own failure.
+pub(crate) trait ActionOutput {
+    fn exception(&self) -> Option<&Exception>;
+}
+
+impl<R> ActionOutput for Result<R, Exception> {
+    fn exception(&self) -> Option<&Exception> {
+        self.as_ref().err()
+    }
+}
+
+impl<F> Future for ActionFuture<F>
 where
-    F: Future<Output = Result<R, Exception>>,
+    F: Future<Output: ActionOutput>,
 {
     type Output = F::Output;
 
@@ -118,7 +129,7 @@ where
         };
 
         let mut current_action = cell.finish();
-        if let Err(e) = &result {
+        if let Some(e) = result.exception() {
             current_action.log_exception(e);
         }
         this.poll_stats.write_to(&mut current_action);

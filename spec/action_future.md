@@ -77,9 +77,9 @@ pub fn action<F: Future>(kind: &'static str, ref_ids: Option<Vec<String>>, task:
     ActionFuture { task: Some(task), cell: ActionCell::new(action), poll_stats: PollStats::new() }
 }
 
-impl<F, R> Future for ActionFuture<F>
+impl<F> Future for ActionFuture<F>
 where
-    F: Future<Output = Result<R, Exception>>,
+    F: Future<Output: ActionOutput>,
 {
     type Output = F::Output;
 
@@ -96,7 +96,7 @@ where
         });
         let Poll::Ready(result) = polled else { return Poll::Pending };
         let mut current_action = cell.finish();
-        if let Err(e) = &result { current_action.log_exception(e); }
+        if let Some(e) = result.exception() { current_action.log_exception(e); }
         this.poll_stats.write_to(&mut current_action);
         current_action.finish();
         if let Some(sender) = SENDER.get() {
@@ -129,13 +129,24 @@ let _result = with_current(|action| {
 
 `with_current` returning `None` outside an action is the "no current action" signal.
 
-### The `Result` bound lives on the `Future` impl, deliberately
+### The output bound lives on the `Future` impl, deliberately
 
-`action` is bounded only by `F: Future`. Moving `Output = Result<R, Exception>` onto `action` breaks
-callers: the old `-> F::Output` normalised through the bound and anchored `R`, but `-> ActionFuture<F>`
-does not mention `R`, leaving it a free inference variable resolvable only after the inline async
-block is checked — `E0282: type annotations needed` at `web/server.rs` and `task.rs`. On the impl it
-is deferred to the `.await`, where `F::Output` is known.
+`action` is bounded only by `F: Future`. Moving the output bound onto `action` breaks callers: the old
+`-> F::Output` normalised through the bound and anchored the output type, but `-> ActionFuture<F>` does
+not mention it, leaving a free inference variable resolvable only after the inline async block is
+checked — `E0282: type annotations needed` at `task.rs`. On the impl it is deferred to the `.await`,
+where `F::Output` is known.
+
+### `ActionOutput`: fallible and infallible tasks share one poll
+
+The task output is bounded by `ActionOutput`, whose `exception()` tells the action what to log on
+finish. It is implemented for `Result<R, Exception>` and for `web::Response`: the HTTP server converts
+every failure to a response and logs it inside the action, so its task returns `Response` directly
+with no `Ok` wrapping and no unreachable `Err` arm at the call site.
+
+Keep exactly one impl of `Result` shape. Inline async blocks ending in `?` / `Ok(..)` infer their error
+type as `Exception` only because a single impl matches `Result<_, _>`; a second one (or a blanket
+`impl<T>`) makes every such caller annotate the type.
 
 ### Dependency
 

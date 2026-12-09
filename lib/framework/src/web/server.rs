@@ -26,6 +26,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::exception::Exception;
 use crate::log;
+use crate::log::ActionOutput;
 use crate::metrics::Counter;
 use crate::metrics::Metrics;
 use crate::web::CLIENT;
@@ -195,14 +196,7 @@ fn handle(
         let _counter = shared.counter.increase();
 
         // boxed for the same reason, one malloc instead of moving the whole action future
-        let result = Box::pin(log::action("http", ref_ids, async {
-            Ok::<_, Exception>(process(&shared, request, peer_addr).await)
-        }))
-        .await;
-        let response = match result {
-            Ok(response) => response,
-            Err(err) => Response::error(&err),
-        };
+        let response = Box::pin(log::action("http", ref_ids, process(&shared, request, peer_addr))).await;
         let mut response = match response.status_code() {
             // hyper h2 still sends the body of 204 / 304 responses, which must not have content
             StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED => response.without_content(),
@@ -217,34 +211,20 @@ fn handle(
     }
 }
 
+// process converts every failure to a response and logs it itself, the action has nothing more to record
+impl ActionOutput for Response {
+    fn exception(&self) -> Option<&Exception> {
+        None
+    }
+}
+
 async fn process(shared: &Shared, http_request: http::Request<Incoming>, peer_addr: IpAddr) -> Response {
     let (parts, body) = http_request.into_parts();
     // log before parsing, to gather more info in case of invalid request
     log_request(&parts);
 
-    let response = match Request::parse(parts, body, peer_addr, shared.max_forwarded_ips, shared.max_body_size) {
-        Ok(request) => {
-            context!(client_ip = request.client_ip().to_string());
-            match shared.routes.find(request.method(), request.path()) {
-                Matched::Found(path, route) => {
-                    context!(path = path, fn = route.name);
-                    let mut response = match catch_panic((route.handler)(request)).await {
-                        Ok(response) => response,
-                        Err(err) => {
-                            log!(exception = err);
-                            Response::error(&err)
-                        }
-                    };
-                    if let Some(sse) = response.sse_body() {
-                        sse.route(path, route.name);
-                    }
-                    response
-                }
-                Matched::NotFound => Response::empty().status(StatusCode::NOT_FOUND),
-                // no Allow header, these requests are mostly from vulnerability scans, don't hint available methods
-                Matched::MethodNotAllowed => Response::empty().status(StatusCode::METHOD_NOT_ALLOWED),
-            }
-        }
+    let response = match dispatch(shared, parts, body, peer_addr).await {
+        Ok(response) => response,
         Err(err) => {
             log!(exception = err);
             Response::error(&err)
@@ -256,6 +236,26 @@ async fn process(shared: &Shared, http_request: http::Request<Incoming>, peer_ad
         log!("[header] {name}={value:?}");
     }
     response
+}
+
+async fn dispatch(shared: &Shared, parts: Parts, body: Incoming, peer_addr: IpAddr) -> Result<Response, Exception> {
+    let request = Request::parse(parts, body, peer_addr, shared.max_forwarded_ips, shared.max_body_size)?;
+    context!(client_ip = request.client_ip().to_string());
+
+    let (path, route) = match shared.routes.find(request.method(), request.path()) {
+        Matched::Found(path, route) => (path, route),
+        // route misses are mostly bots / vulnerability scans: returned as Ok, not logged as exception,
+        // and no Allow header to hint available methods
+        Matched::NotFound => return Ok(Response::empty().status(StatusCode::NOT_FOUND)),
+        Matched::MethodNotAllowed => return Ok(Response::empty().status(StatusCode::METHOD_NOT_ALLOWED)),
+    };
+    context!(path = path, fn = route.name);
+
+    let mut response = catch_panic((route.handler)(request)).await?;
+    if let Some(sse) = response.sse_body() {
+        sse.route(path, route.name);
+    }
+    Ok(response)
 }
 
 fn log_request(parts: &Parts) {
