@@ -93,20 +93,10 @@ pub fn action<F: Future>(kind: &'static str, ref_ids: Option<Vec<String>>, task:
     ActionFuture { task: Some(task), cell: ActionCell::new(action), poll_stats: PollStats::new() }
 }
 
-/// What an action task may return: `Result<_, Exception>`, or a type that already carries its own failure.
-pub(crate) trait ActionOutput {
-    fn exception(&self) -> Option<&Exception>;
-}
-
-impl<R> ActionOutput for Result<R, Exception> {
-    fn exception(&self) -> Option<&Exception> {
-        self.as_ref().err()
-    }
-}
-
-impl<F> Future for ActionFuture<F>
+impl<F, R, E> Future for ActionFuture<F>
 where
-    F: Future<Output: ActionOutput>,
+    F: Future<Output = Result<R, E>>,
+    E: AsRef<Exception>,
 {
     type Output = F::Output;
 
@@ -129,8 +119,8 @@ where
         };
 
         let mut current_action = cell.finish();
-        if let Some(e) = result.exception() {
-            current_action.log_exception(e);
+        if let Err(e) = &result {
+            current_action.log_exception(e.as_ref());
         }
         this.poll_stats.write_to(&mut current_action);
         current_action.finish();

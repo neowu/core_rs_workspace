@@ -77,9 +77,10 @@ pub fn action<F: Future>(kind: &'static str, ref_ids: Option<Vec<String>>, task:
     ActionFuture { task: Some(task), cell: ActionCell::new(action), poll_stats: PollStats::new() }
 }
 
-impl<F> Future for ActionFuture<F>
+impl<F, R, E> Future for ActionFuture<F>
 where
-    F: Future<Output: ActionOutput>,
+    F: Future<Output = Result<R, E>>,
+    E: AsRef<Exception>,
 {
     type Output = F::Output;
 
@@ -137,16 +138,17 @@ not mention it, leaving a free inference variable resolvable only after the inli
 checked — `E0282: type annotations needed` at `task.rs`. On the impl it is deferred to the `.await`,
 where `F::Output` is known.
 
-### `ActionOutput`: fallible and infallible tasks share one poll
+### Error type: `Exception` or `Infallible`
 
-The task output is bounded by `ActionOutput`, whose `exception()` tells the action what to log on
-finish. It is implemented for `Result<R, Exception>` and for `web::Response`: the HTTP server converts
-every failure to a response and logs it inside the action, so its task returns `Response` directly
-with no `Ok` wrapping and no unreachable `Err` arm at the call site.
+The task output is `Result<R, E>` with `E: AsRef<Exception>`, the action logs the error on finish.
+`E` is `Exception`, or `Infallible` for a task that cannot fail (std provides `AsRef<T> for !`): the
+HTTP server converts every failure to a response and logs it inside the action, so `process` returns
+`Result<Response, Infallible>` and the call site is `let Ok(response) = ..`, with no unreachable `Err`
+arm. `process` returns the `Result` itself rather than being wrapped in an `async { Ok(..) }` block,
+which would hold the request twice.
 
-Keep exactly one impl of `Result` shape. Inline async blocks ending in `?` / `Ok(..)` infer their error
-type as `Exception` only because a single impl matches `Result<_, _>`; a second one (or a blanket
-`impl<T>`) makes every such caller annotate the type.
+Cost: an inline async block ending in a bare `Ok(..)` no longer infers `E`, it must name it
+(`Ok::<_, Exception>(..)`) unless the result flows into a typed position.
 
 ### Dependency
 

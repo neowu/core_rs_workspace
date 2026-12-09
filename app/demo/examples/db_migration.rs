@@ -1,6 +1,7 @@
 #![allow(unused_crate_dependencies)]
 use demo::AppConfig;
 use framework::appender::ConsoleAppender;
+use framework::exception::Exception;
 use framework::load_config;
 use framework::log;
 use framework::system::DefaultEnv;
@@ -38,7 +39,7 @@ pub async fn main() {
         )
         .await?;
 
-        Ok(())
+        Ok::<_, Exception>(())
     })
     .await;
 

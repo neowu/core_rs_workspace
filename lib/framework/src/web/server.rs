@@ -1,4 +1,3 @@
-use std::convert::Infallible;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,7 +24,6 @@ use tokio_util::task::TaskTracker;
 
 use crate::exception::Exception;
 use crate::log;
-use crate::log::ActionOutput;
 use crate::metrics::Counter;
 use crate::metrics::Metrics;
 use crate::web::CLIENT;
@@ -179,7 +177,7 @@ async fn handle(
     shared: Arc<Shared>,
     peer_addr: IpAddr,
     request: http::Request<Incoming>,
-) -> Result<http::Response<Body>, Infallible> {
+) -> Result<http::Response<Body>, !> {
     // skip log for health check, gce lb health check requires to return 200
     if request.uri().path() == "/health-check" {
         return Ok(Response::empty().status(StatusCode::OK).into_http());
@@ -189,7 +187,7 @@ async fn handle(
     let ref_ids = request.headers().get(REF_ID).and_then(|v| v.to_str().ok()).map(|id| vec![id.to_owned()]);
     let _counter = shared.counter.increase();
 
-    let response = log::action("http", ref_ids, process(&shared, request, peer_addr)).await;
+    let Ok(response) = log::action("http", ref_ids, process(&shared, request, peer_addr)).await;
     let mut response = match response.status_code() {
         // hyper h2 still sends the body of 204 / 304 responses, which must not have content
         StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED => response.without_content(),
@@ -203,14 +201,8 @@ async fn handle(
     Ok(response.into_http())
 }
 
-// process converts every failure to a response and logs it itself, the action has nothing more to record
-impl ActionOutput for Response {
-    fn exception(&self) -> Option<&Exception> {
-        None
-    }
-}
-
-async fn process(shared: &Shared, http_request: http::Request<Incoming>, peer_addr: IpAddr) -> Response {
+// Infallible, process converts every failure to a response and logs it itself, the action has nothing more to record
+async fn process(shared: &Shared, http_request: http::Request<Incoming>, peer_addr: IpAddr) -> Result<Response, !> {
     let (parts, body) = http_request.into_parts();
     // log before parsing, to gather more info in case of invalid request
     log_request(&parts);
@@ -227,7 +219,7 @@ async fn process(shared: &Shared, http_request: http::Request<Incoming>, peer_ad
     for (name, value) in response.headers() {
         log!("[header] {name}={value:?}");
     }
-    response
+    Ok(response)
 }
 
 async fn dispatch(shared: &Shared, parts: Parts, body: Incoming, peer_addr: IpAddr) -> Result<Response, Exception> {
