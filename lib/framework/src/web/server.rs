@@ -6,11 +6,9 @@ use std::time::Duration;
 use futures::FutureExt as _;
 use http::HeaderMap;
 use http::HeaderName;
-use http::HeaderValue;
 use http::Method;
 use http::StatusCode;
 use http::Uri;
-use http::Version;
 use http::header;
 use http::request::Parts;
 use http::uri::Authority;
@@ -45,8 +43,8 @@ use crate::web::router::Routes;
 pub struct HttpServerConfig {
     pub bind_address: String,
     pub max_forwarded_ips: usize,
-    /// Delay before stopping acceptance and starting graceful drain; not a drain timeout. Requests during the
-    /// delay are served and their connection is closed after the response.
+    /// Delay before stopping acceptance and starting graceful drain, requests are served as usual during it;
+    /// not a drain timeout.
     pub shutdown_delay: Duration,
     pub max_body_size: usize,
 }
@@ -72,7 +70,6 @@ struct Shared {
     routes: Routes,
     counter: Arc<Counter>,
     sse_counter: Arc<Counter>,
-    shutdown_signal: CancellationToken,
     // cancelled when acceptance stops or the server future is dropped, closes connections and sse streams
     drain: CancellationToken,
     max_forwarded_ips: usize,
@@ -112,7 +109,6 @@ impl HttpServer {
             routes: router.routes,
             counter: self.counter,
             sse_counter: self.sse_counter,
-            shutdown_signal: shutdown_signal.clone(),
             drain: CancellationToken::new(),
             max_forwarded_ips: self.config.max_forwarded_ips,
             max_body_size: self.config.max_body_size,
@@ -153,15 +149,9 @@ impl HttpServer {
             let _ = stream.set_nodelay(true);
 
             let shared = Arc::clone(&shared);
-            // cancelled to close this connection, by drain or by its first request during shutdown delay
-            let close = shared.drain.child_token();
-            let close_on_request = close.clone();
+            let drain = shared.drain.clone();
             let service = service_fn(move |request| {
-                let shutdown = shared.shutdown_signal.is_cancelled();
-                if shutdown {
-                    close_on_request.cancel();
-                }
-                handle(Arc::clone(&shared), peer_addr.ip(), request, shutdown).map(Ok::<_, Infallible>)
+                handle(Arc::clone(&shared), peer_addr.ip(), request).map(Ok::<_, Infallible>)
             });
             let io = TokioIo::new(stream);
             let connection = builder.serve_connection(io, service).into_owned();
@@ -170,9 +160,9 @@ impl HttpServer {
                 tokio::select! {
                     // client resets and timeouts are expected, not logged
                     _ = connection.as_mut() => return,
-                    () = close.cancelled() => {}
+                    () = drain.cancelled() => {}
                 }
-                // h2 sends GOAWAY, in-flight requests complete
+                // h2 sends GOAWAY, http/1.1 closes idle or after the response, in-flight requests complete
                 connection.as_mut().graceful_shutdown();
                 let _ = connection.await;
             });
@@ -193,14 +183,11 @@ fn handle(
     shared: Arc<Shared>,
     peer_addr: IpAddr,
     request: http::Request<Incoming>,
-    shutdown: bool,
 ) -> impl Future<Output = http::Response<Body>> {
     async move {
         // skip log for health check, gce lb health check requires to return 200
-        // h2 forbids connection header, the connection is closed by GOAWAY
-        let close = shutdown && request.version() < Version::HTTP_2;
         if request.uri().path() == "/health-check" {
-            return into_http(Response::empty().status(StatusCode::OK), close);
+            return Response::empty().status(StatusCode::OK).into_http();
         }
 
         let head = request.method() == Method::HEAD;
@@ -226,16 +213,8 @@ fn handle(
         if let Some(sse) = response.sse_body() {
             sse.start(&shared.drain, &shared.sse_counter);
         }
-        into_http(response, close)
+        response.into_http()
     }
-}
-
-fn into_http(response: Response, close: bool) -> http::Response<Body> {
-    let mut response = response.into_http();
-    if close {
-        response.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
-    }
-    response
 }
 
 async fn process(shared: &Shared, http_request: http::Request<Incoming>, peer_addr: IpAddr) -> Response {
@@ -334,6 +313,8 @@ fn request_url(uri: &Uri, headers: &HeaderMap) -> String {
 
 #[cfg(test)]
 mod tests {
+    use http::HeaderValue;
+
     use super::*;
     use crate::web::diagnostic;
 

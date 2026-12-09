@@ -19,15 +19,18 @@ extractors, per request handler clones and a tower middleware stack the framewor
 
 - Cancellation waits for `shutdown_delay` (default zero) before stopping acceptance and starting
   graceful drain. This is a delay for load-balancer propagation, not a drain timeout.
-- Requests are served as usual during the delay, new connections included, but a connection is closed once
-  it gets a request: `connection: close` on the HTTP/1.1 response, GOAWAY on HTTP/2 (in-flight streams
-  complete). Endpoint removal only moves new connections, a client sharing one long-lived HTTP/2 connection
-  would stay on this instance until it is cut at drain; this way accepted requests complete and the client
-  is prompted to reconnect to another instance (best effort, a request racing with GOAWAY can fail, see
-  [http client](http_client.md)). No `503`: it would fail requests the load balancer still routes here.
+- Requests are served as usual during the delay, new connections included, and connections stay open. The
+  delay only covers endpoint removal lag (kube-proxy / NEG), when new connections are still routed here;
+  without it they are refused, and a failed connect is not retried for non-idempotent requests. No `503`:
+  it would fail requests the load balancer still routes here.
 - `/health-check` continues to return `200`.
   Load-balancer removal must be initiated externally; this endpoint does not signal readiness changes.
-- After the delay, the server stops accepting new connections and gracefully drains existing ones.
+- After the delay, the server stops accepting new connections and gracefully drains existing ones: GOAWAY
+  on HTTP/2 (in-flight streams complete, the client reconnects to another instance, see
+  [http client](http_client.md)), HTTP/1.1 closes after the response in flight, or right away if idle.
+  Connections are not moved earlier during the delay (no close per request): GOAWAY at drain is as graceful,
+  only an idle HTTP/1.1 keep-alive connection can lose a request sent the instant it closes, and by then the
+  load balancer has deregistered the instance.
   There is no drain deadline; an unfinished handler or response stream can prevent shutdown completing.
 - SSE streams are closed when acceptance stops, see [SSE](#sse); like any response, a client not reading
   (h2 flow control) can still hold the drain.

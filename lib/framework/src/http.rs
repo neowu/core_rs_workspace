@@ -21,11 +21,6 @@ use http_body_util::BodyDataStream;
 use http_body_util::BodyExt as _;
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::client::conn::http1;
-use hyper::client::conn::http2;
-use hyper::rt::Read;
-use hyper::rt::Write;
-use hyper_util::rt::TokioExecutor;
 use hyper_util::rt::TokioIo;
 use socket2::SockRef;
 use socket2::TcpKeepalive;
@@ -45,6 +40,9 @@ use crate::span;
 use crate::stats;
 use crate::warn;
 
+mod connection;
+use connection::Connection;
+use connection::handshake;
 mod dns;
 pub use dns::FallbackDnsResolver;
 mod sse;
@@ -202,40 +200,10 @@ impl HttpResponse {
     }
 }
 
-enum Connection {
-    Http1(http1::SendRequest<Full<Bytes>>),
-    Http2(http2::SendRequest<Full<Bytes>>),
-}
-
-impl Connection {
-    async fn send(&mut self, request: Request<Full<Bytes>>) -> Result<Response<Incoming>, hyper::Error> {
-        match self {
-            Connection::Http1(sender) => sender.send_request(request).await,
-            Connection::Http2(sender) => sender.send_request(request).await,
-        }
-    }
-
-    async fn ready(&mut self) -> Result<(), hyper::Error> {
-        match self {
-            Connection::Http1(sender) => sender.ready().await,
-            Connection::Http2(sender) => sender.ready().await,
-        }
-    }
-
-    fn is_closed(&self) -> bool {
-        match self {
-            Connection::Http1(sender) => sender.is_closed(),
-            Connection::Http2(sender) => sender.is_closed(),
-        }
-    }
-
-    // http2 multiplexes requests on one connection, can be shared via pool while in use
-    fn shared(&self) -> Option<Connection> {
-        match self {
-            Connection::Http1(_) => None,
-            Connection::Http2(sender) => Some(Connection::Http2(sender.clone())),
-        }
-    }
+struct SendError {
+    error: Exception,
+    // whether the request was written to a connection, the server may have executed it
+    sent: bool,
 }
 
 struct IdleConnection {
@@ -265,11 +233,7 @@ impl HttpClient {
             attempt += 1;
             // timeout covers connect, request and reading body
             let deadline = time::Instant::now() + self.timeout;
-            let result = timeout_at(deadline, self.send(&request))
-                .await
-                .map_err(|err| exception!("http request timeout", source = err))
-                .flatten();
-            match result {
+            match self.send(&request, deadline).await {
                 Ok((connection, response)) => {
                     let status = response.status();
                     if status == StatusCode::SERVICE_UNAVAILABLE && attempt < max_attempts {
@@ -283,8 +247,9 @@ impl HttpClient {
                     }
                     break (deadline, connection, response);
                 }
-                Err(err) => {
-                    if request.method.is_idempotent() && attempt < max_attempts {
+                Err(SendError { error: err, sent }) => {
+                    // not sent is safe to retry, otherwise the server may have executed it
+                    if (!sent || request.method.is_idempotent()) && attempt < max_attempts {
                         warn!(
                             error_code = error_code::HTTP_REQUEST_FAILED,
                             "http request failed, retry soon, attempt={attempt}, error={err}"
@@ -332,10 +297,8 @@ impl HttpClient {
 
         // timeout only covers until response headers, the event stream is long lived
         // http1 connection is not returned to pool, it closes after stream ends
-        let (_, response) = timeout(self.timeout, self.send(&request))
-            .await
-            .map_err(|err| exception!("http request timeout", source = err))
-            .flatten()?;
+        let deadline = time::Instant::now() + self.timeout;
+        let (_, response) = self.send(&request, deadline).await.map_err(|err| err.error)?;
         let status = response.status();
         log!("[response] status={}", status.as_str());
 
@@ -358,22 +321,38 @@ impl HttpClient {
         }
     }
 
-    async fn send(&self, request: &HttpRequest) -> Result<(Connection, Response<Incoming>), Exception> {
+    // deadline is applied per step, to tell whether a timeout hit before the request was sent
+    async fn send(
+        &self,
+        request: &HttpRequest,
+        deadline: time::Instant,
+    ) -> Result<(Connection, Response<Incoming>), SendError> {
         loop {
-            let (mut connection, pooled) = match self.checkout(&request.key).await {
-                Some(connection) => (connection, true),
-                None => (self.connect(request).await?, false),
+            let connect = async {
+                match self.checkout(&request.key).await {
+                    Some(connection) => Ok((connection, true)),
+                    None => self.connect(request).await.map(|connection| (connection, false)),
+                }
             };
+            let (mut connection, pooled) = timeout_at(deadline, connect)
+                .await
+                .map_err(|err| exception!("http request timeout", source = err))
+                .flatten()
+                .map_err(|error| SendError { error, sent: false })?;
             // a pooled http2 connection never left the pool, a new one is shared right away
             if !pooled && let Some(shared) = connection.shared() {
                 self.release(&request.key, shared);
             }
-            let http_request = create_request(request, matches!(connection, Connection::Http2(_)))?;
-            match connection.send(http_request).await {
-                Ok(response) => return Ok((connection, response)),
+            let http_request = create_request(request, matches!(connection, Connection::Http2(_)))
+                .map_err(|error| SendError { error, sent: false })?;
+            match timeout_at(deadline, connection.send(http_request)).await {
+                Ok(Ok(response)) => return Ok((connection, response)),
                 // pooled connection was closed by peer before request was sent, safe to retry
-                Err(err) if pooled && err.is_canceled() => {}
-                Err(err) => return Err(err.into()),
+                Ok(Err(err)) if pooled && err.is_canceled() => {}
+                Ok(Err(err)) => return Err(SendError { error: err.into(), sent: true }),
+                Err(err) => {
+                    return Err(SendError { error: exception!("http request timeout", source = err), sent: true });
+                }
             }
         }
     }
@@ -436,21 +415,6 @@ impl HttpClient {
         } else {
             handshake(TokioIo::new(stream), self.prefer_http2).await
         }
-    }
-}
-
-async fn handshake<T>(io: T, http2: bool) -> Result<Connection, Exception>
-where
-    T: Read + Write + Unpin + Send + 'static,
-{
-    if http2 {
-        let (sender, connection) = http2::handshake(TokioExecutor::new(), io).await?;
-        tokio::spawn(connection);
-        Ok(Connection::Http2(sender))
-    } else {
-        let (sender, connection) = http1::handshake(io).await?;
-        tokio::spawn(connection);
-        Ok(Connection::Http1(sender))
     }
 }
 

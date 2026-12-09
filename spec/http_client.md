@@ -22,12 +22,14 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
 - A request on a pooled connection that the peer closed before it was sent (`is_canceled`) is
   resent once on a new connection, independent of `RetryConfig`.
 - `RetryConfig` (`max_attempts`, `interval` multiplied by the attempt): `503` is retried for any method,
-  taken as the server or a proxy refusing the request before processing it; a failed request (connect,
-  timeout, reset) only for idempotent methods. A handler that returns `503` after committing a write gets
+  taken as the server or a proxy refusing the request before processing it; so is a request that failed
+  before it was written to a connection (dns, connect, tls / h2 handshake, or timeout while connecting), e.g.
+  connection refused by an instance that stopped accepting while still routed to; a request that failed after
+  that (timeout, reset) only for idempotent methods, the server may have executed it. A handler that returns `503` after committing a write gets
   that write repeated by a retried POST, so it must not use `503` for such failures. Default is 1 attempt
   (no retry), `internal_only()` is 3; `#[api]` clients retry as their `HttpClient` is configured.
-- A pooled HTTP/2 connection that received GOAWAY (e.g. our server during
-  [shutdown delay](http_server.md#shutdown)) cancels the next request before it is sent, which is resent on a
+- A pooled HTTP/2 connection that received GOAWAY (e.g. our server draining on
+  [shutdown](http_server.md#shutdown)) cancels the next request before it is sent, which is resent on a
   new connection as above; requests in flight complete. A request racing with the GOAWAY can still fail
   with an HTTP/2 error, which is not resent.
 - Protocol: https negotiates `h2` / `http/1.1` via ALPN; plain http uses h2c only with

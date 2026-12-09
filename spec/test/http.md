@@ -32,10 +32,11 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   client disconnect drops the closure, shutdown with open streams (one without any event) completes, each stream
   ends with a `retry` frame and its closure is dropped, over both protocols. Keepalive (15s) and a stalled h2
   client are not covered; the unit test covers the closure dropped on shutdown without the body being polled.
-- `shutdown_test`: during shutdown delay requests are served over both protocols, with `connection: close`
-  on HTTP/1.1, and the next request works on a new connection; a raw `h2` connection is closed by the server
-  after its request while the delay still runs (GOAWAY); `/health-check` stays `200`, requests in flight
-  when shutdown begins complete, requests fail after the delay.
+- `shutdown_test`: during shutdown delay requests are served over both protocols without `connection: close`,
+  a raw `h2` connection stays open after its request, `/health-check` stays `200`, requests in flight
+  when shutdown begins complete; after the delay the `h2` connection is closed by the server (GOAWAY) and
+  requests fail. A POST with retry to a port nothing listens on yet (connection refused) succeeds once the
+  server starts.
 - `interceptor_test`: interceptors run in order around the handler of exact and prefix routes registered before or after them, short circuit
   with `403`, pass a request extension, don't apply to another router with the same state.
 - `diagnostic_test`: sys routes on their own server, next to the app server; `/_sys/action` lists a request
