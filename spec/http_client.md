@@ -20,7 +20,9 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
 - TCP keepalive (15s idle, 15s interval, 3 probes, same as reqwest) so a pooled connection silently
   dropped by a LB / NAT is detected as closed instead of hanging the next request until timeout.
 - A request on a pooled connection that the peer closed before it was sent (`is_canceled`) is
-  resent once on a new connection, independent of `RetryConfig`.
+  resent on the next pooled connection, independent of `RetryConfig`; once the pool is empty a new
+  connection is dialed, and a failure on it is not resent but left to `RetryConfig`. A `503` response and
+  its connection are dropped before the retry backoff, not held during it.
 - `RetryConfig` (`max_attempts`, `interval` multiplied by the attempt): `503` is retried for any method,
   taken as the server or a proxy refusing the request before processing it; so is a request that failed
   before it was written to a connection (dns, connect, tls / h2 handshake, or timeout while connecting), e.g.

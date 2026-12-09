@@ -131,11 +131,11 @@ pub struct HttpRequest {
     https: bool,
     host: String,
     port: u16,
-    // pool key = scheme://host:port
-    key: String,
     pub headers: HeaderMap,
     // Bytes to share across retries without copying
     body: Option<Bytes>,
+    // pool key = scheme://host:port
+    key: String,
 }
 
 impl HttpRequest {
@@ -240,34 +240,32 @@ impl HttpClient {
             match self.send(&request, deadline).await {
                 Ok((connection, response)) => {
                     let status = response.status();
-                    if status == StatusCode::SERVICE_UNAVAILABLE && attempt < max_attempts {
-                        warn!(
-                            error_code = error_code::HTTP_REQUEST_FAILED,
-                            "http request failed, retry soon, attempt={attempt}, status={}",
-                            status.as_str()
-                        );
-                        sleep(interval * attempt).await;
-                        continue;
+                    if status != StatusCode::SERVICE_UNAVAILABLE || attempt >= max_attempts {
+                        break (deadline, connection, response);
                     }
-                    break (deadline, connection, response);
+                    warn!(
+                        error_code = error_code::HTTP_REQUEST_FAILED,
+                        "http request failed, retry soon, attempt={attempt}, status={}",
+                        status.as_str()
+                    );
                 }
                 Err(SendError { error: err, sent }) => {
                     // not sent is safe to retry, otherwise the server may have executed it
-                    if (!sent || request.method.is_idempotent()) && attempt < max_attempts {
-                        warn!(
-                            error_code = error_code::HTTP_REQUEST_FAILED,
-                            "http request failed, retry soon, attempt={attempt}, error={err}"
-                        );
-                        sleep(interval * attempt).await;
-                        continue;
+                    if (sent && !request.method.is_idempotent()) || attempt >= max_attempts {
+                        return Err(exception!(
+                            "http request failed",
+                            code = error_code::HTTP_REQUEST_FAILED,
+                            source = err
+                        ));
                     }
-                    return Err(exception!(
-                        "http request failed",
-                        code = error_code::HTTP_REQUEST_FAILED,
-                        source = err
-                    ));
+                    warn!(
+                        error_code = error_code::HTTP_REQUEST_FAILED,
+                        "http request failed, retry soon, attempt={attempt}, error={err}"
+                    );
                 }
             }
+            // after the match, not to hold the 503 response and its connection during backoff
+            sleep(interval * attempt).await;
         };
 
         let status = response.status();
@@ -468,5 +466,27 @@ mod tests {
         assert_eq!(port("http://example.com:99999/path"), None);
         assert_eq!(port("https://example.com:abc"), None);
         assert_eq!(port("http://[::1]:99999"), None);
+    }
+
+    #[test]
+    fn create_request_host() {
+        let mut request = HttpRequest::new(Method::GET, "http://example.com:8080/path?k=v").unwrap();
+
+        let http1 = create_request(&request, false).unwrap();
+        assert_eq!(http1.uri(), "/path?k=v");
+        assert_eq!(http1.headers()[header::HOST], "example.com:8080");
+
+        let http2 = create_request(&request, true).unwrap();
+        assert_eq!(http2.uri(), "http://example.com:8080/path?k=v");
+        assert!(!http2.headers().contains_key(header::HOST));
+
+        request.header(header::HOST, "custom.com").unwrap();
+        let http1 = create_request(&request, false).unwrap();
+        assert_eq!(http1.headers()[header::HOST], "custom.com");
+
+        let request = HttpRequest::new(Method::GET, "https://example.com").unwrap();
+        let http1 = create_request(&request, false).unwrap();
+        assert_eq!(http1.uri(), "/");
+        assert_eq!(http1.headers()[header::HOST], "example.com");
     }
 }
