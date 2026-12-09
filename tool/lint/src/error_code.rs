@@ -22,7 +22,7 @@ const ERROR_CODE_OUTSIDE_MODULE: Rule = Rule {
 type Range = (LineColumn, LineColumn);
 
 /// `ErrorCode::new` anywhere but a `const` of an `error_code` module. Tokens are read, so macro arguments such as
-/// `exception!(.., code = ErrorCode::new(".."))` are seen. `#[cfg(test)]` modules are not checked.
+/// `exception!(code = ErrorCode::new(".."), "..")` are seen. `#[cfg(test)]` modules are not checked.
 pub(super) fn check(source: &str, file: &File, error_code_file: bool) -> Vec<Finding> {
     let Ok(tokens) = source.parse::<TokenStream>() else { return Vec::new() };
     let mut calls = Vec::new();

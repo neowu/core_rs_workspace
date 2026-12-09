@@ -37,7 +37,9 @@ use tokio_util::sync::CancellationToken;
 use crate::CLIENT;
 use crate::MESSAGE_TYPE;
 use crate::REF_ID;
-use crate::error_code;
+use crate::error_code::NATS_INVALID_MESSAGE;
+use crate::error_code::NATS_NO_RESPONDERS;
+use crate::error_code::NATS_TIMEOUT;
 use crate::link_context;
 
 #[derive(Clone, Copy)]
@@ -178,12 +180,12 @@ where
         stats!(nats_request_bytes = message.payload.len());
 
         let Some(reply) = message.reply else {
-            return Err(exception!("invalid reply subject", code = error_code::NATS_INVALID_MESSAGE));
+            return Err(exception!(code = NATS_INVALID_MESSAGE, "invalid reply subject"));
         };
 
         let result = match decode::<Req>(&request_payload) {
             Ok(request) => handler(request).await,
-            Err(e) => Err(exception!("failed to decode request", code = error_code::NATS_INVALID_MESSAGE, source = e)),
+            Err(e) => Err(exception!(code = NATS_INVALID_MESSAGE, source = e, "failed to decode request")),
         };
 
         match result {
@@ -241,21 +243,13 @@ impl ServiceClient {
 
             match e.kind() {
                 RequestErrorKind::NoResponders => {
-                    exception!(
-                        format!("no responders, subject={subject}"),
-                        code = error_code::NATS_NO_RESPONDERS,
-                        source = e
-                    )
+                    exception!(code = NATS_NO_RESPONDERS, source = e, "no responders, subject={subject}")
                 }
                 RequestErrorKind::TimedOut => {
-                    exception!(
-                        format!("request timed out, subject={subject}"),
-                        code = error_code::NATS_TIMEOUT,
-                        source = e
-                    )
+                    exception!(code = NATS_TIMEOUT, source = e, "request timed out, subject={subject}")
                 }
                 RequestErrorKind::InvalidSubject | RequestErrorKind::MaxPayloadExceeded | RequestErrorKind::Other => {
-                    exception!(format!("failed to send request, subject={subject}"), source = e)
+                    exception!(source = e, "failed to send request, subject={subject}")
                 }
             }
         })?;
@@ -269,8 +263,9 @@ impl ServiceClient {
         if is_error {
             let error: ErrorResponse = from_json(&reply_payload)?;
             let mut exception = exception!(
-                format!("failed to call service, subject={subject}, error={}", error.message),
-                severity = error.severity
+                severity = error.severity,
+                "failed to call service, subject={subject}, error={}",
+                error.message
             );
             exception.code = error.code;
             Err(exception)

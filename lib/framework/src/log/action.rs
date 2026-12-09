@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Write as _;
+use std::panic::Location;
 use std::str::from_utf8;
 use std::time::Duration;
 use std::time::Instant;
@@ -148,7 +149,7 @@ impl Action {
         &mut self,
         severity: Option<Severity>,
         error_code: Option<ErrorCode>,
-        location: Option<&'static str>,
+        location: Option<impl LineLocation>,
         message: fmt::Arguments<'_>,
         max_log_bytes: usize,
         max_message_len: usize,
@@ -162,7 +163,7 @@ impl Action {
         write_elapsed(&mut self.logs, self.start_time.elapsed());
         let logs = &mut self.logs;
         if let Some(location) = location {
-            logs.push_str(location);
+            location.write(logs);
             logs.push(' ');
         }
         if let Some(severity) = severity {
@@ -201,6 +202,23 @@ impl Action {
 }
 
 /// Truncates in place on a char boundary, appending the marker only when something was cut.
+// a log macro passes a ready string, an exception the location it captured
+trait LineLocation {
+    fn write(self, logs: &mut String);
+}
+
+impl LineLocation for &'static str {
+    fn write(self, logs: &mut String) {
+        logs.push_str(self);
+    }
+}
+
+impl LineLocation for &'static Location<'static> {
+    fn write(self, logs: &mut String) {
+        write_str!(logs, "{self}");
+    }
+}
+
 fn truncate_with_marker(value: &mut String, len: usize) {
     if value.len() <= len {
         return;

@@ -7,7 +7,7 @@ use framework::stats;
 use crate::Executor;
 use crate::FromRow;
 use crate::QueryParam;
-use crate::error_code;
+use crate::error_code::DB_ERROR;
 
 pub async fn execute(mut database: impl Executor, statement: &str, params: &[&QueryParam]) -> Result<u64, Exception> {
     let _span = span!("db");
@@ -31,9 +31,7 @@ where
     log!("select_one, sql={statement}, params={params:?}");
     let row = conn.with_timeout(conn.client.query_opt(statement, params)).await?;
     stats!(db_read_rows = if row.is_some() { 1 } else { 0 });
-    row.map(T::try_from)
-        .transpose()
-        .map_err(|err| exception!("failed to map row", code = error_code::DB_ERROR, source = err))
+    row.map(T::try_from).transpose().map_err(|err| exception!(code = DB_ERROR, source = err, "failed to map row"))
 }
 
 pub async fn select<T>(
@@ -52,5 +50,5 @@ where
     rows.into_iter()
         .map(T::try_from)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|err| exception!("failed to map row", code = error_code::DB_ERROR, source = err))
+        .map_err(|err| exception!(code = DB_ERROR, source = err, "failed to map row"))
 }

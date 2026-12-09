@@ -36,6 +36,6 @@ async fn catch_panic<T>(future: impl Future<Output = Result<T, Exception>>) -> R
             .copied()
             .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
             .unwrap_or("unknown");
-        Err(exception!(format!("handler panicked, error={message}")))
+        Err(exception!("handler panicked, error={message}"))
     })
 }

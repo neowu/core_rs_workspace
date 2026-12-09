@@ -6,14 +6,13 @@ use http::StatusCode;
 use serde::Deserialize;
 
 use crate::exception::Exception;
-use crate::exception::Severity;
 use crate::schedule::JobContext;
 use crate::schedule::Schedule;
 use crate::schedule::Scheduler;
 use crate::task::TaskExecutor;
 use crate::time::DateTime;
 use crate::time::Offset;
-use crate::web::error_code;
+use crate::web::error_code::NOT_FOUND;
 use crate::web::request::Request;
 use crate::web::response::Response;
 use crate::web::router::Router;
@@ -35,12 +34,13 @@ where
     S: Clone,
 {
     let TriggerJobRequest { job } = request.json().await?;
-    let schedule = state.schedules.get(job.as_str()).ok_or_else(|| {
-        exception!(format!("job not found, name={job}"), severity = Severity::Warn, code = error_code::NOT_FOUND)
-    })?;
+    let schedule = state
+        .schedules
+        .get(job.as_str())
+        .ok_or_else(|| exception!(severity = Warn, code = NOT_FOUND, "job not found, name={job}"))?;
     let context = JobContext { name: schedule.name, scheduled_time: DateTime::now().with_timezone(state.timezone) };
     if !state.executor.spawn(schedule.name, (schedule.job)(state.state.clone(), context)) {
-        return Err(exception!(format!("scheduler is shut down, job={job}"), severity = Severity::Warn));
+        return Err(exception!(severity = Warn, "scheduler is shut down, job={job}"));
     }
     Ok(Response::empty().status(StatusCode::ACCEPTED))
 }

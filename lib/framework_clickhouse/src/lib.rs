@@ -32,6 +32,8 @@ use rustls::crypto::aws_lc_rs;
 use serde::Serialize;
 use tower_service::Service;
 
+use crate::error_code::CLICKHOUSE_ERROR;
+
 pub mod types;
 
 mod error_code {
@@ -79,9 +81,10 @@ impl ClickHouse {
         }
         query.execute().await.map_err(|err| {
             exception!(
-                format!("failed to execute statement, error={}", clickhouse_error_code(&err)),
-                code = error_code::CLICKHOUSE_ERROR,
-                source = err
+                code = CLICKHOUSE_ERROR,
+                source = err,
+                "failed to execute statement, error={}",
+                clickhouse_error_code(&err)
             )
         })
     }
@@ -98,9 +101,10 @@ impl ClickHouse {
         }
         let row = query.fetch_optional().await.map_err(|err| {
             exception!(
-                format!("failed to select one, error={}", clickhouse_error_code(&err)),
-                code = error_code::CLICKHOUSE_ERROR,
-                source = err
+                code = CLICKHOUSE_ERROR,
+                source = err,
+                "failed to select one, error={}",
+                clickhouse_error_code(&err)
             )
         })?;
 
@@ -121,9 +125,10 @@ impl ClickHouse {
         }
         let rows = query.fetch_all().await.map_err(|err| {
             exception!(
-                format!("failed to select all, error={}", clickhouse_error_code(&err)),
-                code = error_code::CLICKHOUSE_ERROR,
-                source = err
+                code = CLICKHOUSE_ERROR,
+                source = err,
+                "failed to select all, error={}",
+                clickhouse_error_code(&err)
             )
         })?;
 
@@ -145,17 +150,19 @@ impl ClickHouse {
         for row in rows {
             inserter.write(row).await.map_err(|err| {
                 exception!(
-                    format!("failed to insert, error={}", clickhouse_error_code(&err)),
-                    code = error_code::CLICKHOUSE_ERROR,
-                    source = err
+                    code = CLICKHOUSE_ERROR,
+                    source = err,
+                    "failed to insert, error={}",
+                    clickhouse_error_code(&err)
                 )
             })?;
         }
         let quantities = inserter.end().await.map_err(|err| {
             exception!(
-                format!("failed to commit insert, error={}", clickhouse_error_code(&err)),
-                code = error_code::CLICKHOUSE_ERROR,
-                source = err
+                code = CLICKHOUSE_ERROR,
+                source = err,
+                "failed to commit insert, error={}",
+                clickhouse_error_code(&err)
             )
         })?;
         stats!(clickhouse_write_rows = quantities.rows, clickhouse_write_bytes = quantities.bytes);

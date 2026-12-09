@@ -2,13 +2,12 @@ use std::sync::Arc;
 
 use framework::exception;
 use framework::exception::Exception;
-use framework::exception::Severity;
 use framework::http::HeaderName;
 use framework::http::HeaderValue;
 use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::json;
-use framework::web::error_code;
+use framework::web::error_code::FORBIDDEN;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Next;
@@ -38,7 +37,7 @@ task_local! {
 
 async fn login(service: Arc<AccountServiceImpl>, request: Request, next: Next) -> Result<Response, Exception> {
     if request.header("token") != Some(service.token) {
-        return Err(exception!("login required", severity = Severity::Warn, code = error_code::FORBIDDEN));
+        return Err(exception!(severity = Warn, code = FORBIDDEN, "login required"));
     }
     let user = User { name: "neo".to_owned() };
     USER.scope(user, next.run(request)).await
@@ -65,7 +64,7 @@ async fn api_interceptor() -> Result<(), Exception> {
 
     let client = AccountServiceClient::new(Arc::clone(&http_client), server.url.clone());
     let error = client.current().await.unwrap_err();
-    assert_eq!(error.code, Some(error_code::FORBIDDEN));
+    assert_eq!(error.code, Some(FORBIDDEN));
     assert!(error.message.contains("status=403"), "message={}", error.message);
 
     let mut request = HttpRequest::new(Method::GET, server.url("/api/account"))?;

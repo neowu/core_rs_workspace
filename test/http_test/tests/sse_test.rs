@@ -6,7 +6,6 @@ use std::time::Duration;
 use framework::api::ErrorResponse;
 use framework::exception;
 use framework::exception::Exception;
-use framework::exception::Severity;
 use framework::http::Event;
 use framework::http::EventSource;
 use framework::http::HeaderName;
@@ -16,7 +15,7 @@ use framework::http::TEXT_EVENT_STREAM;
 use framework::http::TEXT_PLAIN;
 use framework::http::header;
 use framework::json;
-use framework::web::error_code;
+use framework::web::error_code::FORBIDDEN;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
@@ -59,7 +58,7 @@ async fn events(_state: Arc<AppState>, request: Request) -> Result<Response, Exc
 }
 
 async fn forbidden(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
-    Err(exception!("not allowed", severity = Severity::Warn, code = error_code::FORBIDDEN))
+    Err(exception!(severity = Warn, code = FORBIDDEN, "not allowed"))
 }
 
 async fn fail(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
@@ -169,7 +168,7 @@ async fn sse() -> Result<(), Exception> {
         let response = execute(client, Method::GET, server.url("/forbidden")).await?;
         assert_eq!(response.status, 403);
         let error: ErrorResponse = json::from_json(response.text()?)?;
-        assert_eq!(error.code, Some(error_code::FORBIDDEN));
+        assert_eq!(error.code, Some(FORBIDDEN));
 
         // an error in the sse handler ends the stream normally, it is logged with the sse action
         let response = execute(client, Method::GET, server.url("/fail")).await?;

@@ -4,6 +4,7 @@ use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Display;
 use std::fmt::Formatter;
+use std::panic::Location;
 
 use serde::Deserialize;
 use serde::Deserializer;
@@ -83,19 +84,20 @@ pub struct Exception {
     pub severity: Severity,
     pub code: Option<ErrorCode>,
     pub message: String,
-    pub location: Option<&'static str>,
+    pub location: Option<&'static Location<'static>>,
     pub source: Option<Box<Exception>>,
 }
 
 impl Exception {
     // used to convert Box<dyn Error>
     #[inline]
+    #[track_caller]
     pub fn from_dyn(error: &dyn Error) -> Exception {
         Exception {
             severity: Severity::Error,
             code: None,
             message: error.to_string(),
-            location: None,
+            location: Some(Location::caller()),
             source: source(error.source()),
         }
     }
@@ -140,18 +142,25 @@ impl Display for Exception {
 
 #[macro_export]
 macro_rules! exception {
-    ($message:expr $(, severity = $severity:expr)? $(, code = $code:expr)? $(, source = $source:expr)?) => {{
+    ($(severity = $severity:expr,)? $(code = $code:expr,)? $(source = $source:expr,)? $format:literal $($arg:tt)*) => {{
         #[allow(unused_mut)]
         let mut result = $crate::exception::Exception {
             severity: $crate::exception::Severity::Error,
             code: ::core::option::Option::None,
-            message: ::core::convert::Into::into($message),
-            location: ::core::option::Option::Some(concat!(file!(), ":", line!())),
+            message: ::std::format!($format $($arg)*),
+            location: ::core::option::Option::Some(::core::panic::Location::caller()),
             source: ::core::option::Option::None,
         };
-        $( result.severity = $severity; )?
+        $(
+            result.severity = {
+                // lets the call site write `severity = Warn`
+                #[allow(unused_imports, clippy::enum_glob_use)]
+                use $crate::exception::Severity::*;
+                $severity
+            };
+        )?
         $( result.code = ::core::option::Option::Some($code); )?
-        $( result.source = ::core::option::Option::Some(::std::boxed::Box::new(::core::convert::Into::into($source))); )?
+        $( result.source = ::core::option::Option::Some(::std::boxed::Box::new($crate::exception::Exception::from($source))); )?
         result
     }};
 }
@@ -172,13 +181,15 @@ impl<T> From<T> for Exception
 where
     T: Error + 'static,
 {
+    /// The location is where `?` converted the error.
     #[inline]
+    #[track_caller]
     fn from(error: T) -> Exception {
         Exception {
             severity: Severity::Error,
             code: None,
             message: error.to_string(),
-            location: None,
+            location: Some(Location::caller()),
             source: source(error.source()),
         }
     }
@@ -190,23 +201,26 @@ mod tests {
 
     #[test]
     fn backtrace_with_single() {
+        let location = Location::caller();
         let exception = Exception {
             severity: Severity::Error,
             code: Some(ErrorCode::new("E001")),
             message: "bad input".to_owned(),
-            location: Some("src/foo.rs:10"),
+            location: Some(location),
             source: None,
         };
-        assert_eq!(exception.backtrace(), "0: ERROR [E001] bad input at src/foo.rs:10");
+        assert_eq!(exception.backtrace(), format!("0: ERROR [E001] bad input at {location}"));
     }
 
     #[test]
     fn backtrace_with_nested_error() {
+        let root_location = Location::caller();
+        let top_location = Location::caller();
         let root = Exception {
             severity: Severity::Error,
             code: None,
             message: "root cause".to_owned(),
-            location: Some("src/root.rs:1"),
+            location: Some(root_location),
             source: None,
         };
         let middle = Exception {
@@ -220,15 +234,34 @@ mod tests {
             severity: Severity::Warn,
             code: Some(ErrorCode::new("TOP")),
             message: "top".to_owned(),
-            location: Some("src/top.rs:5"),
+            location: Some(top_location),
             source: Some(Box::new(middle)),
         };
         assert_eq!(
             top.backtrace(),
-            "0: WARN [TOP] top at src/top.rs:5
-1: ERROR [MID] middle
-2: ERROR root cause at src/root.rs:1"
+            format!(
+                "0: WARN [TOP] top at {top_location}\n1: ERROR [MID] middle\n2: ERROR root cause at {root_location}"
+            )
         );
+    }
+
+    #[test]
+    fn question_mark_records_where_it_converted() {
+        let line = line!() + 1;
+        let result: Result<i32, Exception> = (|| Ok("x".parse::<i32>()?))();
+        let location = result.expect_err("parse must fail").location.expect("location must be set");
+        assert_eq!((location.file(), location.line()), (file!(), line));
+    }
+
+    #[test]
+    fn macro_records_call_site() {
+        let source = "x".parse::<i32>().expect_err("parse must fail");
+        let line = line!() + 1;
+        let exception = crate::exception!(source = source, "bad input");
+        let location = exception.location.expect("location must be set");
+        assert_eq!((location.file(), location.line()), (file!(), line));
+        let source_location = exception.source.expect("source must be set").location.expect("location must be set");
+        assert_eq!((source_location.file(), source_location.line()), (file!(), line));
     }
 
     #[test]

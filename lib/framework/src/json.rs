@@ -9,15 +9,14 @@ pub fn from_json<'a, T>(json: &'a str) -> Result<T, Exception>
 where
     T: Deserialize<'a>,
 {
-    serde_json::from_str(json).map_err(|err| exception!(format!("failed to deserialize, json={json}"), source = err))
+    serde_json::from_str(json).map_err(|err| exception!(source = err, "failed to deserialize, json={json}"))
 }
 
 pub fn to_json<T>(object: &T) -> Result<String, Exception>
 where
     T: Serialize + Debug,
 {
-    serde_json::to_string(object)
-        .map_err(|err| exception!(format!("failed to serialize, object={object:?}"), source = err))
+    serde_json::to_string(object).map_err(|err| exception!(source = err, "failed to serialize, object={object:?}"))
 }
 
 pub fn to_json_value<T>(enum_value: &T) -> String

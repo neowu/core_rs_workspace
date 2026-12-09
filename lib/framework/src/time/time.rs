@@ -28,7 +28,7 @@ impl Time {
     pub fn parse(value: &str) -> Result<Time, Exception> {
         time::Time::parse(value, format_description!("[hour]:[minute]:[second][optional [.[subsecond]]]"))
             .map(Time)
-            .map_err(|err| exception!(format!("failed to parse time, value={value}"), source = err))
+            .map_err(|err| exception!(source = err, "failed to parse time, value={value}"))
     }
 
     pub fn to_rfc3339(self) -> String {

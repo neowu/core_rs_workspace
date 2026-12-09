@@ -23,6 +23,7 @@ pub use transaction::Transaction;
 #[doc(hidden)]
 pub use crate::connection::Connection;
 use crate::connection::ConnectionManager;
+use crate::error_code::DB_ERROR;
 
 mod connection;
 pub mod database;
@@ -145,13 +146,10 @@ impl Database {
     }
 
     async fn checkout(&self) -> Result<ResourceGuard<'_, ConnectionManager>, Exception> {
-        self.pool.checkout().await.map_err(|err| {
-            exception!(
-                format!("failed to get db connection, uri={}", self.uri),
-                code = error_code::DB_ERROR,
-                source = err
-            )
-        })
+        self.pool
+            .checkout()
+            .await
+            .map_err(|err| exception!(code = DB_ERROR, source = err, "failed to get db connection, uri={}", self.uri))
     }
 
     pub fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {

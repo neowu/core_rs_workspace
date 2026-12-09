@@ -74,7 +74,7 @@ impl GreetingService for GreetingServiceImpl {
     }
 
     async fn fail(&self) -> Result<(), Exception> {
-        Err(exception!("expected failure", severity = Severity::Warn, code = TEST_FAILURE))
+        Err(exception!(severity = Warn, code = TEST_FAILURE, "expected failure"))
     }
 }
 

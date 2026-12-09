@@ -61,7 +61,7 @@ pub(crate) async fn init_db(db: &Database, request: InitDbRequest) -> Result<Ini
 pub(crate) async fn select(db: &Database, request: GetRequest) -> Result<DbSelectResponse, Exception> {
     let entity = repository::select_one(db, vec![BenchmarkEntity::ID.eq(request.id)])
         .await?
-        .ok_or_else(|| exception!(format!("entity not found, id={}", request.id), code = NOT_FOUND))?;
+        .ok_or_else(|| exception!(code = NOT_FOUND, "entity not found, id={}", request.id))?;
     Ok(DbSelectResponse { id: entity.id, name: entity.name, amount: entity.amount })
 }
 

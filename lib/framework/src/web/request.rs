@@ -16,11 +16,10 @@ use percent_encoding::percent_decode_str;
 use serde::de::DeserializeOwned;
 
 use crate::exception::Exception;
-use crate::exception::Severity;
 use crate::json;
 use crate::web::X_FORWARDED_FOR;
 use crate::web::X_FORWARDED_PROTO;
-use crate::web::error_code;
+use crate::web::error_code::BAD_REQUEST;
 
 pub struct Request {
     parts: Parts,
@@ -111,21 +110,17 @@ impl Request {
     pub fn query<T: DeserializeOwned>(&self) -> Result<T, Exception> {
         let query = self.parts.uri.query().unwrap_or_default();
         log!("[request] query={query}");
-        serde_html_form::from_str(query).map_err(|err| {
-            exception!("failed to parse query", severity = Severity::Warn, code = error_code::BAD_REQUEST, source = err)
-        })
+        serde_html_form::from_str(query)
+            .map_err(|err| exception!(severity = Warn, code = BAD_REQUEST, source = err, "failed to parse query"))
     }
 
     /// Reads the whole body, limited by `max_body_size`, the body can only be read once.
     pub async fn body(&mut self) -> Result<Bytes, Exception> {
         let body = self.body.take().ok_or_else(|| exception!("request body was already read"))?;
-        let collected = Limited::new(body, self.max_body_size).collect().await.map_err(|err| {
-            exception!(
-                format!("failed to read body, error={err}"),
-                severity = Severity::Warn,
-                code = error_code::BAD_REQUEST
-            )
-        })?;
+        let collected = Limited::new(body, self.max_body_size)
+            .collect()
+            .await
+            .map_err(|err| exception!(severity = Warn, code = BAD_REQUEST, "failed to read body, error={err}"))?;
         Ok(collected.to_bytes())
     }
 
@@ -133,9 +128,8 @@ impl Request {
     pub async fn text(&mut self) -> Result<String, Exception> {
         let body = self.body().await?;
         // reuses the buffer if the body arrived in one frame
-        let body = String::from_utf8(Vec::from(body)).map_err(|err| {
-            exception!("failed to read body", severity = Severity::Warn, code = error_code::BAD_REQUEST, source = err)
-        })?;
+        let body = String::from_utf8(Vec::from(body))
+            .map_err(|err| exception!(severity = Warn, code = BAD_REQUEST, source = err, "failed to read body"))?;
         log!("[request] body={body}");
         Ok(body)
     }
@@ -143,25 +137,14 @@ impl Request {
     /// Reads and parses json body, logs the body.
     pub async fn json<T: DeserializeOwned>(&mut self) -> Result<T, Exception> {
         let body = self.body().await?;
-        let body = str::from_utf8(&body).map_err(|err| {
-            exception!("failed to read body", severity = Severity::Warn, code = error_code::BAD_REQUEST, source = err)
-        })?;
+        let body = str::from_utf8(&body)
+            .map_err(|err| exception!(severity = Warn, code = BAD_REQUEST, source = err, "failed to read body"))?;
         log!("[request] body={body}");
         if contains_nul_escape(body) {
-            return Err(exception!(
-                "json body must not contain NUL char",
-                severity = Severity::Warn,
-                code = error_code::BAD_REQUEST
-            ));
+            return Err(exception!(severity = Warn, code = BAD_REQUEST, "json body must not contain NUL char"));
         }
-        json::from_json(body).map_err(|err| {
-            exception!(
-                "failed to parse json body",
-                severity = Severity::Warn,
-                code = error_code::BAD_REQUEST,
-                source = err
-            )
-        })
+        json::from_json(body)
+            .map_err(|err| exception!(severity = Warn, code = BAD_REQUEST, source = err, "failed to parse json body"))
     }
 }
 
@@ -192,11 +175,7 @@ pub(crate) fn cookies(value: &str) -> impl Iterator<Item = (&str, Cow<'_, str>)>
 fn validate_single_headers(headers: &HeaderMap) -> Result<(), Exception> {
     for name in [header::HOST, X_FORWARDED_FOR, X_FORWARDED_PROTO] {
         if headers.get_all(&name).iter().nth(1).is_some() {
-            return Err(exception!(
-                format!("duplicate header, name={name}"),
-                severity = Severity::Warn,
-                code = error_code::BAD_REQUEST
-            ));
+            return Err(exception!(severity = Warn, code = BAD_REQUEST, "duplicate header, name={name}"));
         }
     }
     Ok(())
@@ -210,12 +189,7 @@ fn client_ip(headers: &HeaderMap, peer_addr: IpAddr, max_forwarded_ips: usize) -
         return Ok(peer_addr);
     };
     let x_forwarded_for = value.to_str().map_err(|err| {
-        exception!(
-            format!("invalid client ip address, value={value:?}"),
-            severity = Severity::Warn,
-            code = error_code::BAD_REQUEST,
-            source = err
-        )
+        exception!(severity = Warn, code = BAD_REQUEST, source = err, "invalid client ip address, value={value:?}")
     })?;
     if x_forwarded_for.trim().is_empty() {
         return Ok(peer_addr);
@@ -235,12 +209,7 @@ fn extract_ip(node: &str) -> Result<IpAddr, Exception> {
         _ => node,
     };
     ip.parse::<IpAddr>().map_err(|err| {
-        exception!(
-            format!("invalid client ip address, value={node}"),
-            severity = Severity::Warn,
-            code = error_code::BAD_REQUEST,
-            source = err
-        )
+        exception!(severity = Warn, code = BAD_REQUEST, source = err, "invalid client ip address, value={node}")
     })
 }
 
@@ -303,7 +272,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(X_FORWARDED_FOR, HeaderValue::from_bytes("108.0.0.1, 中".as_bytes()).unwrap());
         let err = client_ip(&headers, ip("127.0.0.1"), 2).unwrap_err();
-        assert_eq!(err.code, Some(error_code::BAD_REQUEST));
+        assert_eq!(err.code, Some(BAD_REQUEST));
     }
 
     #[test]
@@ -328,7 +297,7 @@ mod tests {
             "localhost",
         ] {
             let err = extract_ip(value).unwrap_err();
-            assert_eq!(err.code, Some(error_code::BAD_REQUEST), "value={value}");
+            assert_eq!(err.code, Some(BAD_REQUEST), "value={value}");
         }
     }
 
@@ -346,7 +315,7 @@ mod tests {
             headers.append(&name, HeaderValue::from_static("a"));
             headers.append(&name, HeaderValue::from_static("b"));
             let err = validate_single_headers(&headers).unwrap_err();
-            assert_eq!(err.code, Some(error_code::BAD_REQUEST));
+            assert_eq!(err.code, Some(BAD_REQUEST));
         }
     }
 

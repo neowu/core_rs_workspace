@@ -34,16 +34,23 @@ impl<T: Validator> Validator for Vec<T> {
 
 #[macro_export]
 macro_rules! validation_error {
-    ($message:expr $(, severity = $severity:expr)?) => {{
+    ($(severity = $severity:expr,)? $format:literal $($arg:tt)*) => {{
         #[allow(unused_mut)]
         let mut result = $crate::exception::Exception {
             severity: $crate::exception::Severity::Warn,
             code: ::core::option::Option::Some($crate::validate::error_code::VALIDATION_ERROR),
-            message: ::core::convert::Into::into($message),
-            location: ::core::option::Option::Some(concat!(file!(), ":", line!(), ":", column!())),
+            message: ::std::format!($format $($arg)*),
+            location: ::core::option::Option::Some(::core::panic::Location::caller()),
             source: ::core::option::Option::None,
         };
-        $( result.severity = $severity; )?
+        $(
+            result.severity = {
+                // lets the call site write `severity = Error`
+                #[allow(unused_imports, clippy::enum_glob_use)]
+                use $crate::exception::Severity::*;
+                $severity
+            };
+        )?
         result
     }};
 }

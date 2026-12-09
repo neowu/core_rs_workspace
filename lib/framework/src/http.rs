@@ -34,6 +34,7 @@ use tokio_rustls::rustls::pki_types::ServerName;
 pub use tokio_stream::StreamExt;
 
 use crate::exception::Exception;
+use crate::http::error_code::HTTP_REQUEST_FAILED;
 use crate::log;
 use crate::span;
 use crate::stats;
@@ -140,29 +141,29 @@ pub struct HttpRequest {
 impl HttpRequest {
     pub fn new(method: Method, url: impl Into<String>) -> Result<HttpRequest, Exception> {
         let url = url.into();
-        let uri: Uri = url.parse().map_err(|err| exception!(format!("invalid url, url={url}"), source = err))?;
+        let uri: Uri = url.parse().map_err(|err| exception!(source = err, "invalid url, url={url}"))?;
         // userinfo is forbidden in host header and :authority, url is not logged as it contains credentials
         let authority = uri.authority().map_or("", Authority::as_str);
         if authority.contains('@') {
             let host = uri.host().unwrap_or_default();
-            return Err(exception!(format!("url must not contain userinfo, host={host}")));
+            return Err(exception!("url must not contain userinfo, host={host}"));
         }
         let https = match uri.scheme_str() {
             Some("https") => true,
             Some("http") => false,
-            _ => return Err(exception!(format!("invalid url scheme, url={url}"))),
+            _ => return Err(exception!("invalid url scheme, url={url}")),
         };
         // ipv6 host is in brackets, e.g. [::1]
         let host = uri
             .host()
-            .ok_or_else(|| exception!(format!("invalid url host, url={url}")))?
+            .ok_or_else(|| exception!("invalid url host, url={url}"))?
             .trim_start_matches('[')
             .trim_end_matches(']')
             .to_owned();
         // uri parsing doesn't validate port, port_u16() returns None for both absent and invalid port
         let port = match authority.rsplit_once(':') {
             Some((_, port)) if !port.is_empty() && !port.ends_with(']') => {
-                port.parse().map_err(|err| exception!(format!("invalid url port, url={url}"), source = err))?
+                port.parse().map_err(|err| exception!(source = err, "invalid url port, url={url}"))?
             }
             _ => {
                 if https {
@@ -180,7 +181,7 @@ impl HttpRequest {
         self.headers.insert(
             name,
             HeaderValue::from_str(value)
-                .map_err(|err| exception!(format!("invalid header value, value={value}"), source = err))?,
+                .map_err(|err| exception!(source = err, "invalid header value, value={value}"))?,
         );
         Ok(())
     }
@@ -199,7 +200,7 @@ pub struct HttpResponse {
 
 impl HttpResponse {
     pub fn text(&self) -> Result<&str, Exception> {
-        str::from_utf8(&self.body).map_err(|err| exception!("response body is not utf-8", source = err))
+        str::from_utf8(&self.body).map_err(|err| exception!(source = err, "response body is not utf-8"))
     }
 }
 
@@ -243,7 +244,7 @@ impl HttpClient {
                         break (deadline, connection, response);
                     }
                     warn!(
-                        error_code = error_code::HTTP_REQUEST_FAILED,
+                        error_code = HTTP_REQUEST_FAILED,
                         "http request failed, retry soon, attempt={attempt}, status={}",
                         status.as_str()
                     );
@@ -251,14 +252,10 @@ impl HttpClient {
                 Err(SendError { error: err, sent }) => {
                     // not sent is safe to retry, otherwise the server may have executed it
                     if (sent && !request.method.is_idempotent()) || attempt >= max_attempts {
-                        return Err(exception!(
-                            "http request failed",
-                            code = error_code::HTTP_REQUEST_FAILED,
-                            source = err
-                        ));
+                        return Err(exception!(code = HTTP_REQUEST_FAILED, source = err, "http request failed"));
                     }
                     warn!(
-                        error_code = error_code::HTTP_REQUEST_FAILED,
+                        error_code = HTTP_REQUEST_FAILED,
                         "http request failed, retry soon, attempt={attempt}, error={err}"
                     );
                 }
@@ -276,7 +273,7 @@ impl HttpClient {
 
         let body = timeout_at(deadline, body.collect())
             .await
-            .map_err(|err| exception!("http request timeout", source = err))??
+            .map_err(|err| exception!(source = err, "http request timeout"))??
             .to_bytes();
         // http1 connection is reusable only after response body is fully read
         if matches!(connection, Connection::Http1(_)) {
@@ -311,17 +308,17 @@ impl HttpClient {
             && content_type.as_bytes().starts_with(b"text/event-stream")
         {
             let stream = BodyDataStream::new(response.into_body());
-            Ok(EventSource::new(Box::pin(stream.map_err(Exception::from))))
+            Ok(EventSource::new(Box::pin(stream.map_err(|err| exception!(source = err, "failed to read sse stream")))))
         } else {
             let message = format!("invalid sse response, status={}, content_type={content_type:?}", status.as_str());
             // body is read only for logging, its failure must not hide status and content type
             match timeout_at(deadline, response.into_body().collect()).await {
                 Ok(Ok(body)) => {
                     log!("[response] body={}", String::from_utf8_lossy(&body.to_bytes()));
-                    Err(exception!(message))
+                    Err(exception!("{message}"))
                 }
-                Ok(Err(err)) => Err(exception!(format!("{message}, body=failed"), source = err)),
-                Err(err) => Err(exception!(format!("{message}, body=timeout"), source = err)),
+                Ok(Err(err)) => Err(exception!(source = err, "{message}, body=failed")),
+                Err(err) => Err(exception!(source = err, "{message}, body=timeout")),
             }
         }
     }
@@ -341,7 +338,7 @@ impl HttpClient {
             };
             let (mut connection, pooled) = timeout_at(deadline, connect)
                 .await
-                .map_err(|err| exception!("http request timeout", source = err))
+                .map_err(|err| exception!(source = err, "http request timeout"))
                 .flatten()
                 .map_err(|error| SendError { error, sent: false })?;
             // a pooled http2 connection never left the pool, a new one is shared right away
@@ -356,7 +353,7 @@ impl HttpClient {
                 Ok(Err(err)) if pooled && err.is_canceled() => {}
                 Ok(Err(err)) => return Err(SendError { error: err.into(), sent: true }),
                 Err(err) => {
-                    return Err(SendError { error: exception!("http request timeout", source = err), sent: true });
+                    return Err(SendError { error: exception!(source = err, "http request timeout"), sent: true });
                 }
             }
         }

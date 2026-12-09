@@ -41,7 +41,7 @@ impl<E, V: ToSql + Sync + Send + 'static> Field<E, V> {
     #[inline]
     pub fn is_in(&self, values: Vec<V>) -> Result<Cond<E>, Exception> {
         if values.is_empty() {
-            return Err(exception!(format!("is_in values must not be empty, column={}", self.column)));
+            return Err(exception!("is_in values must not be empty, column={}", self.column));
         }
         Ok(Cond { column: self.column, inner: CondInner::In(Box::new(values)), _entity: PhantomData })
     }

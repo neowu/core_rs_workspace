@@ -11,8 +11,7 @@ use percent_encoding::percent_decode_str;
 use tokio::task::spawn_blocking;
 
 use crate::exception::Exception;
-use crate::exception::Severity;
-use crate::web::error_code;
+use crate::web::error_code::NOT_FOUND;
 use crate::web::request::Request;
 use crate::web::response::Response;
 
@@ -77,7 +76,7 @@ fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 fn not_found(path: &str) -> Exception {
-    exception!(format!("file not found, path={path}"), severity = Severity::Warn, code = error_code::NOT_FOUND)
+    exception!(severity = Warn, code = NOT_FOUND, "file not found, path={path}")
 }
 
 const CONTENT_TYPES: &[(&str, &str)] = &[

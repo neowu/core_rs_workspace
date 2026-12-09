@@ -40,7 +40,8 @@ use tokio_util::sync::CancellationToken;
 use crate::CLIENT;
 use crate::REF_ID;
 use crate::Subject;
-use crate::error_code;
+use crate::error_code::NATS_ACK_FAILED;
+use crate::error_code::NATS_INVALID_MESSAGE;
 
 // decoded message handed to call-site handlers; the framework works with the raw jetstream message.
 pub struct Message<T> {
@@ -252,15 +253,15 @@ where
         stats!(nats_read_messages = 1, nats_read_bytes = raw.payload.len());
         let result = match from_json::<M>(&payload) {
             Ok(payload) => handler(state, Message { subject, payload }).await,
-            Err(e) => Err(exception!("failed to decode message", code = error_code::NATS_INVALID_MESSAGE, source = e)),
+            Err(e) => Err(exception!(code = NATS_INVALID_MESSAGE, source = e, "failed to decode message")),
         };
         // always ack (at-most-once): log ack failures but never block redelivery on handler errors.
         if let Err(e) = raw.ack().await {
             log!(
                 exception = exception!(
-                    "failed to ack message",
-                    code = error_code::NATS_ACK_FAILED,
-                    source = Exception::from_dyn(e.as_ref())
+                    code = NATS_ACK_FAILED,
+                    source = Exception::from_dyn(e.as_ref()),
+                    "failed to ack message"
                 )
             );
         }
@@ -408,10 +409,7 @@ where
             match from_json::<M>(&payload) {
                 Ok(payload) => messages.push(Message { payload, subject: raw.subject.to_string() }),
                 Err(e) => {
-                    log!(
-                        exception =
-                            exception!("failed to decode message", code = error_code::NATS_INVALID_MESSAGE, source = e)
-                    );
+                    log!(exception = exception!(code = NATS_INVALID_MESSAGE, source = e, "failed to decode message"));
                 }
             }
         }
@@ -431,9 +429,9 @@ where
         {
             log!(
                 exception = exception!(
-                    "failed to ack message",
-                    code = error_code::NATS_ACK_FAILED,
-                    source = Exception::from_dyn(e.as_ref())
+                    code = NATS_ACK_FAILED,
+                    source = Exception::from_dyn(e.as_ref()),
+                    "failed to ack message"
                 )
             );
         }

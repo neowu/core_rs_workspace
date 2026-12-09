@@ -41,7 +41,7 @@ use tokio_util::sync::CancellationToken;
 use crate::CLIENT;
 use crate::REF_ID;
 use crate::Topic;
-use crate::error_code;
+use crate::error_code::KAFKA_INVALID_MESSAGE;
 
 // decoded message handed to call-site handlers; the framework works with the raw record.
 pub struct Message<T> {
@@ -295,13 +295,7 @@ async fn handle_bulk_messages<H, S, M, Fut>(
             match from_json::<M>(&payload) {
                 Ok(payload) => messages.push(Message { key: key.map(Cow::into_owned), payload }),
                 Err(e) => {
-                    log!(
-                        exception = exception!(
-                            "failed to decode message",
-                            code = error_code::KAFKA_INVALID_MESSAGE,
-                            source = e
-                        )
-                    );
+                    log!(exception = exception!(code = KAFKA_INVALID_MESSAGE, source = e, "failed to decode message"));
                 }
             }
         }
@@ -396,9 +390,8 @@ where
         if let Some(client) = header(&raw_message, CLIENT) {
             context!(client = client);
         }
-        let payload: M = from_json(&payload).map_err(|e| {
-            exception!("failed to decode message", code = error_code::KAFKA_INVALID_MESSAGE, source = e)
-        })?;
+        let payload: M = from_json(&payload)
+            .map_err(|e| exception!(code = KAFKA_INVALID_MESSAGE, source = e, "failed to decode message"))?;
         handler(state, Message { key, payload }).await
     })
     .map(drop)

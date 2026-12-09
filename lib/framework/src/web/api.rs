@@ -92,13 +92,11 @@ where
         && content_type == APPLICATION_JSON
         && let Ok(error) = json::from_json::<ErrorResponse>(&body)
     {
-        let mut exception = exception!(
-            format!("failed to call api, status={status}, error={}", error.message),
-            severity = error.severity
-        );
+        let mut exception =
+            exception!(severity = error.severity, "failed to call api, status={status}, error={}", error.message);
         exception.code = error.code;
         Err(exception)
     } else {
-        Err(exception!(format!("failed to call api, status={status}, body={body}")))
+        Err(exception!("failed to call api, status={status}, body={body}"))
     }
 }

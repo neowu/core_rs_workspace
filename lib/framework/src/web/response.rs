@@ -226,7 +226,6 @@ mod tests {
     use http_body_util::BodyExt as _;
 
     use super::*;
-    use crate::exception::Severity;
 
     #[tokio::test]
     async fn json() {
@@ -246,7 +245,7 @@ mod tests {
 
     #[tokio::test]
     async fn error() {
-        let response = Response::error(&exception!("invalid name", severity = Severity::Warn, code = VALIDATION_ERROR));
+        let response = Response::error(&exception!(severity = Warn, code = VALIDATION_ERROR, "invalid name"));
         assert_eq!(response.status_code(), StatusCode::BAD_REQUEST);
         let body = response.into_http().into_body().collect().await.unwrap().to_bytes();
         assert_eq!(body, r#"{"severity":"WARN","code":"VALIDATION_ERROR","message":"invalid name"}"#);

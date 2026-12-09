@@ -8,7 +8,6 @@ use framework::context;
 use framework::exception;
 use framework::exception::ErrorCode;
 use framework::exception::Exception;
-use framework::exception::Severity;
 use framework::log;
 use framework::shell;
 use framework::span;
@@ -82,11 +81,7 @@ async fn handle_request() -> Result<(), Exception> {
 
     other_method();
 
-    Err(exception!(
-        format!("key length must be 16 characters, got {:?}", "key"),
-        severity = Severity::Warn,
-        code = E001
-    ))
+    Err(exception!(severity = Warn, code = E001, "key length must be 16 characters, got {:?}", "key"))
 }
 
 fn other_method() {

@@ -14,6 +14,6 @@ pub async fn run(command: &str) -> Result<String, Exception> {
     if output.status.success() {
         Ok(stdout.to_string())
     } else {
-        Err(exception!(format!("command failed, status={}", output.status.code().unwrap_or(-1))))
+        Err(exception!("command failed, status={}", output.status.code().unwrap_or(-1)))
     }
 }

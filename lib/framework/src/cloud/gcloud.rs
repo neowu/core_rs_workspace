@@ -44,7 +44,7 @@ async fn instance_id() -> Result<String, Exception> {
 
     let response = client.execute(request).await?;
     if response.status != 200 {
-        return Err(exception!(format!("failed to get instance id, status={}", response.status)));
+        return Err(exception!("failed to get instance id, status={}", response.status));
     }
     Ok(response.text()?.to_owned())
 }

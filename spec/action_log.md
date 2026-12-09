@@ -223,6 +223,34 @@ It is a newtype, not an enum: the set is open. Codes cross crates, and arrive fr
 an `ErrorResponse` (`code: Option<ErrorCode>`, interned as it deserializes), so no enum could be exhaustive. The consts
 still work as `match` patterns, which is all the rare code-specific handling needs.
 
+### `exception!` takes its options first, then a `format!` message
+
+`exception!(severity = .., code = .., source = .., "message, key={}", value)`: each option is
+optional, in that order, and the rest is passed to `format!` as written. The message is a literal
+format string, as in the `log!`/`warn!`/`error!` macros, so a call site never wraps it in `format!`.
+The options lead because `format!` already owns `name = value` after the literal.
+
+`severity` is written as the bare variant (`severity = Warn`): the macro brings the `Severity` variants
+into scope for that one expression, so no call site imports them and `Severity::Warn` stays the form
+everywhere else. A name the file imports itself wins over the variant, e.g. `Error` as the
+`std::error::Error` trait, and then the call site qualifies it.
+
+`validation_error!(severity = .., "message, key={}", value)` has the same shape, with the code fixed to
+`VALIDATION_ERROR` and the severity defaulting to warn.
+
+### An exception records where it was created, including by `?`
+
+`Exception.location` is a `&'static Location` taken with `#[track_caller]`: the `exception!` call
+site, or the `?` that converted a foreign error (`From<T: Error>`). A bare `?` on an `io::Error` is
+the case with no message of its own, so the location is what makes it traceable. It is the first
+conversion point only; `?` on a `Result<_, Exception>` passes the exception through untouched.
+
+- The cost is one hidden pointer argument on the error path and a 24 byte static per converting `?`.
+- The caller is lost when the conversion is passed as a function value (`map_err(Exception::from)`),
+  the location is then a file inside `core`. Use `?`, `.into()`, or `exception!(source = err, ..)`,
+  which convert at the call site.
+- It prints as `file:line:column`; `log!` lines keep their `file:line` string built by `concat!`.
+
 ### The appender is a daemon behind an unbounded channel
 
 The producing task does a `send` and moves on; a single daemon owns the `Appender` and awaits it. An

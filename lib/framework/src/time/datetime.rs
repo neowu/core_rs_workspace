@@ -38,13 +38,13 @@ impl DateTime {
     pub fn parse(value: &str) -> Result<DateTime, Exception> {
         OffsetDateTime::parse(value, &Rfc3339)
             .map(DateTime)
-            .map_err(|err| exception!(format!("failed to parse date, value={value}"), source = err))
+            .map_err(|err| exception!(source = err, "failed to parse date, value={value}"))
     }
 
     pub fn from_unix_timestamp_nanos(nanos: i128) -> Result<DateTime, Exception> {
         OffsetDateTime::from_unix_timestamp_nanos(nanos)
             .map(DateTime)
-            .map_err(|err| exception!(format!("timestamp is out of range, nanos={nanos}"), source = err))
+            .map_err(|err| exception!(source = err, "timestamp is out of range, nanos={nanos}"))
     }
 
     #[inline]

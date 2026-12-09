@@ -2,13 +2,12 @@ use std::sync::Arc;
 
 use framework::exception;
 use framework::exception::Exception;
-use framework::exception::Severity;
 use framework::http::HeaderName;
 use framework::http::HeaderValue;
 use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::http::header;
-use framework::web::error_code;
+use framework::web::error_code::FORBIDDEN;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Next;
@@ -37,7 +36,7 @@ async fn trace(_state: Arc<AppState>, request: Request, next: Next) -> Result<Re
 
 async fn login(state: Arc<AppState>, mut request: Request, next: Next) -> Result<Response, Exception> {
     if request.header("token") != Some(state.token) {
-        return Err(exception!("login required", severity = Severity::Warn, code = error_code::FORBIDDEN));
+        return Err(exception!(severity = Warn, code = FORBIDDEN, "login required"));
     }
     request.set_extension(User("neo".to_owned()));
     next.run(request).await

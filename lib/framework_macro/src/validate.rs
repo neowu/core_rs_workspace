@@ -162,7 +162,7 @@ fn build_bound_checks(field: &Field, label: &str, value: &str, bounds: &Bounds) 
         let message = format!("{field_ident} {label}must not be less than {}, value={{{value}}}", min.base10_digits());
         checks.push(quote!(
             if #value_ident < #min {
-                return Err(framework::validation_error!(format!(#message)));
+                return Err(framework::validation_error!(#message));
             }
         ));
     }
@@ -171,7 +171,7 @@ fn build_bound_checks(field: &Field, label: &str, value: &str, bounds: &Bounds) 
             format!("{field_ident} {label}must not be greater than {}, value={{{value}}}", max.base10_digits());
         checks.push(quote!(
             if #value_ident > #max {
-                return Err(framework::validation_error!(format!(#message)));
+                return Err(framework::validation_error!(#message));
             }
         ));
     }
@@ -304,27 +304,27 @@ mod tests {
                     {
                         let value = self.col1;
                         if value < 2 {
-                            return Err(framework::validation_error!(format!("col1 must not be less than 2, value={value}")));
+                            return Err(framework::validation_error!("col1 must not be less than 2, value={value}"));
                         }
                         if value > 100 {
-                            return Err(framework::validation_error!(format!("col1 must not be greater than 100, value={value}")));
+                            return Err(framework::validation_error!("col1 must not be greater than 100, value={value}"));
                         }
                     }
 
                     {
                         let length = self.col2.len();
                         if length < 1 {
-                            return Err(framework::validation_error!(format!("col2 length must not be less than 1, value={length}")));
+                            return Err(framework::validation_error!("col2 length must not be less than 1, value={length}"));
                         }
                         if length > 10 {
-                            return Err(framework::validation_error!(format!("col2 length must not be greater than 10, value={length}")));
+                            return Err(framework::validation_error!("col2 length must not be greater than 10, value={length}"));
                         }
                     }
 
                     if let Some(ref value) = self.col3 {
                         let length = value.len();
                         if length < 1 {
-                            return Err(framework::validation_error!(format!("col3 length must not be less than 1, value={length}")));
+                            return Err(framework::validation_error!("col3 length must not be less than 1, value={length}"));
                         }
                     }
 
@@ -335,26 +335,26 @@ mod tests {
                     {
                         let length = self.col5.chars().count();
                         if length < 1 {
-                            return Err(framework::validation_error!(format!("col5 length must not be less than 1, value={length}")));
+                            return Err(framework::validation_error!("col5 length must not be less than 1, value={length}"));
                         }
                         if length > 10 {
-                            return Err(framework::validation_error!(format!("col5 length must not be greater than 10, value={length}")));
+                            return Err(framework::validation_error!("col5 length must not be greater than 10, value={length}"));
                         }
                     }
 
                     if let Some(ref value) = self.col6 {
                         let length = value.chars().count();
                         if length > 10 {
-                            return Err(framework::validation_error!(format!("col6 length must not be greater than 10, value={length}")));
+                            return Err(framework::validation_error!("col6 length must not be greater than 10, value={length}"));
                         }
                     }
 
                     if let Some(value) = self.col7 {
                         if value < -5 {
-                            return Err(framework::validation_error!(format!("col7 must not be less than -5, value={value}")));
+                            return Err(framework::validation_error!("col7 must not be less than -5, value={value}"));
                         }
                         if value > 5 {
-                            return Err(framework::validation_error!(format!("col7 must not be greater than 5, value={value}")));
+                            return Err(framework::validation_error!("col7 must not be greater than 5, value={value}"));
                         }
                     }
 

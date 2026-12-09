@@ -221,7 +221,7 @@ call site names a const instead of repeating a string. The module is an `error_c
 application or single-purpose crate and one per subsystem of a crate that holds several; neither is checked.
 
 - Tokens are read, not expressions, so a call in a macro argument is seen:
-  `exception!(.., code = ErrorCode::new(".."))` is reported. Any path ending in `ErrorCode::new` counts; a
+  `exception!(code = ErrorCode::new(".."), "..")` is reported. Any path ending in `ErrorCode::new` counts; a
   renamed import is not seen.
 - A code received from another service is deserialized (`ErrorResponse.code`), never built with `new`.
 - Checked under a member's `src`; `#[cfg(test)]` modules, `tests/` and examples make codes where they need them.

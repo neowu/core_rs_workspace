@@ -44,7 +44,7 @@ impl Date {
     pub fn parse(value: &str) -> Result<Date, Exception> {
         time::Date::parse(value, format_description!("[year]-[month]-[day]"))
             .map(Date)
-            .map_err(|err| exception!(format!("failed to parse date, value={value}"), source = err))
+            .map_err(|err| exception!(source = err, "failed to parse date, value={value}"))
     }
 
     pub fn to_rfc3339(self) -> String {
@@ -61,7 +61,7 @@ impl Date {
         self.0
             .checked_add(time::Duration::days(days))
             .map(Date)
-            .ok_or_else(|| exception!(format!("result is out of range, days={days}")))
+            .ok_or_else(|| exception!("result is out of range, days={days}"))
     }
 }
 

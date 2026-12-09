@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use framework::exception;
 use framework::exception::Exception;
-use framework::exception::Severity;
 use framework::http::HeaderValue;
 use framework::http::Method;
 use framework::http::StatusCode;
@@ -15,7 +14,8 @@ use framework::time::DateTime;
 use framework::validate::Validator;
 use framework::validation_error;
 use framework::warn;
-use framework::web::error_code;
+use framework::web::error_code::BAD_REQUEST;
+use framework::web::error_code::FORBIDDEN;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
@@ -49,7 +49,7 @@ async fn event_submit_options(_state: Arc<AppState>, request: Request) -> Result
     let origin = request
         .headers()
         .get(header::ORIGIN)
-        .ok_or_else(|| exception!("access denied", severity = Severity::Warn, code = error_code::FORBIDDEN))?;
+        .ok_or_else(|| exception!(severity = Warn, code = FORBIDDEN, "access denied"))?;
 
     Ok(Response::empty()
         .status(StatusCode::OK)
@@ -69,9 +69,8 @@ async fn event_submit(state: Arc<AppState>, mut request: Request) -> Result<Resp
 }
 
 fn parse_body<T: for<'de> Deserialize<'de> + Validator>(body: &str) -> Result<T, Exception> {
-    let request: T = json::from_json(body).map_err(|err| {
-        exception!("failed to parse json body", severity = Severity::Warn, code = error_code::BAD_REQUEST, source = err)
-    })?;
+    let request: T = json::from_json(body)
+        .map_err(|err| exception!(severity = Warn, code = BAD_REQUEST, source = err, "failed to parse json body"))?;
     request.validate()?;
     Ok(request)
 }
@@ -187,7 +186,7 @@ impl Event {
             estimated_length += Event::validate_stats(stats, Event::MAX_KEY_LENGTH)?;
         }
         if estimated_length > Event::MAX_ESTIMATED_LENGTH {
-            return Err(validation_error!(format!("event is too large, estimatedLength={estimated_length}")));
+            return Err(validation_error!("event is too large, estimatedLength={estimated_length}"));
         }
 
         Ok(())
@@ -202,15 +201,13 @@ impl Event {
         for (key, value) in map {
             if key.len() > max_key_length {
                 let truncated = key.truncate_to_max(50);
-                return Err(validation_error!(format!("key is too long, key={truncated}...(truncated)")));
+                return Err(validation_error!("key is too long, key={truncated}...(truncated)"));
             }
             estimated_length += key.len();
 
             if value.len() > max_value_length {
                 let truncated = value.truncate_to_max(200);
-                return Err(validation_error!(format!(
-                    "value is too long, key={key}, value={truncated}...(truncated)"
-                )));
+                return Err(validation_error!("value is too long, key={key}, value={truncated}...(truncated)"));
             }
             estimated_length += value.len();
         }
@@ -222,7 +219,7 @@ impl Event {
         for key in stats.keys() {
             if key.len() > max_key_length {
                 let truncated = key.truncate_to_max(50);
-                return Err(validation_error!(format!("key is too long, key={truncated}...(truncated)")));
+                return Err(validation_error!("key is too long, key={truncated}...(truncated)"));
             }
             estimated_length += key.len() + 5; // estimate double value as 5 chars
         }
