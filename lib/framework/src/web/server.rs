@@ -3,7 +3,6 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::FutureExt as _;
 use http::HeaderMap;
 use http::HeaderName;
 use http::Method;
@@ -151,9 +150,8 @@ impl HttpServer {
 
             let shared = Arc::clone(&shared);
             let drain = shared.drain.clone();
-            let service = service_fn(move |request| {
-                handle(Arc::clone(&shared), peer_addr.ip(), request).map(Ok::<_, Infallible>)
-            });
+            // boxed, the future is spawned per h2 stream and moved by value several times
+            let service = service_fn(move |request| Box::pin(handle(Arc::clone(&shared), peer_addr.ip(), request)));
             let io = TokioIo::new(stream);
             let connection = builder.serve_connection(io, service).into_owned();
             connections.spawn(async move {
@@ -177,38 +175,32 @@ impl HttpServer {
     }
 }
 
-// not an async fn, its params would be held twice (upvar and local), this future is spawned per h2 stream and moved
-// by value several times, keep it small
-#[allow(clippy::manual_async_fn)]
-fn handle(
+async fn handle(
     shared: Arc<Shared>,
     peer_addr: IpAddr,
     request: http::Request<Incoming>,
-) -> impl Future<Output = http::Response<Body>> {
-    async move {
-        // skip log for health check, gce lb health check requires to return 200
-        if request.uri().path() == "/health-check" {
-            return Response::empty().status(StatusCode::OK).into_http();
-        }
-
-        let head = request.method() == Method::HEAD;
-        let ref_ids = request.headers().get(REF_ID).and_then(|v| v.to_str().ok()).map(|id| vec![id.to_owned()]);
-        let _counter = shared.counter.increase();
-
-        // boxed for the same reason, one malloc instead of moving the whole action future
-        let response = Box::pin(log::action("http", ref_ids, process(&shared, request, peer_addr))).await;
-        let mut response = match response.status_code() {
-            // hyper h2 still sends the body of 204 / 304 responses, which must not have content
-            StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED => response.without_content(),
-            _ if head => response.without_body(),
-            _ => response,
-        };
-        // after the http action and the HEAD check, the sse handler runs as its own action
-        if let Some(sse) = response.sse_body() {
-            sse.start(&shared.drain, &shared.sse_counter);
-        }
-        response.into_http()
+) -> Result<http::Response<Body>, Infallible> {
+    // skip log for health check, gce lb health check requires to return 200
+    if request.uri().path() == "/health-check" {
+        return Ok(Response::empty().status(StatusCode::OK).into_http());
     }
+
+    let head = request.method() == Method::HEAD;
+    let ref_ids = request.headers().get(REF_ID).and_then(|v| v.to_str().ok()).map(|id| vec![id.to_owned()]);
+    let _counter = shared.counter.increase();
+
+    let response = log::action("http", ref_ids, process(&shared, request, peer_addr)).await;
+    let mut response = match response.status_code() {
+        // hyper h2 still sends the body of 204 / 304 responses, which must not have content
+        StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED => response.without_content(),
+        _ if head => response.without_body(),
+        _ => response,
+    };
+    // after the http action and the HEAD check, the sse handler runs as its own action
+    if let Some(sse) = response.sse_body() {
+        sse.start(&shared.drain, &shared.sse_counter);
+    }
+    Ok(response.into_http())
 }
 
 // process converts every failure to a response and logs it itself, the action has nothing more to record

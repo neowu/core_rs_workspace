@@ -219,11 +219,13 @@ only references save `48 + size_of::<S>()`.
 
 ## `Box::pin` in the http server, a copy workaround not a size one
 
-`web/server.rs` `handle` boxes its `log::action(..)` future. The rejected `Box::pin` row above is about
+`web/server.rs` boxes the whole `handle` future in the `service_fn` closure. The rejected `Box::pin` row above is about
 the `large_futures` limit; this one is about memcpy. hyper `tokio::spawn`s the service future per h2
 stream, and futures under tokio's box threshold are moved by value several times on spawn
 (`spawn_inner` → `new_task` → `Cell::new`) and again on `Core::set_stage`. At 2.5 KB that was ~5% of
-server cpu on the get benchmark; boxed, the spawned future is ~330 B for one malloc per request.
+server cpu on the get benchmark; boxed, hyper moves a pointer for one malloc per request. Boxing at the
+closure rather than around `log::action(..)` lets `handle` stay a plain `async fn`; the cost is that
+`/health-check` allocates too.
 
 ## Where `Box::pin` remains, and why it must
 
