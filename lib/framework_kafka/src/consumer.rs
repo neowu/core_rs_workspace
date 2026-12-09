@@ -183,7 +183,7 @@ where
                 Ok(())
             }));
 
-        loop {
+        while !shutdown_signal.is_cancelled() {
             let mut topic_messages = HashMap::new();
             let result = poll_message_groups(
                 &mut consumer,
@@ -205,21 +205,15 @@ where
 
             if let Err(e) = result {
                 console!("ERROR failed to poll messages, error={e:?}");
-                tokio::select! {
-                    () = time::sleep(Duration::from_secs(5)) => {}
-                    () = shutdown_signal.cancelled() => {}
-                }
-            }
-
-            if shutdown_signal.is_cancelled() {
-                // leaves the group, so the partitions are reassigned without waiting for the session timeout
-                if let Err(e) = consumer.close().await {
-                    console!("ERROR failed to close consumer, error={e:?}");
-                }
-                console!("kafka consumer stopped, topics={:?}", topics);
-                return;
+                shutdown_signal.run_until_cancelled(time::sleep(Duration::from_secs(5))).await;
             }
         }
+
+        // leaves the group, so the partitions are reassigned without waiting for the session timeout
+        if let Err(e) = consumer.close().await {
+            console!("ERROR failed to close consumer, error={e:?}");
+        }
+        console!("kafka consumer stopped, topics={:?}", topics);
     }
 }
 

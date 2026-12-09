@@ -173,7 +173,7 @@ where
                 Ok(batch) => batch,
                 Err(e) => {
                     console!("ERROR failed to fetch messages, error={e:?}");
-                    time::sleep(Duration::from_secs(5)).await;
+                    shutdown_signal.run_until_cancelled(time::sleep(Duration::from_secs(5))).await;
                     continue;
                 }
             };
@@ -333,7 +333,8 @@ where
             .await
             .expect("failed to create consumer"); // fail fast on startup
 
-        loop {
+        // single task; a batch always completes before the next check, so shutdown is inherently graceful.
+        while !shutdown_signal.is_cancelled() {
             match consumer
                 .batch()
                 .max_messages(config.batch_max_messages)
@@ -349,13 +350,8 @@ where
                 }
                 Err(e) => {
                     console!("ERROR failed to fetch messages, subject={subject}, error={e:?}");
-                    time::sleep(Duration::from_secs(5)).await;
+                    shutdown_signal.run_until_cancelled(time::sleep(Duration::from_secs(5))).await;
                 }
-            }
-
-            // single task; a batch always completes before this check, so shutdown is inherently graceful.
-            if shutdown_signal.is_cancelled() {
-                break;
             }
         }
 

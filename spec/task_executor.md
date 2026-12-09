@@ -58,6 +58,12 @@ the scheduled time, which made every firing a distinct string and could not be i
 redundant, because the job's own action already records `scheduled_time`. Anything variable belongs
 in the action record, which is the thing built to hold it.
 
+### `spawn_action!` takes `Result<(), Exception>`
+
+The task is detached and its result is only logged by the action, so a value has nowhere to go. The
+bound is `()` rather than a generic `R` so a task that ends in a value-returning call must discard it
+visibly (`?; Ok(())`) instead of having it dropped silently.
+
 ## Behaviour and invariants
 
 - A spawned task is registered before it starts and removed by a guard when it finishes, so the

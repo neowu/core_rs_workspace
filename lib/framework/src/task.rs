@@ -43,10 +43,9 @@ macro_rules! spawn_action {
 }
 
 #[doc(hidden)]
-pub fn __spawn_action<T, R>(name: &'static str, location: &'static str, task_name: &'static str, task: T)
+pub fn __spawn_action<T>(name: &'static str, location: &'static str, task_name: &'static str, task: T)
 where
-    T: Future<Output = Result<R, Exception>> + Send + 'static,
-    R: Send + Sync + 'static,
+    T: Future<Output = Result<(), Exception>> + Send + 'static,
 {
     if let Some(executor) = EXECUTOR.get() {
         executor.spawn(name, location, task_name, task);
@@ -62,10 +61,9 @@ pub struct Executor {
 }
 
 impl Executor {
-    fn spawn<T, R>(&self, name: &'static str, location: &'static str, task_name: &'static str, task: T)
+    fn spawn<T>(&self, name: &'static str, location: &'static str, task_name: &'static str, task: T)
     where
-        T: Future<Output = Result<R, Exception>> + Send + 'static,
-        R: Send + Sync + 'static,
+        T: Future<Output = Result<(), Exception>> + Send + 'static,
     {
         let ref_ids = log::current_action_id().map(|id| vec![id]);
 
