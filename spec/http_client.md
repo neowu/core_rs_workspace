@@ -39,7 +39,9 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
 - Certs: platform verifier (`rustls-platform-verifier`) by default; `accept_certs` trusts only the
   given certs; `accept_invalid_cert` skips verification.
 - `timeout` covers connect, request and reading the body of `execute`; for `sse` it only covers until
-  response headers.
+  response headers, plus the body of a non-SSE response, which is read only for logging: the error is
+  always `invalid sse response` with status and content type, a failed read adds `body=timeout` /
+  `body=failed`.
 - No redirects, no proxy env vars, no decompression; urls must be valid `http::Uri` (already encoded),
   an explicit port must be a valid u16 (`http::Uri` doesn't check it); userinfo (`user:pass@host`) is
   rejected, it is forbidden in `Host` / `:authority` and would leak into logs, use the `Authorization`

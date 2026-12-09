@@ -27,7 +27,6 @@ use socket2::TcpKeepalive;
 use tokio::net::TcpStream;
 use tokio::time;
 use tokio::time::sleep;
-use tokio::time::timeout;
 use tokio::time::timeout_at;
 use tokio_rustls::TlsConnector;
 pub use tokio_rustls::rustls::pki_types::CertificateDer;
@@ -314,12 +313,16 @@ impl HttpClient {
             let stream = BodyDataStream::new(response.into_body());
             Ok(EventSource::new(Box::pin(stream.map_err(Exception::from))))
         } else {
-            let body = timeout(self.timeout, response.into_body().collect())
-                .await
-                .map_err(|err| exception!("http request timeout", source = err))??
-                .to_bytes();
-            log!("[response] body={}", String::from_utf8_lossy(&body));
-            Err(exception!(format!("invalid sse response, status={}, content_type={content_type:?}", status.as_str())))
+            let message = format!("invalid sse response, status={}, content_type={content_type:?}", status.as_str());
+            // body is read only for logging, its failure must not hide status and content type
+            match timeout_at(deadline, response.into_body().collect()).await {
+                Ok(Ok(body)) => {
+                    log!("[response] body={}", String::from_utf8_lossy(&body.to_bytes()));
+                    Err(exception!(message))
+                }
+                Ok(Err(err)) => Err(exception!(format!("{message}, body=failed"), source = err)),
+                Err(err) => Err(exception!(format!("{message}, body=timeout"), source = err)),
+            }
         }
     }
 
