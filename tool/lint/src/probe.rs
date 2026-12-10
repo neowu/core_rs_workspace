@@ -29,6 +29,7 @@ mod field;
 mod marker;
 mod misplaced;
 mod reexport;
+mod track_caller;
 mod visibility;
 mod wildcard;
 
@@ -55,6 +56,7 @@ struct Unit {
     defs: Vec<Def>,
     uses: Vec<Use>,
     reexports: Vec<Reexport>,
+    caller_values: Vec<CallerValue>,
 }
 
 /// A non-private item, module, struct field, enum variant, or method or constant of a trait. Files are relative
@@ -124,6 +126,15 @@ struct Reexport {
     /// The other crate is of the workspace.
     #[serde(default)]
     workspace: bool,
+}
+
+/// A `#[track_caller]` function named as a value instead of called, with the path as written.
+#[derive(Deserialize)]
+struct CallerValue {
+    file: String,
+    line: usize,
+    column: usize,
+    name: String,
 }
 
 /// The text of the workspace files that items and uses are in.
@@ -206,6 +217,7 @@ pub(super) fn check(workspace: &Workspace, api_tests: &[&str]) -> Result<Vec<Dia
     diagnostics.extend(wildcard::check(&units, &sources));
     diagnostics.extend(misplaced::check(&units, &sources));
     diagnostics.extend(reexport::check(&units, &sources));
+    diagnostics.extend(track_caller::check(&units, &sources));
     diagnostics.extend(marker::check(&units, &sources));
     Ok(diagnostics)
 }

@@ -37,8 +37,8 @@ fn reports_what_the_compiler_resolved() {
             "excess_visibility visibility/src/parts.rs:2:9 `pub` module `inner` is not used outside its module; remove `pub`",
             "excess_visibility visibility/src/parts/inner.rs:12:26 `pub` field `1` is not used outside its module; remove `pub`",
             "excess_visibility visibility/src/parts/inner.rs:28:12 `pub` struct `Local` is not used outside its crate; change it to `pub(crate)`, also in its `pub use` at visibility/src/parts.rs:7",
-            "field_write app/src/main.rs:46:13 `add` changes `count`, `total` of `Counter` in 2 places (also line 47); move that into a method of `Counter`",
-            "field_write app/src/main.rs:52:13 `append` changes `name` of `Counter` in 2 places (also line 53); move that into a method of `Counter`",
+            "field_write app/src/main.rs:47:13 `add` changes `count`, `total` of `Counter` in 2 places (also line 48); move that into a method of `Counter`",
+            "field_write app/src/main.rs:53:13 `append` changes `name` of `Counter` in 2 places (also line 54); move that into a method of `Counter`",
             "foreign_reexport reexport/src/lib.rs:5:24 `five` of workspace crate `visibility` is re-exported; its users depend on `visibility` and name it there",
             "foreign_reexport reexport/src/other.rs:2:21 `crate::other` re-exports `Kept` of `crate::own::inner`, which is not inside it; name it where it is defined",
             "foreign_reexport reexport/src/other.rs:3:28 `crate::other` re-exports `Kept` of `crate::own::inner`, which is not inside it; name it where it is defined",
@@ -56,7 +56,9 @@ fn reports_what_the_compiler_resolved() {
             "misplaced_item visibility/src/place/helper.rs:34:15 function `held` is used only in `crate::place::deep` and needs nothing private to `crate::place::helper`; move it there and it can be private",
             "module_cycle cycle/src/pair/b.rs:2:15 modules `a`, `b` in `crate::pair` use each other in a circle: `b` uses `a` (`item`, 1 mention(s), cycle/src/pair/b.rs:2), `a` uses `b` (`item`, 2 mention(s), cycle/src/pair/a.rs:2); cut one of the uses",
             "module_cycle cycle/src/triangle/a.rs:2:15 modules `a`, `b`, `c` in `crate::triangle` use each other in a circle: `a` uses `b` (`item`, 1 mention(s), cycle/src/triangle/a.rs:2), `b` uses `a` (`item`, 2 mention(s), cycle/src/triangle/b.rs:4); cut one of the uses",
-            "unfulfilled_lint_expectations app/src/main.rs:83:12 `// lint: expect(wildcard_match)` is not directly above a catch-all arm of a match on an enum of the workspace, so it does nothing; remove it",
+            "track_caller_fn_value app/src/main.rs:106:15 `located` is `#[track_caller]` and is passed as a value, so the caller it records is not this line; call it in a closure, or use `?`",
+            "track_caller_fn_value app/src/main.rs:111:40 `Into::into` is `#[track_caller]` and is passed as a value, so the caller it records is not this line; call it in a closure, or use `?`",
+            "unfulfilled_lint_expectations app/src/main.rs:84:12 `// lint: expect(wildcard_match)` is not directly above a catch-all arm of a match on an enum of the workspace, so it does nothing; remove it",
             "unfulfilled_lint_expectations cycle/src/unneeded/a.rs:3:15 `// lint: expect(module_cycle)` is not needed, the use is not part of a circle; remove the comment",
             "unfulfilled_lint_expectations reexport/src/own.rs:6:16 `// lint: expect(foreign_reexport)` is not needed; remove the comment",
             "unfulfilled_lint_expectations visibility/src/a.rs:29:8 `// lint: expect(unused_pub)` on function `eight` is not needed; remove the comment",
@@ -73,8 +75,8 @@ fn reports_what_the_compiler_resolved() {
             "unused_pub visibility/src/a.rs:41:8 pub function `twelve` is not used in the workspace; remove it",
             "unused_pub visibility/src/parts/inner.rs:24:8 trait method `skip` of pub trait `Source` is not used in the workspace; remove it",
             "unused_pub visibility/src/parts/inner.rs:4:5 variant `Unused` of pub enum `Kind` is not used in the workspace; remove it",
-            "wildcard_match app/src/main.rs:60:9 `_` takes every variant added to enum `Kind` later; name the variants",
-            "wildcard_match app/src/main.rs:68:9 `rest` takes every variant added to enum `Kind` later; name the variants",
+            "wildcard_match app/src/main.rs:61:9 `_` takes every variant added to enum `Kind` later; name the variants",
+            "wildcard_match app/src/main.rs:69:9 `rest` takes every variant added to enum `Kind` later; name the variants",
         ]
     );
 

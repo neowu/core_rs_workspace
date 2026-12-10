@@ -33,6 +33,7 @@ use rustc_hir::intravisit;
 use rustc_hir::intravisit::Visitor;
 use rustc_interface::interface::Compiler;
 use rustc_middle::hir::nested_filter;
+use rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags;
 use rustc_middle::ty;
 use rustc_middle::ty::Ty;
 use rustc_middle::ty::TyCtxt;
@@ -44,6 +45,7 @@ use rustc_span::ExpnKind;
 use rustc_span::FileName;
 use rustc_span::MacroKind;
 use rustc_span::Span;
+use rustc_span::sym;
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = env::args().collect();
@@ -91,6 +93,7 @@ fn write_facts(tcx: TyCtxt<'_>, out: &Path, root: PathBuf) {
         defs: Vec::new(),
         uses: BTreeMap::new(),
         reexports: Vec::new(),
+        caller_values: Vec::new(),
     };
     let Some((crate_root, ..)) = collector.position(tcx.def_span(CRATE_DEF_ID)) else { return };
     for item in tcx.hir_free_items() {
@@ -111,6 +114,8 @@ fn write_facts(tcx: TyCtxt<'_>, out: &Path, root: PathBuf) {
     json.push_str(&uses.join(","));
     json.push_str("],\"reexports\":[");
     json.push_str(&collector.reexports.join(","));
+    json.push_str("],\"caller_values\":[");
+    json.push_str(&collector.caller_values.join(","));
     json.push_str("]}\n");
     fs::create_dir_all(out).expect("create facts directory");
     let file = out.join(format!("{name}{}.json", tcx.sess.opts.cg.extra_filename));
@@ -224,6 +229,7 @@ struct Collector<'tcx> {
     defs: Vec<String>,
     uses: BTreeMap<Place, Detail>,
     reexports: Vec<String>,
+    caller_values: Vec<String>,
 }
 
 impl<'tcx> Collector<'tcx> {
@@ -472,6 +478,44 @@ impl<'tcx> Collector<'tcx> {
         }
     }
 
+    /// A `#[track_caller]` function named as a value instead of called: whoever calls the value is not in its type,
+    /// so the caller it reports is not where it is named. Functions outside the workspace are recorded too.
+    fn caller_value(&mut self, expr: &hir::Expr<'tcx>, qpath: &hir::QPath<'tcx>, typeck: &TypeckResults<'tcx>) {
+        let tcx = self.tcx;
+        // a macro's code is not the caller's to change
+        if expr.span.from_expansion() || self.path_kind(expr.hir_id) == "call" {
+            return;
+        }
+        let Res::Def(DefKind::Fn | DefKind::AssocFn, def_id) = typeck.qpath_res(qpath, expr.hir_id) else { return };
+        let env = ty::TypingEnv::post_analysis_no_rigid_aliases(tcx, typeck.hir_owner.def_id);
+        let args = typeck.node_args(expr.hir_id);
+        let tracked = match ty::Instance::try_resolve(tcx, env, def_id, args) {
+            Ok(Some(instance)) => {
+                // std's `Into::into` only hands the caller on to `From::from`, which decides
+                let into = tcx.trait_of_assoc(def_id).filter(|into| tcx.is_diagnostic_item(sym::Into, *into));
+                let from =
+                    tcx.get_diagnostic_item(sym::From).and_then(|from| tcx.associated_item_def_ids(from).first());
+                if let (Some(_), Some(from)) = (into.filter(|_| !instance.def_id().is_local()), from) {
+                    let args = tcx.mk_args(&[args.type_at(1).into(), args.type_at(0).into()]);
+                    let from = ty::Instance::try_resolve(tcx, env, *from, args);
+                    from.ok().flatten().is_some_and(|from| from.def.requires_caller_location(tcx))
+                } else {
+                    instance.def.requires_caller_location(tcx)
+                }
+            }
+            // too generic to say which impl; the declaration is what is known
+            _ => tcx.codegen_fn_attrs(def_id).flags.contains(CodegenFnAttrFlags::TRACK_CALLER),
+        };
+        if !tracked {
+            return;
+        }
+        let Some((file, line, column)) = self.position(expr.span) else { return };
+        let name = tcx.sess.source_map().span_to_snippet(expr.span).unwrap_or_default();
+        let json =
+            format!("{{\"file\":{},\"line\":{line},\"column\":{column},\"name\":{}}}", quote(&file), quote(&name));
+        self.caller_values.push(json);
+    }
+
     /// The type a derive is written on: the first one named after the derive in its file.
     fn derived(&mut self, span: Span) -> Option<String> {
         let expansion = span.ctxt().outer_expn_data();
@@ -698,6 +742,7 @@ impl<'tcx> Visitor<'tcx> for Collector<'tcx> {
                     self.record(def_id, segment.ident.span, expr.hir_id, true, "call");
                 }
             }
+            hir::ExprKind::Path(qpath) => self.caller_value(expr, &qpath, typeck),
             hir::ExprKind::Field(base, ident) => {
                 if let Some(adt) = typeck.expr_ty_adjusted(base).ty_adt_def()
                     && !adt.is_enum()

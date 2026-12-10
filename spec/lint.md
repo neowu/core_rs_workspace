@@ -275,8 +275,8 @@ and lowers it as they are moved.
 
 ## Probe
 
-`unused_pub`, `excess_visibility`, `field_write`, `wildcard_match`, `misplaced_item`, `module_cycle` and
-`foreign_reexport` read what the compiler resolved, not
+`unused_pub`, `excess_visibility`, `field_write`, `wildcard_match`, `misplaced_item`, `module_cycle`,
+`foreign_reexport` and `track_caller_fn_value` read what the compiler resolved, not
 names, so two items of the same name are never confused. They run in two phases:
 
 1. **Facts.** `tool/probe` is a rustc driver, built with the latest nightly (its
@@ -287,7 +287,7 @@ names, so two items of the same name are never confused. They run in two phases:
    type it is in, and how it is used: called, constructed, matched in a pattern, written,
    mutably borrowed, or only named. A catch-all arm of a match on an enum is recorded as a
    use of the enum. Every `use` that is not private is written with what it names, also outside the
-   workspace. The probe holds no rule.
+   workspace, and so is every `#[track_caller]` function named as a value. The probe holds no rule.
 2. **Rules.** `lint`, on stable, reads the files and reports.
 
 The probe is not a workspace member and nothing depends on it, so stable builds, Clippy
@@ -552,3 +552,32 @@ and declarations a macro writes, are not checked.
 
 Exception: `// lint: expect(foreign_reexport)` directly above the declaration, or above the name inside
 a `use` list. It is reported when the rule would not report the declaration.
+
+## Track caller
+
+| Rule | Requirement |
+| --- | --- |
+| `track_caller_fn_value` | A `#[track_caller]` function is called, not passed as a function value. |
+
+`#[track_caller]` is a hidden argument the compiler fills in at each call it can see. A function passed as a value,
+`.map_err(Exception::from)`, is called from inside the library that takes it, through a signature with no room
+for that argument, so the location it records is a line of the standard library. `Exception` takes its location
+this way, and nothing in its design can close the gap: `?` needs the `From` impl, and any function can be named.
+
+The function is called where it is written instead:
+
+- A conversion to `Exception` is `?`, which is `Ok(value?)` at the end of a function, or
+  `.map_err(|e| exception!(source = e, ".."))`, which also says what failed.
+- Anything else is a closure. Clippy's `redundant_closure` judges a trait method by its declaration and asks for
+  the value back (`|e| Exception::from(e)`, `|e| e.into()`), so there it is excused with `#[expect]`.
+
+How it is read:
+
+- The function is the one the compiler resolved, also outside the workspace: `From::from` is judged by the impl
+  it stands for, and `Option::unwrap` passed to `map` is reported like any other.
+- std's `Into::into` only hands the caller on, so it is judged by the `From::from` behind it: `.map(Into::into)`
+  is reported when that impl is `#[track_caller]`.
+- Where the impl is not known, in generic code, the declaration decides.
+- Checked under a member's `src`; tests, and code a macro writes, are not.
+
+There is no exception; one of the forms above always works.

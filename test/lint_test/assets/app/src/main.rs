@@ -34,6 +34,7 @@ fn main() {
     options.retries += 1;
     options.delay += 1;
     let _read = counter.count + counter.total + options.retries + options.delay;
+    let _located = (lost(None), lost_into(None), kept(None), plain(None));
 }
 
 // one change is a setter's worth
@@ -84,6 +85,40 @@ fn optional(kind: Option<Kind>) -> u32 {
         Some(Kind::Used) => 1,
         _ => 0,
     }
+}
+
+#[track_caller]
+fn located(value: u32) -> u32 {
+    value + std::panic::Location::caller().line()
+}
+
+struct Line(u32);
+
+impl From<u32> for Line {
+    #[track_caller]
+    fn from(value: u32) -> Self {
+        Line(located(value))
+    }
+}
+
+// called from inside `Option::map`
+fn lost(value: Option<u32>) -> Option<u32> {
+    value.map(located)
+}
+
+// `Into::into` hands the caller on to a `From::from` that asks for it
+fn lost_into(value: Option<u32>) -> Option<u32> {
+    let line: Option<Line> = value.map(Into::into);
+    line.map(|line| line.0)
+}
+
+fn kept(value: Option<u32>) -> Option<u32> {
+    value.map(|value| located(value))
+}
+
+// the `From::from` behind this `Into::into` does not ask for the caller
+fn plain(value: Option<u32>) -> Option<u64> {
+    value.map(Into::into)
 }
 
 #[cfg(test)]
