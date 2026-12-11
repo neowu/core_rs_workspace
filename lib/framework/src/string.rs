@@ -30,6 +30,14 @@ macro_rules! write_str {
     }};
 }
 
+#[macro_export]
+macro_rules! writeln_str {
+    ($dst:expr $(, $($arg:tt)*)?) => {{
+        use std::fmt::Write as _;
+        writeln!($dst $(, $($arg)*)?).expect("writing to a String cannot fail")
+    }};
+}
+
 static INTERN: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 pub(crate) fn intern(value: &str) -> &'static str {
@@ -64,5 +72,12 @@ mod tests {
         let mut value = String::new();
         write_str!(value, "value={}", 1);
         assert_eq!(value, "value=1");
+    }
+
+    #[test]
+    fn writeln_str() {
+        let mut value = String::new();
+        writeln_str!(value, "value={}", 1);
+        assert_eq!(value, "value=1\n");
     }
 }
