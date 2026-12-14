@@ -1,8 +1,6 @@
 //! The contract, and the only reason this crate has a lib target: `nats_api_test_client` shares these payload
 //! types and the generated `BenchmarkServiceClient`, so the two processes cannot drift.
 
-pub mod info;
-
 use framework::exception::Exception;
 use framework_macro::Validate;
 use framework_macro::nats_api;
@@ -10,6 +8,8 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::info::ServerInfo;
+
+pub mod info;
 
 /// Request of the get subjects, one scalar so decoding is not the subject.
 #[derive(Debug, Serialize, Deserialize, Validate)]

@@ -33,7 +33,7 @@ fn reports_what_the_compiler_resolved() {
             "excess_visibility visibility/src/a.rs:15:12 `pub` struct `Shown` is not used outside its crate; change it to `pub(crate)`",
             "excess_visibility visibility/src/a.rs:2:8 `pub` function `one` is not used outside its module; remove `pub`",
             "excess_visibility visibility/src/a.rs:8:15 `pub(super)` function `three` is not used outside its module; remove `pub(super)`",
-            "excess_visibility visibility/src/extension.rs:7:9 `pub` module `deep` is not used outside its module; remove `pub`",
+            "excess_visibility visibility/src/extension.rs:1:9 `pub` module `deep` is not used outside its module; remove `pub`",
             "excess_visibility visibility/src/parts.rs:2:9 `pub` module `inner` is not used outside its module; remove `pub`",
             "excess_visibility visibility/src/parts/inner.rs:12:26 `pub` field `1` is not used outside its module; remove `pub`",
             "excess_visibility visibility/src/parts/inner.rs:28:12 `pub` struct `Local` is not used outside its crate; change it to `pub(crate)`, also in its `pub use` at visibility/src/parts.rs:7",

@@ -151,6 +151,28 @@ function, field, `use`, impl, a module of another name or a module in a separate
 Inside `mod tests` nothing is checked. The source is read as tokens, so the inside of a macro
 invocation is covered and what a macro expands to is not. There is no exception.
 
+## Item order
+
+| Rule | Requirement |
+| --- | --- |
+| `item_order` | A module is written as private `use`, `mod x;` declarations, `pub use`, code, and `#[cfg(test)] mod tests` last. |
+
+Every file reads the same way down: what it takes in, what it is made of, what it hands on, then the code. Item
+order means nothing to the compiler, so the one order costs nothing.
+
+- `pub use` is any `use` that is not private. It follows the `mod x;` declarations because rustfmt
+  (`group_imports`) sorts consecutive `use` together whatever their visibility; only the declarations keep the
+  two blocks apart. A module without `mod x;` declarations therefore has one `use` block, private and not.
+- `extern crate` goes with the private `use`. An inline `mod x { .. }` is code, as is an item macro such as
+  `thread_local!`.
+- `macro_rules!` is the one item the compiler reads by position: a module that uses the macro and a `use` that
+  re-exports it both come after it. A `macro_rules!` definition, and a `use` of just its name, have no place.
+- Only order is checked, not what is between the parts. Each module is checked on its own, inline ones too; a
+  `use` inside a function is not an item of the module.
+- Checked where comments are. Reported once per module, at the first item that comes after a later part.
+
+Clippy's `items_after_test_module` covers only the last part. There is no exception.
+
 ## Comments
 
 | Rule | Requirement |

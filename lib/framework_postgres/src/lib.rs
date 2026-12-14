@@ -3,25 +3,14 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use field::Cond;
-pub use field::Field;
-pub use field::Update;
 use framework::console;
 use framework::exception;
 use framework::exception::Exception;
 use framework::metrics::Metrics;
 use framework::pool::ResourceGuard;
 use framework::pool::ResourcePool;
-pub use tokio_postgres::Config;
-pub use tokio_postgres::Error as PgError;
-pub use tokio_postgres::Row;
 use tokio_postgres::types::FromSqlOwned;
-pub use tokio_postgres::types::Json;
-pub use tokio_postgres::types::ToSql;
-pub use transaction::Transaction;
 
-#[doc(hidden)]
-pub use crate::connection::Connection;
 use crate::connection::ConnectionManager;
 use crate::error_code::DB_ERROR;
 
@@ -31,6 +20,19 @@ mod field;
 pub mod repository;
 mod transaction;
 pub mod types;
+
+pub use field::Cond;
+pub use field::Field;
+pub use field::Update;
+pub use tokio_postgres::Config;
+pub use tokio_postgres::Error as PgError;
+pub use tokio_postgres::Row;
+pub use tokio_postgres::types::Json;
+pub use tokio_postgres::types::ToSql;
+pub use transaction::Transaction;
+
+#[doc(hidden)]
+pub use crate::connection::Connection;
 
 pub mod error_code {
     use framework::exception::ErrorCode;

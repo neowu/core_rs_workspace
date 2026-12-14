@@ -6,15 +6,9 @@ use std::time::Instant;
 
 use bytes::Bytes;
 use futures::TryStreamExt as _;
-pub use http::HeaderMap;
-pub use http::HeaderName;
-pub use http::HeaderValue;
-pub use http::Method;
 use http::Request;
 use http::Response;
-pub use http::StatusCode;
 use http::Uri;
-pub use http::header;
 use http::uri::Authority;
 use http::uri::PathAndQuery;
 use http_body_util::BodyDataStream;
@@ -29,11 +23,11 @@ use tokio::time;
 use tokio::time::sleep;
 use tokio::time::timeout_at;
 use tokio_rustls::TlsConnector;
-pub use tokio_rustls::rustls::pki_types::CertificateDer;
 use tokio_rustls::rustls::pki_types::ServerName;
-pub use tokio_stream::StreamExt;
 
 use crate::exception::Exception;
+use crate::http::connection::Connection;
+use crate::http::connection::handshake;
 use crate::http::error_code::HTTP_REQUEST_FAILED;
 use crate::log;
 use crate::span;
@@ -41,14 +35,21 @@ use crate::stats;
 use crate::warn;
 
 mod connection;
-use connection::Connection;
-use connection::handshake;
 mod dns;
-pub use dns::FallbackDnsResolver;
 mod sse;
+mod tls;
+
+pub use dns::FallbackDnsResolver;
+pub use http::HeaderMap;
+pub use http::HeaderName;
+pub use http::HeaderValue;
+pub use http::Method;
+pub use http::StatusCode;
+pub use http::header;
 pub use sse::Event;
 pub use sse::EventSource;
-mod tls;
+pub use tokio_rustls::rustls::pki_types::CertificateDer;
+pub use tokio_stream::StreamExt;
 
 pub mod error_code {
     use crate::exception::ErrorCode;

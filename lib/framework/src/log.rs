@@ -26,15 +26,15 @@ mod mask;
 mod span;
 mod stats;
 
+pub use span::__span;
+pub use span::Span;
+
 mod error_code {
     use crate::exception::ErrorCode;
 
     pub(super) const HIGH_MEM_ALLOC: ErrorCode = ErrorCode::new("HIGH_MEM_ALLOC");
     pub(super) const SLOW_POLL: ErrorCode = ErrorCode::new("SLOW_POLL");
 }
-
-pub use span::__span;
-pub use span::Span;
 
 // used for logging without action context
 #[macro_export]

@@ -1,9 +1,6 @@
 //! Annotates benchmark result files and renders the html report of their directory.
 //! Commands and the layout of a result directory: `spec/benchmark/http_server.md`.
 
-mod html;
-mod profile;
-
 use std::env;
 use std::fs::read_dir;
 use std::fs::read_to_string;
@@ -14,6 +11,9 @@ use std::process::exit;
 
 use serde_json::Map;
 use serde_json::Value;
+
+mod html;
+mod profile;
 
 const USAGE: &str = "usage:
   report run     <result.json> [key=value]...

@@ -8,7 +8,6 @@ use std::task::Poll;
 use std::time::Duration;
 use std::vec;
 
-pub use clickhouse;
 use clickhouse::_priv::RowKind;
 use clickhouse::Client;
 use clickhouse::Row;
@@ -35,6 +34,8 @@ use tower_service::Service;
 use crate::error_code::CLICKHOUSE_ERROR;
 
 pub mod types;
+
+pub use clickhouse;
 
 mod error_code {
     use framework::exception::ErrorCode;

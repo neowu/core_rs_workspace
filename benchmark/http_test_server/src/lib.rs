@@ -7,9 +7,9 @@ use framework_macro::api;
 use serde::Deserialize;
 use serde::Serialize;
 
-pub mod info;
-
 use crate::info::ServerInfo;
+
+pub mod info;
 
 /// Query of the get endpoints, one scalar so query parsing is not the subject.
 #[derive(Debug, Serialize, Deserialize, Validate)]

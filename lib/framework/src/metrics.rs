@@ -9,17 +9,17 @@ use crate::time::DateTime;
 mod collector;
 mod counter;
 
+pub(crate) use collector::MetricsCollector;
+pub(crate) use collector::dump;
+pub use counter::Counter;
+pub use counter::CounterGuard;
+
 mod error_code {
     use crate::exception::ErrorCode;
 
     pub(super) const HIGH_CPU_USAGE: ErrorCode = ErrorCode::new("HIGH_CPU_USAGE");
     pub(super) const HIGH_MEM_USAGE: ErrorCode = ErrorCode::new("HIGH_MEM_USAGE");
 }
-
-pub(crate) use collector::MetricsCollector;
-pub(crate) use collector::dump;
-pub use counter::Counter;
-pub use counter::CounterGuard;
 
 pub struct Metrics {
     id: String,

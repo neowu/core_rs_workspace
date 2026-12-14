@@ -12,6 +12,7 @@ mod diagnostic;
 mod error_code;
 mod field_name;
 mod file_length;
+mod item_order;
 mod lexer;
 mod multiline_string;
 mod nesting;
