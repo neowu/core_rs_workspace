@@ -267,6 +267,26 @@ application or single-purpose crate and one per subsystem of a crate that holds 
 
 There is no exception.
 
+## Display and Debug
+
+| Rule | Requirement |
+| --- | --- |
+| `stateful_display` | `fmt` of a `Display` or `Debug` impl changes no state and logs nothing. |
+
+Formatting is not run exactly once: an `error!` message is formatted into the trace and again for
+`error_message`, a message past a length limit is cut short, and a line under the log limit is not formatted
+at all. A `fmt` that counts, caches or logs is therefore wrong in some of them, and a `log!` inside one is
+dropped, since the action is already borrowed by the line being written.
+
+- Reported by name: `.borrow_mut()`, `.take()`, `.lock()`, `.set(_)`, `.replace(_)`, `.store(_, _)`,
+  `.swap(_, _)`, `.fetch_*` and `.compare_exchange*`, and the macros `log!`, `warn!`, `error!`, `context!`,
+  `stats!` and `span!`. The argument count tells `Cell::replace(v)` from `str::replace(a, b)`.
+- The body of `fmt` is read as written, with macro arguments that parse as expressions (`write!`). A function it
+  calls is not followed, so this catches the direct case, not every one.
+- Checked under a member's `src`; `#[cfg(test)]` modules are not.
+
+There is no exception.
+
 ## Nesting
 
 | Rule | Requirement |

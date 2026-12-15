@@ -18,6 +18,7 @@ use super::lexer;
 use super::macro_use;
 use super::multiline_string;
 use super::nesting;
+use super::stateful_display;
 use super::test_module;
 use super::workspace::Workspace;
 
@@ -64,6 +65,7 @@ fn check_file(source: &str, file: &Path, in_src: bool, config: &LintConfig, max_
         findings.extend(nesting::check(&ast, config.max_nesting));
         findings.extend(closure::check(source, &ast, &lexed.comment, config.max_closure_lines));
         findings.extend(error_code::check(source, &ast, is_error_code_module(file)));
+        findings.extend(stateful_display::check(&ast));
     }
     findings
 }

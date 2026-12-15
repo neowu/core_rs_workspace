@@ -19,6 +19,7 @@ mod multiline_string;
 mod nesting;
 mod probe;
 mod source;
+mod stateful_display;
 mod test_module;
 mod test_target;
 mod workspace;
