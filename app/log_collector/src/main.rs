@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use framework::load_config;
 use framework::system::DefaultEnv;
@@ -48,7 +49,8 @@ async fn main() {
     });
 
     let app = web::routes(state);
-    let http_server = HttpServer::new(HttpServerConfig::default());
+    let http_server =
+        HttpServer::new(HttpServerConfig { shutdown_delay: Duration::from_secs(10), ..Default::default() });
     system.start_http_server(http_server, app);
 
     system.run().await;
