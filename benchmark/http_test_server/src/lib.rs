@@ -2,6 +2,7 @@
 //! payload types and the info endpoint's shape so they cannot drift between the two processes.
 
 use framework::exception::Exception;
+use framework_macro::ApiType;
 use framework_macro::Validate;
 use framework_macro::api;
 use serde::Deserialize;
@@ -12,12 +13,12 @@ use crate::info::ServerInfo;
 pub mod info;
 
 /// Query of the get endpoints, one scalar so query parsing is not the subject.
-#[derive(Debug, Serialize, Deserialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate, ApiType)]
 pub struct GetRequest {
     pub id: i64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct GetResponse {
     pub id: i64,
     name: String,
@@ -25,14 +26,14 @@ pub struct GetResponse {
 }
 
 /// Body of the post endpoints, `values` is sized by the client to vary the body size.
-#[derive(Debug, Serialize, Deserialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate, ApiType)]
 pub struct PostRequest {
     pub id: i64,
     pub name: String,
     pub values: Vec<i64>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct PostResponse {
     pub id: i64,
     pub sum: i64,
@@ -53,18 +54,18 @@ impl PostResponse {
 }
 
 /// Body of `PUT /benchmark/init_db`: drops and recreates the table, then seeds ids `1..=rows`.
-#[derive(Debug, Serialize, Deserialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate, ApiType)]
 pub struct InitDbRequest {
     pub rows: i64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct InitDbResponse {
     pub rows: i64,
 }
 
 /// Response of `GET /benchmark/db/select?id=`, one row by primary key.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct DbSelectResponse {
     pub id: i64,
     pub name: String,
@@ -73,14 +74,14 @@ pub struct DbSelectResponse {
 
 /// Body of `POST /benchmark/db/insert_ignore`, the client repeats one id so only the first insert
 /// lands and the table never grows.
-#[derive(Debug, Serialize, Deserialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate, ApiType)]
 pub struct DbInsertRequest {
     pub id: i64,
     pub name: String,
     pub amount: i64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct DbInsertResponse {
     pub id: i64,
     pub inserted: bool,

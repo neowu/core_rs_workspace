@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::sync::Mutex;
-use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -10,16 +10,19 @@ use tokio::task;
 use tokio::time;
 use tokio_util::task::TaskTracker;
 
+use crate::console;
+use crate::context;
 use crate::exception::Exception;
 use crate::log;
 use crate::metrics::Counter;
 use crate::metrics::Metrics;
 use crate::span;
 
-static EXECUTOR: OnceLock<Executor> = OnceLock::new();
+// the process-wide executor behind `spawn_action!`, `System` reports its metrics and drains it on shutdown
+static EXECUTOR: LazyLock<Executor> = LazyLock::new(Executor::default);
 
-pub fn start_executor() -> &'static Executor {
-    EXECUTOR.get_or_init(Executor::default)
+pub(crate) fn executor() -> &'static Executor {
+    &EXECUTOR
 }
 
 /// For CPU heavy or blocking work inside a handler: the runtime keeps serving on another thread, the closure
@@ -47,15 +50,11 @@ pub fn __spawn_action<T>(name: &'static str, location: &'static str, task_name: 
 where
     T: Future<Output = Result<(), Exception>> + Send + 'static,
 {
-    if let Some(executor) = EXECUTOR.get() {
-        executor.spawn(name, location, task_name, task);
-    } else {
-        panic!("executor not initialized");
-    }
+    EXECUTOR.spawn(name, location, task_name, task);
 }
 
 #[derive(Default)]
-pub struct Executor {
+pub(crate) struct Executor {
     executor: TaskExecutor,
     counter: Arc<Counter>,
 }
@@ -81,14 +80,14 @@ impl Executor {
         }
     }
 
-    pub fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
+    pub(crate) fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
         let counter = Arc::clone(&self.counter);
         move |metrics| {
             metrics.add_stat("active_tasks", counter.max() as u64);
         }
     }
 
-    pub async fn shutdown(&self, timeout: Duration) {
+    pub(crate) async fn shutdown(&self, timeout: Duration) {
         if let Some(abandoned) = self.executor.shutdown(timeout).await {
             console!("WARN executor tasks still running after shutdown timeout, abandoned, tasks={abandoned:?}");
         } else {

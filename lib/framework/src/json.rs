@@ -3,6 +3,7 @@ use std::fmt::Debug;
 use serde::Serialize;
 use serde::de::Deserialize;
 
+use crate::exception;
 use crate::exception::Exception;
 
 pub fn from_json<'a, T>(json: &'a str) -> Result<T, Exception>

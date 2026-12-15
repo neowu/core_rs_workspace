@@ -63,15 +63,15 @@ lint requires.
 `main()` runs in this order, and every step fails fast — a misconfigured service must not start half-alive:
 
 1. `load_config!("assets/conf.json")` resolves each `env:NAME` reference; a missing variable panics.
-2. `System::init` + `consumer_metrics()`, then `start_executor()` for out-of-band work.
+2. `System::init`.
 3. `start_logger(ConsoleAppender)` — **not** the NATS appender. This service consumes the same stream
    it would publish to, so logging to NATS would make it amplify its own actions into a feedback loop.
 4. `init_jetstream` creates/updates the `log` stream (`log.>`, 7-day max age, `no_ack`).
 5. `init_clickhouse` creates the `log` database and the three tables from `assets/clickhouse/*.sql`.
    Schema is idempotent DDL owned by this service; it is applied on every boot.
-6. The scheduler and both consumers start as `System` services with a shared cancellation token.
+6. The scheduler starts by `System::start_scheduler`, both consumers by `System::start_service`, with a shared cancellation token.
 
-Shutdown drains in dependency order: `system.wait()` returns once the consumers stop (a batch always
+Shutdown drains in dependency order inside `system.run()`: the consumers stop (a batch always
 completes before the cancellation check, so no batch is torn in half), then the executor is given 15 s
 to flush in-flight Slack notifications, then the logger flushes last.
 

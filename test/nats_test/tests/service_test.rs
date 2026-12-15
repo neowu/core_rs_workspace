@@ -8,6 +8,7 @@ use framework::exception::Severity;
 use framework::log;
 use framework::system::CancellationToken;
 use framework::validate::error_code::VALIDATION_ERROR;
+use framework_macro::ApiType;
 use framework_macro::Validate;
 use framework_macro::integration_test;
 use framework_macro::nats_api;
@@ -20,13 +21,13 @@ use tokio::time::sleep;
 
 const TEST_FAILURE: ErrorCode = ErrorCode::new("TEST_FAILURE");
 
-#[derive(Serialize, Deserialize, Debug, Validate)]
+#[derive(Serialize, Deserialize, Debug, Validate, ApiType)]
 struct GreetRequest {
     #[not_blank]
     name: String,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, ApiType)]
 struct GreetResponse {
     greeting: String,
 }

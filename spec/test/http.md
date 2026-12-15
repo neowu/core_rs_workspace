@@ -25,6 +25,8 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   responses, validation errors and service exceptions; status, JSON error bodies, and severity, code and
   message kept in client exceptions, including a non-JSON `404`; calls fail after shutdown. A client with
   retry succeeds on a POST answered `503` twice, over both protocols.
+- `api_definition_test`: `/_sys/api` serves the definition of the `#[api]` services routed on a router:
+  operations and types sorted by name, serde renamed field and enum value, validation constraints, unit and list responses.
 - `api_interceptor_test`: an interceptor chained on `#[api]` `route` rejects with `403` and passes data to the
   service method through a scoped task local.
 - `sse_test`: event encoding, headers and `last-event-id`, the stream ends when the closure returns, the
@@ -41,7 +43,7 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   with `403`, pass a request extension, don't apply to another router with the same state.
 - `diagnostic_test`: sys routes on their own server, next to the app server; `/_sys/action` lists a request
   waiting in its app handler as `suspended` with its masked trace, not the dump request itself, drops it
-  once it completes; `/_sys/thread` has the thread serving the request with its action id; `/_sys/stats` is served; `/_sys/runtime` has
+  once it completes; `/_sys/thread` has the thread serving the request with its stack; `/_sys/stats` is served; `/_sys/runtime` has
   the process cpu usage and the runtime;
   all `404` on the app server. A `/_sys/` route on a non loopback listener panicking at start is a unit test.
 - Consume or drop every response body before shutdown: graceful drain has no deadline, an unread h2

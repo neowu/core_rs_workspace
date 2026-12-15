@@ -2,6 +2,7 @@
 //! types and the generated `BenchmarkServiceClient`, so the two processes cannot drift.
 
 use framework::exception::Exception;
+use framework_macro::ApiType;
 use framework_macro::Validate;
 use framework_macro::nats_api;
 use serde::Deserialize;
@@ -12,12 +13,12 @@ use crate::info::ServerInfo;
 pub mod info;
 
 /// Request of the get subjects, one scalar so decoding is not the subject.
-#[derive(Debug, Serialize, Deserialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate, ApiType)]
 pub struct GetRequest {
     pub id: i64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct GetResponse {
     pub id: i64,
     name: String,
@@ -25,14 +26,14 @@ pub struct GetResponse {
 }
 
 /// Request of the post subjects, `values` is sized by the client to vary the payload size.
-#[derive(Debug, Serialize, Deserialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate, ApiType)]
 pub struct PostRequest {
     pub id: i64,
     pub name: String,
     pub values: Vec<i64>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct PostResponse {
     pub id: i64,
     pub sum: i64,

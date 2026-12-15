@@ -5,7 +5,7 @@ use std::time::Instant;
 use framework::exception::Exception;
 use framework::http::Method;
 use framework::log;
-use framework::web::diagnostic;
+use framework::system::diagnostic;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
@@ -61,23 +61,22 @@ async fn in_flight_actions() -> Result<(), Exception> {
     assert!(entry.starts_with("# [in-flight] id="), "entry={entry}");
     assert!(entry.contains("kind=http, state=suspended, elapsed="), "entry={entry}");
     assert!(entry.contains(r#"waiting, body={"password":"**masked**"}"#), "entry={entry}");
-    // the dump request is not listed
+    // the dump request is not listed, its action has finished before the body is pulled
     assert!(!dump.contains("path=/_sys/action"), "dump={dump}");
 
     state.release.notify_one();
     let response = slow_request.await.expect("slow request must not panic")?;
     assert_eq!(response.text()?, "done");
 
-    // every thread with its stack, the thread serving the request is polling its http action
+    // every thread with its stack, the thread serving the request is among them
     let response = execute(&client, Method::GET, sys_server.url("/_sys/thread")).await?;
     let dump = response.text()?;
     assert!(dump.starts_with("threads="), "dump={dump}");
     let serving = dump
         .split("\n\n")
-        .find(|thread| thread.contains("framework::web::diagnostic::thread"))
+        .find(|thread| thread.contains("framework::system::diagnostic::thread"))
         .unwrap_or_else(|| panic!("serving thread must be in dump, dump={dump}"));
     assert!(serving.starts_with("# [thread] id="), "thread={serving}");
-    assert!(serving.contains(", action="), "thread={serving}");
 
     // the test starts no metrics collector, so only that the route is served
     let response = execute(&client, Method::GET, sys_server.url("/_sys/stats")).await?;

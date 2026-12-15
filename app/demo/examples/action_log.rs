@@ -1,7 +1,6 @@
 #![allow(unused_crate_dependencies)]
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::Duration;
 
 use framework::appender::ConsoleAppender;
 use framework::context;
@@ -15,7 +14,6 @@ use framework::spawn_action;
 use framework::stats;
 use framework::system::DefaultEnv;
 use framework::system::System;
-use framework::task::start_executor;
 use framework::warn;
 use tokio::task::yield_now;
 
@@ -25,12 +23,9 @@ const E001: ErrorCode = ErrorCode::new("E001");
 #[tokio::main]
 async fn main() {
     let system = System::init(env!("CARGO_BIN_NAME"), DefaultEnv).await.start_logger(ConsoleAppender);
-    let executor = start_executor();
     test_action();
 
-    system.wait().await;
-    executor.shutdown(Duration::from_secs(15)).await;
-    system.shutdown_logger().await;
+    system.shutdown().await;
 }
 
 fn test_action() {

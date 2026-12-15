@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
 use framework::time::DateTime;
+use framework_macro::ApiType;
 use serde::Deserialize;
 use serde::Serialize;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub(crate) struct EventMessage {
     pub(crate) id: String,
     pub(crate) timestamp: DateTime, // server received_time

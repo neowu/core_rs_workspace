@@ -66,7 +66,7 @@ CREATE TABLE "benchmark_entity" (
 
 - Controllers do no work; plain and `#[api]` routes build responses through the same
   `GetResponse::new` / `PostResponse::new`, so they differ only in framework code.
-- The server is a normal framework app (`System::init` / `start_logger` / `start_service`).
+- The server is a normal framework app (`System::init` / `start_logger` / `start_http_server`).
 - Server and client run on two separate remote hosts (debian, over ssh), the local host only
   builds `report`, deploys and renders.
 - The server exposes `GET /benchmark/info` through the `BenchmarkService` generated API:

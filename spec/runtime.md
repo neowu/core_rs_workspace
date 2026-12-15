@@ -1,7 +1,7 @@
 # Runtime readings design
 
 Code: [`lib/framework/src/runtime.rs`](../lib/framework/src/runtime.rs) ·
-endpoint: [`web/diagnostic.rs`](../lib/framework/src/web/diagnostic.rs) · siblings:
+endpoint: [`system/diagnostic.rs`](../lib/framework/src/system/diagnostic.rs) · siblings:
 [`metrics.md`](metrics.md), [`action_inflight.md`](action_inflight.md), [`thread_dump.md`](thread_dump.md),
 [`http_server.md`](http_server.md)
 

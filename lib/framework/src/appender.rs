@@ -1,11 +1,10 @@
 use std::borrow::Cow;
-use std::sync::OnceLock;
 use std::time::Duration;
 
+use framework_macro::ApiType;
 use serde::Deserialize;
 use serde::Serialize;
 use smallvec::SmallVec;
-use tokio::sync::mpsc::UnboundedSender;
 
 use crate::exception::Severity;
 use crate::time::DateTime;
@@ -25,28 +24,12 @@ pub trait Appender: Send + 'static {
     }
 }
 
-/// Carried on the single channel feeding the appender daemon.
-pub(crate) enum Message {
-    Action(ActionMessage),
-    Metrics(MetricsMessage),
-}
-
-pub(crate) static SENDER: OnceLock<UnboundedSender<Message>> = OnceLock::new();
-
-/// Stamped on every message, set once by `System::init`.
-pub(crate) struct Context {
-    pub(crate) app: &'static str,
-    pub(crate) host: String,
-}
-
-pub(crate) static CONTEXT: OnceLock<Context> = OnceLock::new();
-
 /// Context values serialize as an array, with the common single value stored inline.
 pub type ContextValues = SmallVec<[String; 1]>;
 
 /// Locally produced metadata is borrowed; deserialized messages own their strings.
 /// Context values remain arrays on the wire, including single values.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct ActionMessage {
     pub id: String,
     pub timestamp: DateTime,
@@ -66,7 +49,7 @@ pub struct ActionMessage {
     pub logs: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct MetricsMessage {
     pub id: String,
     pub timestamp: DateTime,

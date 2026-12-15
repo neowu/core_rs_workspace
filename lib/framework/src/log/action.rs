@@ -7,10 +7,10 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::appender::ActionMessage;
-use crate::appender::CONTEXT;
 use crate::exception::ErrorCode;
 use crate::exception::Exception;
 use crate::exception::Severity;
+use crate::log::APP_INFO;
 use crate::log::ContextValues;
 use crate::log::id_generator::Id;
 use crate::log::mask::mask_logs;
@@ -280,7 +280,7 @@ fn write_digits(out: &mut [u8], mut value: u32) {
 
 impl From<Action> for ActionMessage {
     fn from(action: Action) -> ActionMessage {
-        let context = CONTEXT.get().expect("context must be initialized");
+        let info = APP_INFO.get().expect("app info must be initialized");
 
         // the buffer already carries the lines joined by '\n', so this is a move
         let logs = action.flush_trace().then_some(action.logs);
@@ -293,8 +293,8 @@ impl From<Action> for ActionMessage {
         ActionMessage {
             id: action.id.as_str().to_owned(),
             timestamp: action.timestamp,
-            app: Cow::Borrowed(context.app),
-            host: Cow::Borrowed(&context.host),
+            app: Cow::Borrowed(info.app),
+            host: Cow::Borrowed(&info.host),
             kind: Cow::Borrowed(action.kind),
             severity: action.severity,
             ref_ids: action.ref_ids,
@@ -317,10 +317,10 @@ mod tests {
     use super::Action;
     use super::MAX_LOG_BYTES;
     use crate::appender::ActionMessage;
-    use crate::appender::CONTEXT;
-    use crate::appender::Context;
     use crate::exception::ErrorCode;
     use crate::exception::Severity;
+    use crate::log::APP_INFO;
+    use crate::log::AppInfo;
     use crate::log::ScalarContextValue as _;
     use crate::log::id_generator::next_id;
     use crate::time::DateTime;
@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn action_message_preserves_storage_and_wire_format() {
-        let context = CONTEXT.get_or_init(|| Context { app: "test", host: "host".to_owned() });
+        let info = APP_INFO.get_or_init(|| AppInfo { app: "test", host: "host".to_owned() });
         let id = next_id(0);
         let mut action = Action::new(id, "http", None, DateTime::now());
         action.context.push((Cow::Borrowed("method"), "GET".__into_context_value()));
@@ -503,8 +503,8 @@ mod tests {
         assert_eq!(
             encoded,
             serde_json::json!({
-                "id": id.as_str(), "timestamp": message.timestamp, "app": context.app,
-                "host": context.host, "kind": "http", "severity": "INFO",
+                "id": id.as_str(), "timestamp": message.timestamp, "app": info.app,
+                "host": info.host, "kind": "http", "severity": "INFO",
                 "context": [["method", ["GET"]]], "stats": [["elapsed", 0], ["count", 2]]
             })
         );

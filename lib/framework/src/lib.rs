@@ -3,18 +3,18 @@
 use ::log as _;
 use tracing as _;
 
+// `#[derive(ApiType)]` expands to `framework::api` paths, which must resolve within this crate too
+extern crate self as framework;
+
 pub mod api;
 pub mod appender;
 pub mod asset;
-mod cgroup;
-#[macro_use]
-pub mod exception;
+pub mod cloud;
 pub mod config;
+pub mod exception;
 pub mod http;
 pub mod json;
-#[macro_use]
 pub mod log;
-pub mod cloud;
 pub mod metrics;
 pub mod network;
 pub mod number;

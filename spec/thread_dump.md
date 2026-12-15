@@ -1,7 +1,7 @@
 # Thread dump design
 
 Code: [`lib/framework/src/runtime/thread.rs`](../lib/framework/src/runtime/thread.rs) ·
-endpoint: [`web/diagnostic.rs`](../lib/framework/src/web/diagnostic.rs) · siblings:
+endpoint: [`system/diagnostic.rs`](../lib/framework/src/system/diagnostic.rs) · siblings:
 [`action_inflight.md`](action_inflight.md), [`http_server.md`](http_server.md)
 
 `GET /_sys/thread` dumps the stack of every OS thread. In an async app a waiting action is on no
@@ -12,7 +12,7 @@ stuck in a blocking call, a lock, a busy loop.
 ```
 threads=12
 
-# [thread] id=41, name=tokio-rt-worker, state=S, cpu=1.2s, action=A1ED..
+# [thread] id=41, name=tokio-rt-worker, state=S, cpu=1.2s
   std::thread::sleep (library/std/src/thread/functions.rs:120)
   demo::web::slow::{closure#0} (app/demo/src/web.rs:42)
   ..
@@ -22,7 +22,8 @@ threads=12
   ..
 ```
 
-- `action` is the id of the action the thread is polling, the one `/_sys/action` lists as `running`.
+- A thread carries no action id: the dump is for system level problems and the stack names the code;
+  cross-check with the traces of [`/_sys/action`](action_inflight.md).
 - Threads with the same stack share one, idle workers are most of a dump.
 - `state` and `cpu` (user + system) are from `/proc`, Linux only.
 

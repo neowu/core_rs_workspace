@@ -42,6 +42,5 @@ pub async fn main() {
     })
     .await;
 
-    system.wait().await;
-    system.shutdown_logger().await;
+    system.shutdown().await;
 }

@@ -14,8 +14,6 @@ mod unix {
     use std::ptr;
     use std::sync::Mutex;
     use std::sync::Once;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::AtomicU8;
     use std::sync::atomic::AtomicU64;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
@@ -23,8 +21,6 @@ mod unix {
     use std::time::Duration;
     use std::time::Instant;
 
-    use crate::log::id_generator::Id;
-    use crate::log::inflight;
     use crate::string::StringExt as _;
     use crate::write_str;
 
@@ -45,8 +41,6 @@ mod unix {
     static CAPTURED: AtomicU64 = AtomicU64::new(0);
     static FRAMES: [AtomicUsize; MAX_FRAMES] = [const { AtomicUsize::new(0) }; MAX_FRAMES];
     static DEPTH: AtomicUsize = AtomicUsize::new(0);
-    static ACTION_ID: [AtomicU8; Id::LEN] = [const { AtomicU8::new(0) }; Id::LEN];
-    static HAS_ACTION: AtomicBool = AtomicBool::new(false);
 
     pub(super) struct Thread {
         // tid on linux, pthread_t on macos
@@ -54,11 +48,6 @@ mod unix {
         name: String,
         // os specific, appended to the header
         info: String,
-    }
-
-    struct Capture {
-        frames: Vec<usize>,
-        action_id: Option<String>,
     }
 
     // runs on the interrupted thread, on top of whatever it was doing: no allocation, no lock
@@ -80,7 +69,6 @@ mod unix {
             });
         }
         DEPTH.store(depth, Ordering::Relaxed);
-        HAS_ACTION.store(inflight::copy_current_id(&ACTION_ID), Ordering::Relaxed);
 
         // SAFETY: as above
         unsafe {
@@ -103,7 +91,7 @@ mod unix {
         });
     }
 
-    fn capture_thread(thread: &Thread) -> Result<Capture, &'static str> {
+    fn capture_thread(thread: &Thread) -> Result<Vec<usize>, &'static str> {
         CAPTURED.store(0, Ordering::Release);
         TARGET.store(thread.id, Ordering::Release);
         let result = if os::signal(thread.id) { wait_captured(thread.id) } else { Err("exited") };
@@ -111,7 +99,7 @@ mod unix {
         result
     }
 
-    fn wait_captured(thread: u64) -> Result<Capture, &'static str> {
+    fn wait_captured(thread: u64) -> Result<Vec<usize>, &'static str> {
         let start = Instant::now();
         while CAPTURED.load(Ordering::Acquire) != thread {
             if start.elapsed() > TIMEOUT {
@@ -120,12 +108,7 @@ mod unix {
             thread::yield_now();
         }
         let depth = DEPTH.load(Ordering::Relaxed).min(MAX_FRAMES);
-        let frames = FRAMES.iter().take(depth).map(|frame| frame.load(Ordering::Relaxed)).collect();
-        let action_id = HAS_ACTION.load(Ordering::Relaxed).then(|| {
-            let id: Vec<u8> = ACTION_ID.iter().map(|byte| byte.load(Ordering::Relaxed)).collect();
-            String::from_utf8_lossy(&id).into_owned()
-        });
-        Ok(Capture { frames, action_id })
+        Ok(FRAMES.iter().take(depth).map(|frame| frame.load(Ordering::Relaxed)).collect())
     }
 
     // one line per frame, inlined frames included, without the handler's own frames
@@ -165,7 +148,7 @@ mod unix {
         }
     }
 
-    /// Text dump of every thread: name, the action it is polling if any, and its stack.
+    /// Text dump of every thread: name and stack.
     pub(crate) fn dump() -> String {
         let _guard = DUMP.lock().unwrap();
         install();
@@ -179,19 +162,13 @@ mod unix {
         let mut out = String::new();
         write_str!(out, "threads={}\n", threads.len());
         for (thread, capture) in threads.iter().zip(&captures) {
-            let mut header = format!("# [thread] id={}, name={}{}", thread.id, thread.name, thread.info);
+            let header = format!("# [thread] id={}, name={}{}\n", thread.id, thread.name, thread.info);
             match capture {
-                Ok(capture) => {
-                    if let Some(action_id) = &capture.action_id {
-                        write_str!(header, ", action={action_id}");
-                    }
-                    header.push('\n');
-                    match groups.iter_mut().find(|(frames, _)| *frames == capture.frames) {
-                        Some((_, headers)) => headers.push_str(&header),
-                        None => groups.push((&capture.frames, header)),
-                    }
-                }
-                Err(reason) => write_str!(out, "\n{header}\n  ({reason})\n"),
+                Ok(captured) => match groups.iter_mut().find(|(frames, _)| *frames == captured.as_slice()) {
+                    Some((_, headers)) => headers.push_str(&header),
+                    None => groups.push((captured.as_slice(), header)),
+                },
+                Err(reason) => write_str!(out, "\n{header}  ({reason})\n"),
             }
         }
         for (frames, headers) in &groups {

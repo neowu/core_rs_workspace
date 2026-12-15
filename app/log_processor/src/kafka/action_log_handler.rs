@@ -10,6 +10,7 @@ use framework_clickhouse::clickhouse::Row;
 use framework_clickhouse::types::DateTime64;
 use framework_clickhouse::types::Decimal64;
 use framework_kafka::consumer::Message;
+use framework_macro::ApiType;
 use framework_macro::Enum8;
 use serde::Deserialize;
 use serde::Serialize;
@@ -20,7 +21,7 @@ use serde::ser::SerializeSeq as _;
 use crate::AppState;
 
 // action log message schema from java core-ng framework
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ApiType)]
 pub(crate) struct ActionLogMessage {
     id: String,
     date: DateTime,
@@ -39,7 +40,7 @@ pub(crate) struct ActionLogMessage {
     trace_log: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ApiType)]
 struct PerformanceStatMessage {
     total_elapsed: i64,
     count: i64,

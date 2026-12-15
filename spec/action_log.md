@@ -40,9 +40,9 @@ buffer, and the whole thing leaves the request path over a channel.
 ## Module order
 
 `exception` → `time`, `number` → `appender` → `log` → `metrics` → `system`, each module only uses
-the ones before it. `appender` is the wire layer: the message types, the channel (`SENDER`) and the
-app/host stamped on every message (`CONTEXT`); it knows nothing about `Action` or `Metrics`, which
-convert themselves into messages. `Severity` lives in `exception`.
+the ones before it. `appender` is the sink contract: the `Appender` trait and the wire message types; it knows nothing
+about `Action` or `Metrics`, which convert themselves into messages. The producer side lives in `log`:
+the channel (`SENDER`) and the app/host stamped on every message (`APP_INFO`). `Severity` lives in `exception`.
 `system` only wires them together.
 
 ## Lifecycle
@@ -276,7 +276,7 @@ time-ordered, which is what makes them usable as a sort key and as a gcloud trac
 built into a fixed 20-byte buffer with no formatting machinery.
 
 The id stays that buffer (`id_generator::Id`, `Copy`) for the life of the action and only becomes a
-`String` in the message. The in-flight dump and the thread dump's signal handler read it while the
+`String` in the message. The in-flight dump reads it while the
 action is mutably borrowed, which a copy outside the action allows and a heap string does not.
 
 ### Locally produced metadata is borrowed, scalar context values are inline

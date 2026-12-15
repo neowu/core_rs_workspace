@@ -49,14 +49,14 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
 }
 
 #[derive(Default)]
-struct FieldAttrs<'a> {
-    range: Option<&'a Attribute>,
-    length: Option<&'a Attribute>,
-    not_blank: Option<&'a Attribute>,
+pub(crate) struct FieldAttrs<'a> {
+    pub(crate) range: Option<&'a Attribute>,
+    pub(crate) length: Option<&'a Attribute>,
+    pub(crate) not_blank: Option<&'a Attribute>,
     validate: Option<&'a Attribute>,
 }
 
-fn parse_field_attrs(field: &Field) -> Result<FieldAttrs<'_>> {
+pub(crate) fn parse_field_attrs(field: &Field) -> Result<FieldAttrs<'_>> {
     let mut attrs = FieldAttrs::default();
     for attr in &field.attrs {
         let path = attr.path();
@@ -105,12 +105,12 @@ fn build_field_validators(field: &Field) -> Result<Vec<TokenStream>> {
     Ok(body)
 }
 
-struct Bounds {
-    min: Option<LitInt>,
-    max: Option<LitInt>,
+pub(crate) struct Bounds {
+    pub(crate) min: Option<LitInt>,
+    pub(crate) max: Option<LitInt>,
 }
 
-fn parse_bounds(attr: &Attribute, non_negative: bool) -> Result<Bounds> {
+pub(crate) fn parse_bounds(attr: &Attribute, non_negative: bool) -> Result<Bounds> {
     let mut bounds = Bounds { min: None, max: None };
     for meta in attr.parse_args_with(Punctuated::<MetaNameValue, Token![,]>::parse_terminated)? {
         let slot = if meta.path.is_ident("min") {

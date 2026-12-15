@@ -25,6 +25,9 @@ zstd compressed; key and payload are written into the batch as byte slices, with
 
 ## Consumer
 
+`MessageConsumer` starts by `System::start_service(|token| consumer.start(state, token))`; `System::add_api(consumer.api())`
+lists the topics of its handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement `ApiType`.
+
 - Poll a batch until `poll_max_records`, `poll_max_wait_time`, or shutdown; group by topic, run each
   topic's handler in its own task, wait for all, then commit the consumed offsets (at-least-once).
   One `poll` returns up to `poll_max_records` (`max.poll.records`) of what is already fetched, and

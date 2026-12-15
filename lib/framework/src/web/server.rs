@@ -22,10 +22,13 @@ use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::console;
+use crate::context;
 use crate::exception::Exception;
 use crate::log;
 use crate::metrics::Counter;
 use crate::metrics::Metrics;
+use crate::stats;
 use crate::web::CLIENT;
 use crate::web::REF_ID;
 use crate::web::X_FORWARDED_PROTO;
@@ -80,8 +83,8 @@ impl HttpServer {
     }
 
     /// Peak active handlers (excluding health checks and response body streaming) and open sse streams
-    /// between collections.
-    pub fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
+    /// between collections, added by `System::add_metrics`.
+    pub(crate) fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
         let counter = Arc::clone(&self.counter);
         let sse_counter = Arc::clone(&self.sse_counter);
         move |metrics| {
@@ -90,7 +93,7 @@ impl HttpServer {
         }
     }
 
-    pub async fn start(self, router: Router, shutdown_signal: CancellationToken) {
+    pub(crate) async fn start(self, router: Router, shutdown_signal: CancellationToken) {
         let listener = TcpListener::bind(&self.config.bind_address).await.expect("failed to bind address");
         self.start_with_listener(listener, router, shutdown_signal).await;
     }
@@ -306,14 +309,18 @@ mod tests {
     use http::HeaderValue;
 
     use super::*;
-    use crate::web::diagnostic;
+
+    async fn sys(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+        Ok(Response::empty())
+    }
 
     #[tokio::test]
     #[should_panic(expected = "/_sys/ routes must be served on loopback")]
     async fn sys_routes_on_non_loopback() {
         let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
         let server = HttpServer::new(HttpServerConfig::default());
-        server.start_with_listener(listener, diagnostic::routes(), CancellationToken::new()).await;
+        let router = Router::state(Arc::new(())).route(Method::GET, "/_sys/test", sys).into();
+        server.start_with_listener(listener, router, CancellationToken::new()).await;
     }
 
     #[test]

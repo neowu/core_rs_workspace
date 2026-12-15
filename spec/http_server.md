@@ -140,14 +140,15 @@ extractors, per request handler clones and a tower middleware stack the framewor
   `max_forwarded_ips = 0` uses the peer address. Never resolves DNS.
 - `client_ip` is for logging / business use only, never for access control.
 - `/_sys/` is reserved for operation endpoints, the underscore keeps it from colliding with app paths (`PUT /_sys/job/trigger`, `GET /_sys/action` see
-  [action_inflight.md](action_inflight.md), `GET /_sys/thread` see [thread_dump.md](thread_dump.md), `GET /_sys/stats` see [metrics.md](metrics.md), `GET /_sys/runtime` see [runtime.md](runtime.md)). They
-  have no access control of their own: the app serves them from a second `HttpServer` bound to loopback
+  [action_inflight.md](action_inflight.md), `GET /_sys/thread` see [thread_dump.md](thread_dump.md), `GET /_sys/stats` see [metrics.md](metrics.md), `GET /_sys/runtime` see [runtime.md](runtime.md), `GET /_sys/api` see [api_definition.md](api_definition.md)). They
+  have no access control of their own: `System` always serves them from a second `HttpServer` bound to loopback
   (`127.0.0.1:8081`), never merged into the app router. Isolation is the listener, not a per request check,
   so nothing depends on peer address or `x-forwarded-for` and the app server pays nothing. Operation calls
   come from the same host or `kubectl port-forward`, which connects inside the pod network namespace; other
   pods and the ingress cannot reach the port. Anything else on loopback can (a sidecar in the same pod).
   App operation endpoints (`/operation/..`, e.g. a manual migration, plain routes or `#[api]`) go on the same
-  server, merged with the sys routes; keeping them off the app router is the app's job.
+  server, added by `System::add_sys_routes` (it binds in `System::run`, see [api_definition.md](api_definition.md)); keeping them off the app router is the app's job, and an `#[api]`
+  service there is internal and not listed by `/_sys/api`.
 - `HttpServer` panics at start if its router has a route under `/_sys/` and the listener is not loopback, so
   a sys route merged into the app router fails at boot, not per request. Chosen over a separate router type
   and start method: one `Router` / `HttpServer::start` api, and apps add their own routes to the sys server.

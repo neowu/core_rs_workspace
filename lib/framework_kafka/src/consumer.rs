@@ -19,6 +19,9 @@ use confluent_kafka::consumer::ConsumerRecord;
 use confluent_kafka::consumer::KafkaConsumer;
 use confluent_kafka::consumer::OffsetCommitCallback;
 use confluent_kafka::consumer::offset_commit_callback;
+use framework::api::ApiDefinition;
+use framework::api::ApiType;
+use framework::api::TypeRefFn;
 use framework::console;
 use framework::context;
 use framework::exception;
@@ -79,6 +82,7 @@ pub struct MessageConsumer<S> {
     bootstrap_servers: String,
     config: KafkaConsumerConfig,
     handlers: HashMap<&'static str, MessageHandler<S>>,
+    types: Vec<(&'static str, TypeRefFn)>,
     poll_max_wait_time: Duration,
     poll_max_records: usize,
     counter: Arc<Counter>,
@@ -107,6 +111,7 @@ where
             bootstrap_servers,
             config: KafkaConsumerConfig::new(&props).expect("failed to create consumer config"),
             handlers: HashMap::new(),
+            types: Vec::new(),
             poll_max_wait_time: config.poll_max_wait_time,
             poll_max_records: config.poll_max_records,
             counter: Arc::default(),
@@ -114,10 +119,19 @@ where
         }
     }
 
-    pub fn metrics(&self) -> impl Fn(&mut Metrics) + use<S> {
+    /// Peak in-flight handlers of this consumer between collections, added by `System::add_metrics`.
+    pub fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
         let counter = Arc::clone(&self.counter);
-        move |metrics| {
-            metrics.add_stat("active_message_handlers", counter.max() as u64);
+        move |metrics| metrics.add_stat("active_message_handlers", counter.max() as u64)
+    }
+
+    /// The topics of the handlers added so far, added by `System::add_api`.
+    pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
+        let types = self.types.clone();
+        move |api| {
+            for (topic, r#type) in types {
+                api.add_consumer(topic, r#type);
+            }
         }
     }
 
@@ -125,10 +139,11 @@ where
     where
         H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
         Fut: Future<Output = Result<(), Exception>> + Send + 'static,
-        M: DeserializeOwned + Send + 'static,
+        M: ApiType + DeserializeOwned + Send + 'static,
         S: Clone + Send + Sync + 'static,
     {
         let topic = topic.name;
+        self.types.push((topic, M::type_ref));
         let counter = Arc::clone(&self.counter);
         let semaphore = Arc::clone(&self.semaphore);
         let wrapper: MessageHandler<S> = Box::new(move |state: S, messages: Vec<Record>| {
@@ -142,9 +157,10 @@ where
     where
         H: Fn(S, Vec<Message<M>>) -> Fut + Copy + Send + Sync + 'static,
         Fut: Future<Output = Result<(), Exception>> + Send + 'static,
-        M: DeserializeOwned + Send + 'static,
+        M: ApiType + DeserializeOwned + Send + 'static,
     {
         let topic = topic.name;
+        self.types.push((topic, M::type_ref));
         let counter = Arc::clone(&self.counter);
         let semaphore = Arc::clone(&self.semaphore);
         let wrapper: MessageHandler<S> = Box::new(move |state: S, messages: Vec<Record>| {

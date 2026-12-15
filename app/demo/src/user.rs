@@ -1,4 +1,5 @@
 use framework::exception::Exception;
+use framework_macro::ApiType;
 use framework_macro::Entity;
 use framework_macro::Validate;
 use framework_macro::api;
@@ -26,7 +27,7 @@ struct User {
     created_date: Timestamp,
 }
 
-#[derive(Debug, Deserialize, Serialize, Validate)]
+#[derive(Debug, Deserialize, Serialize, Validate, ApiType)]
 pub struct CreateUserRequest {
     #[not_blank]
     pub name: String,
@@ -34,13 +35,13 @@ pub struct CreateUserRequest {
     pub rating: Option<i32>,
 }
 
-#[derive(Debug, Deserialize, Serialize, Validate)]
+#[derive(Debug, Deserialize, Serialize, Validate, ApiType)]
 pub struct GetUserByNameRequest {
     #[not_blank]
     pub name: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, ApiType)]
 pub struct GetUserResponse {
     id: Uuid,
     name: String,
@@ -48,7 +49,7 @@ pub struct GetUserResponse {
     tags: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize, Validate)]
+#[derive(Debug, Deserialize, Serialize, Validate, ApiType)]
 pub struct UpdateUserRequest {
     pub id: Uuid,
     pub rating: Option<i32>,

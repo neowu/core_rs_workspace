@@ -27,6 +27,8 @@ use crate::http::TEXT_EVENT_STREAM;
 use crate::http::TEXT_HTML;
 use crate::http::TEXT_PLAIN;
 use crate::json;
+use crate::log;
+use crate::stats;
 use crate::validate::error_code::VALIDATION_ERROR;
 use crate::web::error_code;
 use crate::web::sse::SseBody;
@@ -226,6 +228,7 @@ mod tests {
     use http_body_util::BodyExt as _;
 
     use super::*;
+    use crate::exception;
 
     #[tokio::test]
     async fn json() {

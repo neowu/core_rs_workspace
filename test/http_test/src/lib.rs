@@ -11,6 +11,7 @@ use framework::system::CancellationToken;
 use framework::web::router::Router;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
+use framework_macro::ApiType;
 use framework_macro::Validate;
 use serde::Deserialize;
 use serde::Serialize;
@@ -19,13 +20,13 @@ use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use tokio::time::timeout;
 
-#[derive(Debug, Serialize, Deserialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate, ApiType)]
 pub struct GreetRequest {
     #[not_blank]
     pub name: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ApiType)]
 pub struct GreetResponse {
     pub greeting: String,
 }

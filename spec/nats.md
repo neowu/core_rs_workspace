@@ -12,6 +12,12 @@ Code: [`framework_nats/src/service.rs`](../lib/framework_nats/src/service.rs),
 need (connection handle, stream / consumer setup), so apps, tests and `nats_api` generated code
 depend on `framework_nats` alone.
 
+### Consumers start as a service of `System`
+
+`Consumer` / `BatchConsumer` start by `System::start_service(|token| consumer.start(state, token))`;
+`System::add_api(consumer.api())` lists the subjects of their handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement
+`ApiType`.
+
 ### The task name is the subject
 
 `Service` and `Consumer` each own a `TaskExecutor`, and spawn every request / message under the

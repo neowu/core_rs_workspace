@@ -6,10 +6,8 @@ use framework::load_config;
 use framework::schedule::Scheduler;
 use framework::system::DefaultEnv;
 use framework::system::System;
-use framework::task::start_executor;
 use framework::time::Offset;
 use framework::time::SignedDuration;
-use framework::web::diagnostic;
 use framework::web::router::Router;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
@@ -20,6 +18,7 @@ use serde::Deserialize;
 use crate::job::demo_job;
 
 mod job;
+mod operation;
 pub mod user;
 mod web;
 
@@ -40,10 +39,9 @@ pub struct AppConfig {
 pub async fn run() {
     let config: AppConfig = load_config!("assets/conf.json");
 
-    let mut system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
-    let executor = start_executor();
-
-    system.add_metrics(executor.metrics());
+    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    // let system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
+    let mut system = system.start_logger(ConsoleAppender);
 
     let db = Database::new(DbConfig {
         uri: config.db_url,
@@ -56,25 +54,15 @@ pub async fn run() {
 
     let state: &'static AppState = Box::leak(Box::new(AppState { db }));
 
+    system.add_sys_routes(operation::routes());
+
     let mut scheduler = Scheduler::new(Offset::new(8, 0));
     scheduler.schedule_fixed_rate("demo", demo_job, SignedDuration::from_hours(1));
+    system.start_scheduler(scheduler, state);
+
     let app = Router::new().merge(user::web::routes(state)).merge(web::routes());
-    let sys = Router::new().merge(scheduler.routes(state)).merge(diagnostic::routes());
-
     let http_server = HttpServer::new(HttpServerConfig { shutdown_delay: Duration::ZERO, ..Default::default() });
-    system.add_metrics(http_server.metrics());
+    system.start_http_server(http_server, app);
 
-    // let system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
-    let system = system.start_logger(ConsoleAppender);
-
-    system.start_service(|token| scheduler.start(state, token));
-    system.start_service(|token| http_server.start(app, token));
-    system.start_service(|token| {
-        HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
-            .start(sys, token)
-    });
-
-    system.wait().await;
-    executor.shutdown(Duration::from_secs(15)).await;
-    system.shutdown_logger().await;
+    system.run().await;
 }

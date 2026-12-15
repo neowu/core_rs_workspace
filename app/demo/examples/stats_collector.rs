@@ -6,15 +6,11 @@ use framework::console;
 use framework::spawn_action;
 use framework::system::DefaultEnv;
 use framework::system::System;
-use framework::task::start_executor;
 use tokio::time;
 
 #[tokio::main]
 async fn main() {
-    let mut system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
-
-    let executor = start_executor();
-    system.add_metrics(executor.metrics());
+    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
 
     let system = system.start_logger(ConsoleAppender);
 
@@ -26,7 +22,5 @@ async fn main() {
         });
     }
 
-    system.wait().await;
-    executor.shutdown(Duration::from_secs(15)).await;
-    system.shutdown_logger().await;
+    system.run().await;
 }

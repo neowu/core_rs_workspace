@@ -3,6 +3,7 @@ use std::sync::Arc;
 use framework::exception::Exception;
 use framework::system::CancellationToken;
 use framework_kafka::consumer::Message;
+use framework_macro::ApiType;
 use framework_macro::integration_test;
 use kafka_test::AppState;
 use kafka_test::consumer;
@@ -12,12 +13,12 @@ use serde::Deserialize;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, ApiType)]
 struct TestMessage {
     value: String,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, ApiType)]
 struct TestMessage2 {
     value: i32,
 }

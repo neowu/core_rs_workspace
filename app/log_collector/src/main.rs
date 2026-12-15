@@ -3,7 +3,6 @@ use std::sync::Arc;
 use framework::load_config;
 use framework::system::DefaultEnv;
 use framework::system::System;
-use framework::web::diagnostic;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
 use framework_kafka::Topic;
@@ -40,7 +39,9 @@ struct Topics {
 async fn main() {
     let config: AppConfig = load_config!("assets/conf.json");
 
-    let mut system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let mut system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
+
     let state = Arc::new(AppState {
         topics: Topics { event: Topic::new("event-v2") },
         producer: Producer::new(config.kafka_uri),
@@ -48,17 +49,7 @@ async fn main() {
 
     let app = web::routes(state);
     let http_server = HttpServer::new(HttpServerConfig::default());
-    system.add_metrics(http_server.metrics());
+    system.start_http_server(http_server, app);
 
-    let system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
-
-    system.start_service(|token| http_server.start(app, token));
-
-    system.start_service(|token| {
-        HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
-            .start(diagnostic::routes(), token)
-    });
-
-    system.wait().await;
-    system.shutdown_logger().await;
+    system.run().await;
 }

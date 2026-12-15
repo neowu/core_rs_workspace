@@ -10,11 +10,12 @@ use std::time::Instant;
 use tokio::runtime::Handle;
 use tokio::time::sleep;
 
-use crate::cgroup::container_cpu_max;
-use crate::cgroup::container_cpu_time;
-use crate::cgroup::container_mem_max;
-use crate::cgroup::container_mem_used;
+use crate::runtime::cgroup::container_cpu_max;
+use crate::runtime::cgroup::container_cpu_time;
+use crate::runtime::cgroup::container_mem_max;
+use crate::runtime::cgroup::container_mem_used;
 
+pub(crate) mod cgroup;
 pub(crate) mod thread;
 
 const CPU_SAMPLE: Duration = Duration::from_millis(100);

@@ -12,15 +12,13 @@ use framework::system::System;
 use framework::time::DateTime;
 use framework::time::Offset;
 use framework::time::SignedDuration;
-use framework::web::server::HttpServer;
-use framework::web::server::HttpServerConfig;
 use tokio::time::sleep;
 
 struct State;
 
 #[tokio::main]
 pub async fn main() {
-    let system = System::init(env!("CARGO_BIN_NAME"), DefaultEnv).await.start_logger(ConsoleAppender);
+    let mut system = System::init(env!("CARGO_BIN_NAME"), DefaultEnv).await.start_logger(ConsoleAppender);
 
     let state = Arc::new(State {});
 
@@ -32,15 +30,9 @@ pub async fn main() {
         daily_job,
         DateTime::now().add_duration(SignedDuration::from_secs(5)).expect("value must be valid").time(),
     );
-    let sys = scheduler.routes(Arc::clone(&state));
-    system.start_service(|token| scheduler.start(state, token));
+    system.start_scheduler(scheduler, state);
 
-    let http_server =
-        HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() });
-    system.start_service(|token| http_server.start(sys, token));
-
-    system.wait().await;
-    system.shutdown_logger().await;
+    system.run().await;
 }
 
 async fn job(_state: Arc<State>, context: JobContext) -> Result<(), Exception> {

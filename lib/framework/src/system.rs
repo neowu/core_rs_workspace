@@ -1,37 +1,55 @@
+use std::mem;
 use std::panic;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
 
-use futures::future::join_all;
+use tokio::net::TcpListener;
 use tokio::signal;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-pub use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::api::ApiDefinition;
 use crate::appender::Appender;
-use crate::appender::CONTEXT;
-use crate::appender::Context;
-use crate::appender::Message;
-use crate::appender::SENDER;
+use crate::console;
+use crate::log::APP_INFO;
+use crate::log::AppInfo;
+use crate::log::Message;
+use crate::log::SENDER;
+use crate::metrics::Collector;
 use crate::metrics::Metrics;
 use crate::metrics::MetricsCollector;
 use crate::network::hostname;
+use crate::schedule::Scheduler;
+use crate::task;
+use crate::web::router::Router;
+use crate::web::server::HttpServer;
+use crate::web::server::HttpServerConfig;
+
+pub mod diagnostic;
+
+pub use tokio_util::sync::CancellationToken;
 
 pub struct System<S = Init> {
     token: CancellationToken,
     tracker: TaskTracker,
     daemon_token: CancellationToken,
+    // what the app serves and consumes, added as it starts and read by `GET /_sys/api`
+    api: Arc<Mutex<ApiDefinition>>,
+    // collected until `run` starts the collector daemon, as what has metrics is often built after `start_logger`
+    collectors: Vec<Collector>,
+    // routes collected until `run` binds the sys server
+    sys_router: Router,
     state: S,
 }
 
-/// Setup phase, metrics can be added, nothing is running yet.
-pub struct Init {
-    // created on the first add_metrics, moved into the collector daemon by start_appender
-    collector: Option<MetricsCollector>,
-}
+/// Setup phase, nothing is running yet.
+pub struct Init;
 
 /// Running phase, the appender daemon owns the channel, services can start.
 pub struct Running {
-    daemon_handles: Vec<JoinHandle<()>>,
+    appender_handle: JoinHandle<()>,
 }
 
 /// Resolves the host name from the runtime env, as the os hostname says nothing on managed platforms (gcloud run
@@ -54,7 +72,7 @@ impl System<Init> {
         let host = env.host().await;
 
         let token = CancellationToken::new();
-        let _result = CONTEXT.set(Context { app, host });
+        let _result = APP_INFO.set(AppInfo { app, host });
 
         listen_shutdown_signal(token.clone());
 
@@ -62,29 +80,21 @@ impl System<Init> {
             token,
             tracker: TaskTracker::new(),
             daemon_token: CancellationToken::new(),
-            state: Init { collector: None },
+            api: Arc::new(Mutex::new(ApiDefinition::new(app))),
+            collectors: vec![Box::new(task::executor().metrics())],
+            sys_router: Router::default(),
+            state: Init,
         }
-    }
-
-    pub fn add_metrics(&mut self, metrics: impl Fn(&mut Metrics) + Send + 'static) {
-        self.state.collector.get_or_insert_with(MetricsCollector::new).add(metrics);
     }
 
     pub fn start_logger(self, appender: impl Appender) -> System<Running> {
-        let System { token, tracker, daemon_token, state: Init { collector } } = self;
-
-        let mut daemon_handles = Vec::new();
+        let System { token, tracker, daemon_token, api, collectors, sys_router, state: Init } = self;
 
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        SENDER.set(sender.clone()).unwrap_or_else(|_| panic!("appender can only start once"));
-
-        // the collector is the only other sender, nothing is spawned when no metrics were added
-        if let Some(collector) = collector {
-            daemon_handles.push(tokio::spawn(collector.start(daemon_token.clone(), sender)));
-        }
+        SENDER.set(sender).unwrap_or_else(|_| panic!("appender can only start once"));
 
         let appender_token = daemon_token.clone();
-        daemon_handles.push(tokio::spawn(async move {
+        let appender_handle = tokio::spawn(async move {
             let mut draining = false;
             loop {
                 tokio::select! {
@@ -102,13 +112,51 @@ impl System<Init> {
             }
             appender.flush().await;
             console!("appender stopped");
-        }));
+        });
 
-        System { token, tracker, daemon_token, state: Running { daemon_handles } }
+        System { token, tracker, daemon_token, api, collectors, sys_router, state: Running { appender_handle } }
+    }
+}
+
+impl<S> System<S> {
+    /// Adds stats to the metrics record, e.g. of a db pool or a consumer; whoever owns the stats defines the keys
+    /// and whether they are counted per instance or process-wide, see spec/metrics.md.
+    pub fn add_metrics(&mut self, metrics: impl Fn(&mut Metrics) + Send + 'static) {
+        self.collectors.push(Box::new(metrics));
+    }
+
+    /// Adds what the app chooses to list in `GET /_sys/api`, e.g. `consumer.api()`, see spec/api_definition.md.
+    pub fn add_api(&mut self, api: impl FnOnce(&mut ApiDefinition)) {
+        api(&mut self.api.lock().unwrap());
+    }
+
+    /// Adds routes to the sys server, which `run` binds on loopback with the sys routes, e.g. `scheduler.routes()`
+    /// or internal ops routes of the app, see spec/api_definition.md.
+    pub fn add_sys_routes(&mut self, router: impl Into<Router>) {
+        self.sys_router = mem::take(&mut self.sys_router).merge(router);
     }
 }
 
 impl System<Running> {
+    /// Starts the http server with its metrics and the `#[api]` services of the router listed in `GET /_sys/api`.
+    pub fn start_http_server(&mut self, server: HttpServer, router: Router) {
+        self.add_metrics(server.metrics());
+        self.add_api(router.api());
+        self.start_service(|token| server.start(router, token));
+    }
+
+    /// Starts the scheduler with its jobs listed in `GET /_sys/api` and its trigger route on the sys server.
+    pub fn start_scheduler<T>(&mut self, scheduler: Scheduler<T>, state: T)
+    where
+        T: Clone + Send + Sync + 'static,
+    {
+        self.add_api(scheduler.api());
+        self.add_sys_routes(scheduler.routes(state.clone()));
+        self.start_service(|token| scheduler.start(state, token));
+    }
+
+    /// Starts anything else, or a server / scheduler wired by hand, e.g. `consumer.start(state, token)`;
+    /// its metrics, api and sys routes are added apart.
     pub fn start_service<T, F>(&self, task: T)
     where
         T: FnOnce(CancellationToken) -> F,
@@ -117,19 +165,42 @@ impl System<Running> {
         self.tracker.spawn(task(self.token.clone()));
     }
 
-    pub async fn wait(&self) {
+    /// Starts the metrics collector and the sys server on loopback, waits until every service stops on shutdown,
+    /// then calls `shutdown`.
+    pub async fn run(mut self) {
+        let collector = MetricsCollector::new(mem::take(&mut self.collectors));
+        let sender = SENDER.get().expect("sender is set by start_logger").clone();
+        let collector_handle = tokio::spawn(collector.start(self.daemon_token.clone(), sender));
+
+        let router = mem::take(&mut self.sys_router)
+            .merge(diagnostic::routes())
+            .merge(diagnostic::api_routes(Arc::clone(&self.api)));
+        // the port is taken by another process of the host in dev, e.g. an example beside the app, which runs without
+        match TcpListener::bind("127.0.0.1:8081").await {
+            Ok(listener) => {
+                let server = HttpServer::new(HttpServerConfig::default());
+                self.start_service(|token| server.start_with_listener(listener, router, token));
+            }
+            Err(error) => console!("WARN sys server not started, failed to bind 127.0.0.1:8081, error={error}"),
+        }
         self.tracker.close();
         self.tracker.wait().await;
+        self.shutdown().await;
+        // stopped by `shutdown`, which cancels the daemon token
+        let _result = collector_handle.await;
     }
 
-    pub async fn shutdown_logger(self) {
+    /// The end of an app without services, e.g. a script; `run` calls it for a server.
+    /// Gives the `spawn_action!` tasks 15s to finish, then flushes the logger, so what they log is not lost.
+    pub async fn shutdown(self) {
+        task::executor().shutdown(Duration::from_secs(15)).await;
         self.daemon_token.cancel();
-        join_all(self.state.daemon_handles).await;
+        let _result = self.state.appender_handle.await;
     }
 }
 
 pub fn app() -> Option<&'static str> {
-    CONTEXT.get().map(|context| context.app)
+    APP_INFO.get().map(|info| info.app)
 }
 
 fn listen_shutdown_signal(token: CancellationToken) {

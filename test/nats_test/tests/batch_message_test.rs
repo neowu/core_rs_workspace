@@ -3,6 +3,7 @@ use std::sync::Arc;
 use framework::exception::Exception;
 use framework::log;
 use framework::system::CancellationToken;
+use framework_macro::ApiType;
 use framework_macro::integration_test;
 use framework_nats::Subject;
 use framework_nats::consumer::BatchConsumer;
@@ -19,7 +20,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, ApiType)]
 struct TestMessage {
     value: i32,
 }

@@ -10,9 +10,11 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
 use tokio::time;
 
+use crate::exception;
 use crate::exception::Exception;
 use crate::metrics::Counter;
 use crate::metrics::CounterGuard;
+use crate::warn;
 
 mod error_code {
     use crate::exception::ErrorCode;

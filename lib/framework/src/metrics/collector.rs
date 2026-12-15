@@ -10,21 +10,22 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
-use crate::appender::Message;
-use crate::cgroup::container_cpu_max;
-use crate::cgroup::container_cpu_time;
-use crate::cgroup::container_mem_max;
-use crate::cgroup::container_mem_used;
-use crate::cgroup::page_size;
+use crate::console;
 use crate::exception::Severity;
+use crate::log::Message;
 use crate::log::id_generator;
 use crate::metrics::Metrics;
 use crate::metrics::error_code;
 use crate::number::parse_u64;
+use crate::runtime::cgroup::container_cpu_max;
+use crate::runtime::cgroup::container_cpu_time;
+use crate::runtime::cgroup::container_mem_max;
+use crate::runtime::cgroup::container_mem_used;
+use crate::runtime::cgroup::page_size;
 use crate::time::DateTime;
 use crate::write_str;
 
-type Collector = Box<dyn Fn(&mut Metrics) + Send>;
+pub(crate) type Collector = Box<dyn Fn(&mut Metrics) + Send>;
 
 // stats of the latest record, for `GET /_sys/stats`. the endpoint cannot run the collectors itself,
 // reading a stat resets its window (cpu time delta, `Counter::max()`) and would take it from the record
@@ -46,8 +47,7 @@ fn publish(metrics: &Metrics) {
 pub(crate) fn dump() -> String {
     let latest = LATEST.lock().unwrap();
     let Some(timestamp) = latest.timestamp else {
-        return "no metrics collected, records start 5s after System::start_logger if System::add_metrics was called\n"
-            .to_owned();
+        return "no metrics collected, records start 5s after System::run\n".to_owned();
     };
     let mut dump = format!("date={}\n", timestamp.to_rfc3339());
     for (key, value) in &latest.stats {
@@ -64,7 +64,7 @@ pub(crate) struct MetricsCollector {
 }
 
 impl MetricsCollector {
-    pub(crate) fn new() -> MetricsCollector {
+    pub(crate) fn new(collectors: Vec<Collector>) -> MetricsCollector {
         let now = Instant::now();
         let cpu_stats = if let Some(clock_ticks) = clock_ticks()
             && let Some(container_cpu_time) = container_cpu_time()
@@ -95,11 +95,7 @@ impl MetricsCollector {
             RuntimeStats { previous_wall_time: now, previous_busy_time: runtime_busy_time(&metrics), metrics }
         });
 
-        MetricsCollector { cpu_stats, mem_stats, runtime_stats, collectors: Vec::new() }
-    }
-
-    pub(crate) fn add(&mut self, collector: impl Fn(&mut Metrics) + Send + 'static) {
-        self.collectors.push(Box::new(collector));
+        MetricsCollector { cpu_stats, mem_stats, runtime_stats, collectors }
     }
 
     pub(crate) async fn start(mut self, shutdown_signal: CancellationToken, sender: UnboundedSender<Message>) {
@@ -292,6 +288,7 @@ fn process_cpu_time(clock_ticks: u64) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use crate::metrics::collector::Collector;
     use crate::metrics::collector::MetricsCollector;
     use crate::metrics::collector::dump;
     use crate::metrics::collector::publish;
@@ -300,8 +297,8 @@ mod tests {
     fn dump_latest_record() {
         assert!(dump().starts_with("no metrics collected"), "dump={}", dump());
 
-        let mut collector = MetricsCollector::new();
-        collector.add(|metrics| metrics.add_stat("active_tests", 3));
+        let active_tests: Collector = Box::new(|metrics| metrics.add_stat("active_tests", 3));
+        let mut collector = MetricsCollector::new(vec![active_tests]);
         publish(&collector.collect_metrics());
         let dump = dump();
         assert!(dump.starts_with("date="), "dump={dump}");

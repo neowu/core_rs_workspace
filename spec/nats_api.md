@@ -10,8 +10,11 @@ Code: [`framework_macro/src/nats_api.rs`](../lib/framework_macro/src/nats_api.rs
 `#[nats_api]` on a trait generates both sides of one NATS request/reply contract:
 
 - server: a provided `service(nats_client, Arc<Self>, ServiceConfig) -> Service` that registers
-  every method on its subject via `Service::__add_handler`.
+  every method on its subject via `Service::__add_handler`. It starts by `System::start_service`,
+  `System::add_api(service.api())` adds it to what `GET /_sys/api` lists.
 - client: `{Trait}Client` wrapping `ServiceClient`, implementing the same trait via `request`.
+- definition: a provided `service_definition(&mut TypeRegistry) -> ServiceDefinition`, request and response
+  types must implement `ApiType`, see [`api_definition.md`](api_definition.md).
 
 Method rules, enforced at expansion time:
 
@@ -19,7 +22,7 @@ Method rules, enforced at expansion time:
 - `Req` must implement `Validator`, the handler validates it before calling the method, see
   [`validate.md`](validate.md#api-request).
 - `#[subject = "..."]` (or `#[subject("...")]`) is required.
-- `service` is reserved.
+- `service` and `service_definition` are reserved.
 
 `async fn` is rewritten to `fn -> impl Future<Output = ...> + Send`, same as `#[api]`.
 

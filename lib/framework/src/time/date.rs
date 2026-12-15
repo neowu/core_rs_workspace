@@ -11,6 +11,7 @@ use serde::Serializer;
 use serde::de;
 use time::macros::format_description;
 
+use crate::exception;
 use crate::exception::Exception;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -14,6 +14,7 @@ mod field_name;
 mod file_length;
 mod item_order;
 mod lexer;
+mod macro_use;
 mod multiline_string;
 mod nesting;
 mod probe;

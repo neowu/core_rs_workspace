@@ -53,7 +53,7 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
             .await;
 
             // flushes the action log before the assertion below fails the test
-            let _result = system.shutdown_logger().await;
+            let _result = system.shutdown().await;
 
             if let Err(e) = result {
                 panic!("{} failed, error={e}", #name);

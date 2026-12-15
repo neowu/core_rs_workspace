@@ -14,6 +14,7 @@ use serde::ser;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use crate::exception;
 use crate::exception::Exception;
 use crate::time::Date;
 use crate::time::Offset;

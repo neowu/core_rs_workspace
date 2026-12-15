@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
+use framework::api::ApiDefinition;
 use framework::exception::Exception;
+use framework::json::to_json;
 use framework::log;
 use framework::system::CancellationToken;
+use framework_macro::ApiType;
 use framework_macro::integration_test;
 use framework_nats::Subject;
 use framework_nats::consumer::Consumer;
@@ -19,12 +22,12 @@ use serde::Deserialize;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, ApiType)]
 struct TestMessage {
     value: String,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, ApiType)]
 struct TestMessage2 {
     value: i32,
 }
@@ -46,6 +49,13 @@ async fn single_message() -> Result<(), Exception> {
     let mut consumer = Consumer::new(client.clone(), STREAM, durable, ConsumerConfig::default());
     consumer.add_handler(&subject_1, test_message_handler);
     consumer.add_handler(&subject_2, test_message_handler_2);
+
+    // what `System::add_api` adds to `/_sys/api`
+    let mut api = ApiDefinition::new(env!("CARGO_PKG_NAME"));
+    consumer.api()(&mut api);
+    let api = to_json(&api)?;
+    assert!(api.contains(r#"{"topic":"nats_test.2","type":{"kind":"ref","name":"TestMessage2"}}"#), "api={api}");
+
     let consumer =
         tokio::spawn(consumer.start(AppState { semaphore: Arc::clone(&semaphore) }, shutdown_signal.clone()));
 

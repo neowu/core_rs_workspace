@@ -7,9 +7,8 @@ edition.workspace = true
 doctest = false
 
 [dependencies]
-framework.workspace = true
-
 async-nats = "0"
+framework.workspace = true
 futures.workspace = true
 serde.workspace = true
 tokio.workspace = true

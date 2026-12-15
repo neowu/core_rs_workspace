@@ -9,6 +9,7 @@ doctest = false
 [dependencies]
 backtrace = "0"
 bytes.workspace = true
+framework_macro.workspace = true
 futures.workspace = true
 http.workspace = true
 http-body = "1"
@@ -31,6 +32,7 @@ tokio.workspace = true
 tokio-rustls = "0"
 tokio-stream = "0"
 tokio-util = { workspace = true, features = ["io", "rt"] }
+uuid.workspace = true
 
 # dependency-only, for their compile time max level features; see spec/third_party_instrumentation.md
 log = { version = "0", features = ["release_max_level_off"] }

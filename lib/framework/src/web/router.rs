@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use http::Method;
 
+use crate::api::ApiDefinition;
+use crate::api::ServiceDefinitionFn;
 use crate::exception::Exception;
 use crate::web::file;
 use crate::web::request::Request;
@@ -99,6 +101,8 @@ impl Routes {
 #[derive(Default)]
 pub struct Router {
     pub(crate) routes: Routes,
+    // `#[api]` services routed here, added to the api definition by `api`
+    services: Vec<ServiceDefinitionFn>,
 }
 
 impl Router {
@@ -113,7 +117,7 @@ impl Router {
     where
         S: Send + Sync + 'static,
     {
-        StateRouter { state, routes: Vec::new(), interceptors: Vec::new() }
+        StateRouter { state, routes: Vec::new(), interceptors: Vec::new(), services: Vec::new() }
     }
 
     /// Serves files under `root` for GET / HEAD requests whose path starts with `prefix`,
@@ -139,6 +143,7 @@ impl Router {
     #[must_use]
     pub fn merge(mut self, other: impl Into<Router>) -> Router {
         let other = other.into();
+        self.services.extend(other.services);
         for (path, routes) in other.routes.exact {
             for (method, route) in routes {
                 self.routes.add(method, path, route);
@@ -151,6 +156,16 @@ impl Router {
         }
         self
     }
+
+    /// The `#[api]` services routed here, added by `System::add_api`.
+    pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
+        let services = self.services.clone();
+        move |api| {
+            for service in services {
+                api.add_service(service);
+            }
+        }
+    }
 }
 
 /// Registers handlers sharing one state, see `Router::state`.
@@ -158,6 +173,7 @@ pub struct StateRouter<S> {
     state: Arc<S>,
     routes: Vec<StateRoute<S>>,
     interceptors: Vec<Interceptor<S>>,
+    services: Vec<ServiceDefinitionFn>,
 }
 
 struct StateRoute<S> {
@@ -180,7 +196,7 @@ impl<S> From<StateRouter<S>> for Router {
                 routes.add(method, path, route);
             }
         }
-        Router { routes }
+        Router { routes, services: router.services }
     }
 }
 
@@ -208,6 +224,14 @@ where
     {
         let name = type_name_of_val(&handler);
         self.__route(method, path, name, handler)
+    }
+
+    // used by #[api], marks the service as routed
+    #[doc(hidden)]
+    #[must_use]
+    pub fn __service(mut self, definition: ServiceDefinitionFn) -> StateRouter<S> {
+        self.services.push(definition);
+        self
     }
 
     // used by #[api], the handler is a closure, its type name is not meaningful as `fn` context

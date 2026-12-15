@@ -1,6 +1,8 @@
 use tokio::process::Command;
 
+use crate::exception;
 use crate::exception::Exception;
+use crate::log;
 use crate::span;
 
 pub async fn run(command: &str) -> Result<String, Exception> {

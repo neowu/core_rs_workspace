@@ -7,10 +7,9 @@ edition.workspace = true
 doctest = false
 
 [dependencies]
-framework.workspace = true
-
 bytes.workspace = true
 confluent-kafka = { version = "1", default-features = false, features = ["zstd"] }  # no tls: brokers are reached over plaintext, and rustls would pull in aws-lc (c build)
+framework.workspace = true
 futures.workspace = true
 serde.workspace = true
 tokio.workspace = true

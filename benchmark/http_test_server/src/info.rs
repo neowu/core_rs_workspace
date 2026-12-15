@@ -2,12 +2,13 @@ use std::fs::read_to_string;
 use std::process::Command;
 use std::thread::available_parallelism;
 
+use framework_macro::ApiType;
 use serde::Deserialize;
 use serde::Serialize;
 
 /// The machine a process runs on, collected once at startup. Commands assume debian, every field
 /// falls back to `unknown` rather than failing a run.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ApiType)]
 pub struct MachineInfo {
     host: String,
     ip: String,
@@ -45,14 +46,14 @@ impl MachineInfo {
 
 /// What the server reports on its info endpoint: the machine, plus its own usage at the moment of
 /// the call, so the client can take the delta around the measured phase.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ApiType)]
 pub struct ServerInfo {
     pub machine: MachineInfo,
     pub threads: usize,
     pub usage: ProcessUsage,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiType)]
 pub struct ProcessUsage {
     /// user plus system cpu time of the whole process
     pub cpu_us: u64,

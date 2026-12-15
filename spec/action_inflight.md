@@ -1,7 +1,7 @@
 # In-flight actions design
 
 Code: [`lib/framework/src/log/inflight.rs`](../lib/framework/src/log/inflight.rs) ·
-endpoint: [`web/diagnostic.rs`](../lib/framework/src/web/diagnostic.rs) · siblings:
+endpoint: [`system/diagnostic.rs`](../lib/framework/src/system/diagnostic.rs) · siblings:
 [`action_log.md`](action_log.md), [`action_future.md`](action_future.md),
 [`thread_dump.md`](thread_dump.md), [`http_server.md`](http_server.md)
 
@@ -9,7 +9,7 @@ An action only produces its record when it finishes, so a stuck one is invisible
 lists the actions that have not finished, each with the trace it has written so far:
 the last line of a stuck action is usually what it is waiting on.
 
-Apps serve `web::diagnostic::routes()` from the sys http server, bound to loopback, as every `/_sys/`
+Apps serve `system::diagnostic::routes()` from the sys http server, bound to loopback, as every `/_sys/`
 endpoint: [`http_server.md`](http_server.md).
 
 ```
@@ -28,7 +28,8 @@ endpoint: [`http_server.md`](http_server.md).
   An action that stays `running` is holding a worker thread: blocking call, lock, busy loop,
   `/_sys/thread` has its stack. The dump is only served if another worker polls for IO meanwhile,
   which needs the busy code in `block_in_place`: [`tokio.md`](tokio.md).
-- The dump request itself is not listed. The trace is masked, as on finish.
+- The dump request itself is not listed: the dump is lazy and pulled as the response body, after the
+  request's own action has finished. The trace is masked, as on finish.
 
 ## Design decisions
 
@@ -113,5 +114,5 @@ Not covered: a poll spinning while the dump copies its action (no test reaches i
 
 - **Cost is bounded, not measured.** No benchmark run compares it with the task local it replaced.
 - **No await point.** A suspended action shows its trace, not where its future is parked.
-- **A running action shows no trace or context.** `GET /_sys/thread` shows the stack of the thread
-  polling it, matched by action id: [`thread_dump.md`](thread_dump.md).
+- **A running action shows no trace or context.** `GET /_sys/thread` has the stack of the thread
+  polling it, found by its code, the thread dump carries no action id: [`thread_dump.md`](thread_dump.md).

@@ -173,6 +173,23 @@ order means nothing to the compiler, so the one order costs nothing.
 
 Clippy's `items_after_test_module` covers only the last part. There is no exception.
 
+## Macro imports
+
+| Rule | Requirement |
+| --- | --- |
+| `macro_use` | No `#[macro_use]` on a `mod` or an `extern crate`; a macro is imported by path, `use crate::exception;`. |
+
+`#[macro_use]` puts a module's macros in scope by position: only the modules declared after it see them, so the
+order of `mod` declarations carries meaning (and rustfmt stops sorting them), and a call does not show where its
+macro comes from. A `#[macro_export]` macro is an item of the crate root, imported as any other, the way
+dependent crates already do.
+
+- A macro used in the file that defines it needs no import; `item_order` covers where the definition goes.
+- Checked where comments are, inline modules too. Clippy's `macro_use_imports` covers only `#[macro_use]` on an
+  import, not on `mod`.
+
+There is no exception.
+
 ## Comments
 
 | Rule | Requirement |

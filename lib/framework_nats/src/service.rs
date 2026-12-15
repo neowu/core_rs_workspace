@@ -12,7 +12,9 @@ use async_nats::HeaderName;
 use async_nats::HeaderValue;
 use async_nats::Message;
 use async_nats::RequestErrorKind;
+use framework::api::ApiDefinition;
 use framework::api::ErrorResponse;
+use framework::api::ServiceDefinitionFn;
 use framework::console;
 use framework::context;
 use framework::exception;
@@ -57,8 +59,9 @@ impl Default for ServiceConfig {
 type RequestHandler = Box<dyn Fn(Arc<Client>, Message) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 // core nats request/reply service: each subject has its own handler and is its queue group, so instances load
-// balance. Built by #[nats_api], never by hand; `start` and `metrics` are the public surface
+// balance. Built by #[nats_api], never by hand; started by `System::start_service`
 pub struct Service {
+    definition: ServiceDefinitionFn,
     client: Arc<Client>,
     handlers: HashMap<&'static str, RequestHandler>,
     config: ServiceConfig,
@@ -67,8 +70,14 @@ pub struct Service {
 
 impl Service {
     #[doc(hidden)]
-    pub fn __new(client: Client, config: ServiceConfig) -> Service {
-        Service { client: Arc::new(client), handlers: HashMap::new(), config, counter: Arc::default() }
+    pub fn __new(definition: ServiceDefinitionFn, client: Client, config: ServiceConfig) -> Service {
+        Service { definition, client: Arc::new(client), handlers: HashMap::new(), config, counter: Arc::default() }
+    }
+
+    /// Peak in-flight request handlers of this service between collections, added by `System::add_metrics`.
+    pub fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
+        let counter = Arc::clone(&self.counter);
+        move |metrics| metrics.add_stat("active_service_handlers", counter.max() as u64)
     }
 
     #[doc(hidden)]
@@ -85,15 +94,14 @@ impl Service {
         self.handlers.insert(subject, wrapper);
     }
 
-    pub fn metrics(&self) -> impl Fn(&mut Metrics) + use<> {
-        let counter = Arc::clone(&self.counter);
-        move |metrics| {
-            metrics.add_stat("active_service_handlers", counter.max() as u64);
-        }
+    /// The service and its operations, added by `System::add_api`.
+    pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
+        let definition = self.definition;
+        move |api| api.add_service(definition)
     }
 
     pub async fn start(self, shutdown_signal: CancellationToken) {
-        let Service { client, handlers, config, counter } = self;
+        let Service { client, handlers, config, counter, .. } = self;
 
         let mut subscribers = Vec::with_capacity(handlers.len());
         for subject in handlers.keys() {

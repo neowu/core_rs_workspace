@@ -9,7 +9,6 @@ doctest = false
 [dependencies]
 framework.workspace = true
 framework_postgres.workspace = true
-
 tokio.workspace = true
 uuid.workspace = true
 

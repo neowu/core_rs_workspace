@@ -4,4 +4,13 @@
 
 - think about how to add more design harness rules
 
-- think about use LEAN lang to verify?
+- think about use LEAN lang to verify? right now seems graph query is more useful like expose structural data, just use rust to query
+
+# system
+- remove use CONF env to override config, after we retire cloud run
+
+# arch review / lint
+- check if executor created, must be shutdown at end?
+
+# queue
+- add sys api to publish and consume message

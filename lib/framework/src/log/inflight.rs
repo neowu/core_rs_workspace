@@ -59,20 +59,6 @@ pub(crate) fn with_current<R>(f: impl FnOnce(&RefCell<Action>) -> R) -> Option<R
     Some(f(action))
 }
 
-/// Copies the id of the action being polled on this thread, false outside an action. For the thread
-/// dump's signal handler: no allocation, no borrow.
-pub(crate) fn copy_current_id(out: &[AtomicU8; Id::LEN]) -> bool {
-    let cell = CURRENT.get();
-    // SAFETY: same thread as the poll that set it
-    let Some(cell) = (unsafe { cell.as_ref() }) else {
-        return false;
-    };
-    for (slot, byte) in out.iter().zip(cell.id.as_bytes()) {
-        slot.store(*byte, Ordering::Relaxed);
-    }
-    true
-}
-
 /// An action, owned by `ActionFuture`. Registered by address on the first poll,
 /// so it must stay pinned.
 pub(crate) struct ActionCell {
@@ -207,11 +193,9 @@ impl Drop for ActionCell {
     }
 }
 
-/// The actions in flight, one chunk of text per action with its trace so far; the action calling it is left out.
+/// The actions in flight, one chunk of text per action with its trace so far.
 /// Lazy, so the response streams: one trace is in memory, and one shard locked, at a time.
 pub(crate) fn dump() -> impl Iterator<Item = String> + Send {
-    // SAFETY: same thread as the poll that set it
-    let current = unsafe { CURRENT.get().as_ref() }.map(|cell| cell.id);
     let mut shard = 0;
     let mut index = 0;
     iter::from_fn(move || {
@@ -220,9 +204,7 @@ pub(crate) fn dump() -> impl Iterator<Item = String> + Send {
             while let Some(&cell) = slab.cells.get(index) {
                 index += 1;
                 // SAFETY: a registered cell is alive while the lock is held
-                if let Some(cell) = unsafe { cell.as_ref() }
-                    && Some(cell.id) != current
-                {
+                if let Some(cell) = unsafe { cell.as_ref() } {
                     let mut out = cell.snapshot();
                     drop(slab);
                     // the trace is only masked when an action finishes
@@ -297,14 +279,6 @@ mod tests {
         let entry = entry(&dump, id).expect("action must be in flight");
         assert!(entry.contains("kind=test, state=running, elapsed="), "entry={entry}");
         assert!(!entry.contains("message"), "entry={entry}");
-    }
-
-    #[test]
-    fn dump_skips_current_action() {
-        let (id, action) = action();
-        let cell = pin!(ActionCell::new(action));
-        let dump = cell.as_ref().poll(dump);
-        assert!(entry(&dump, id).is_none());
     }
 
     #[test]

@@ -9,7 +9,6 @@ doctest = false
 [dependencies]
 framework.workspace = true
 framework_kafka.workspace = true
-
 serde.workspace = true
 tokio.workspace = true
 

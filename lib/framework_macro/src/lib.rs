@@ -1,6 +1,7 @@
 use syn::Error;
 
 mod api;
+mod api_type;
 mod clickhouse;
 mod integration_test;
 mod model;
@@ -34,6 +35,13 @@ pub fn from_row(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
 #[proc_macro_derive(Enum8)]
 pub fn enum8(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
     clickhouse::enum8::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
+}
+
+/// `#[derive(ApiType)]` describes a request/response struct or unit enum for the api definition,
+/// constraints come from the `#[derive(Validate)]` attributes, see spec/api_definition.md.
+#[proc_macro_derive(ApiType)]
+pub fn api_type(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    api_type::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
 }
 
 /// `#[api]` derives a `framework::web` router builder and an HTTP client from a trait,

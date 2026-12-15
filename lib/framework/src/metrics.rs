@@ -1,14 +1,15 @@
 use std::borrow::Cow;
 
-use crate::appender::CONTEXT;
 use crate::appender::MetricsMessage;
 use crate::exception::ErrorCode;
 use crate::exception::Severity;
+use crate::log::APP_INFO;
 use crate::time::DateTime;
 
 mod collector;
 mod counter;
 
+pub(crate) use collector::Collector;
 pub(crate) use collector::MetricsCollector;
 pub(crate) use collector::dump;
 pub use counter::Counter;
@@ -60,13 +61,13 @@ impl From<Metrics> for MetricsMessage {
             None => (None, None),
         };
 
-        let context = CONTEXT.get().expect("context must be initialized");
+        let info = APP_INFO.get().expect("app info must be initialized");
 
         MetricsMessage {
             id: metrics.id,
             timestamp: metrics.timestamp,
-            app: Cow::Borrowed(context.app),
-            host: Cow::Borrowed(&context.host),
+            app: Cow::Borrowed(info.app),
+            host: Cow::Borrowed(&info.host),
             severity: metrics.severity,
             error_code,
             error_message,

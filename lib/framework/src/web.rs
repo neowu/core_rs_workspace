@@ -3,10 +3,10 @@ use std::panic::AssertUnwindSafe;
 use futures::FutureExt as _;
 use http::HeaderName;
 
+use crate::exception;
 use crate::exception::Exception;
 
 pub mod api;
-pub mod diagnostic;
 mod file;
 pub mod request;
 pub mod response;

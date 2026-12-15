@@ -19,15 +19,11 @@ pub fn next_id(current_time: i64) -> Id {
 pub struct Id([u8; Id::LEN]);
 
 impl Id {
-    pub(crate) const LEN: usize = 20;
+    const LEN: usize = 20;
 
     pub const fn as_str(&self) -> &str {
         // SAFETY: only built from HEX bytes, all ASCII
         unsafe { str::from_utf8_unchecked(&self.0) }
-    }
-
-    pub(crate) const fn as_bytes(&self) -> &[u8; Id::LEN] {
-        &self.0
     }
 }
 

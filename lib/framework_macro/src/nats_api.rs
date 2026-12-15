@@ -22,6 +22,9 @@ use syn::parse2;
 use syn::spanned::Spanned as _;
 use syn::token::RArrow;
 
+use crate::api::build_operation;
+use crate::api::build_service_definition;
+
 pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
     let mut trait_def: ItemTrait = parse2(tokens)?;
     let trait_ident = trait_def.ident.clone();
@@ -30,6 +33,7 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
 
     let mut handler_statements = vec![];
     let mut client_methods = vec![];
+    let mut operations = vec![];
 
     for item in &mut trait_def.items {
         let TraitItem::Fn(method) = item else {
@@ -43,6 +47,9 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
         method.sig.output = ReturnType::Type(RArrow::default(), Box::new(new_return));
         handler_statements.push(build_handler_statement(&model));
         client_methods.push(build_client_method(&client_ident, &model));
+        let subject = &model.subject;
+        let endpoint = quote!(::framework::api::Endpoint::Nats { subject: #subject });
+        operations.push(build_operation(&model.method_ident, &endpoint, model.request_type.as_ref(), response_type));
     }
 
     trait_def.items.push(TraitItem::Fn(parse_quote! {
@@ -59,11 +66,13 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
             use framework::context;
             use framework_nats::service::Service;
 
-            let mut nats_service = Service::__new(nats_client, config);
+            let mut nats_service = Service::__new(Self::service_definition, nats_client, config);
             #(#handler_statements)*
             nats_service
         }
     }));
+
+    trait_def.items.push(build_service_definition(&trait_ident, &operations));
 
     Ok(quote! {
         #trait_def
@@ -98,8 +107,8 @@ fn parse_method(method: &TraitItemFn) -> Result<MethodModel> {
         return Err(Error::new_spanned(method, "method must be `async fn`"));
     }
 
-    if method_ident == "service" {
-        return Err(Error::new_spanned(method, "method name `service` is reserved by #[nats_api]"));
+    if method_ident == "service" || method_ident == "service_definition" {
+        return Err(Error::new_spanned(method, format!("method name `{method_ident}` is reserved by #[nats_api]")));
     }
 
     let mut subject = None;
@@ -252,7 +261,7 @@ mod tests {
                         use framework::context;
                         use framework_nats::service::Service;
 
-                        let mut nats_service = Service::__new(nats_client, config);
+                        let mut nats_service = Service::__new(Self::service_definition, nats_client, config);
                         let svc = Arc::clone(&service);
                         let fn_name: &'static str = format!("{}::get_user_by_id", std::any::type_name::<Self>()).leak();
                         nats_service.__add_handler("api.user.get_user_by_id", move |request: GetUserRequest| {
@@ -274,6 +283,29 @@ mod tests {
                             }
                         });
                         nats_service
+                    }
+
+                    fn service_definition(registry: &mut ::framework::api::TypeRegistry) -> ::framework::api::ServiceDefinition
+                    where
+                        Self: Sized,
+                    {
+                        ::framework::api::ServiceDefinition {
+                            name: "UserService",
+                            operations: vec![
+                                ::framework::api::OperationDefinition {
+                                    name: "get_user_by_id",
+                                    endpoint: ::framework::api::Endpoint::Nats { subject: "api.user.get_user_by_id" },
+                                    request: Some(<GetUserRequest as ::framework::api::ApiType>::type_ref(registry)),
+                                    response: <Result<GetUserResponse, Exception> as ::framework::api::ApiResponse>::type_ref(registry),
+                                },
+                                ::framework::api::OperationDefinition {
+                                    name: "create_user",
+                                    endpoint: ::framework::api::Endpoint::Nats { subject: "api.user.create_user" },
+                                    request: Some(<CreateUserRequest as ::framework::api::ApiType>::type_ref(registry)),
+                                    response: <Result<CreateUserResponse, Exception> as ::framework::api::ApiResponse>::type_ref(registry),
+                                }
+                            ]
+                        }
                     }
                 }
 
@@ -338,7 +370,7 @@ mod tests {
                         use framework::context;
                         use framework_nats::service::Service;
 
-                        let mut nats_service = Service::__new(nats_client, config);
+                        let mut nats_service = Service::__new(Self::service_definition, nats_client, config);
                         let svc = Arc::clone(&service);
                         let fn_name: &'static str = format!("{}::get_all_users", std::any::type_name::<Self>()).leak();
                         nats_service.__add_handler("api.user.get_all_users", move |(): ()| {
@@ -359,6 +391,29 @@ mod tests {
                             }
                         });
                         nats_service
+                    }
+
+                    fn service_definition(registry: &mut ::framework::api::TypeRegistry) -> ::framework::api::ServiceDefinition
+                    where
+                        Self: Sized,
+                    {
+                        ::framework::api::ServiceDefinition {
+                            name: "UserService",
+                            operations: vec![
+                                ::framework::api::OperationDefinition {
+                                    name: "get_all_users",
+                                    endpoint: ::framework::api::Endpoint::Nats { subject: "api.user.get_all_users" },
+                                    request: None,
+                                    response: <Result<GetAllUsersResponse, Exception> as ::framework::api::ApiResponse>::type_ref(registry),
+                                },
+                                ::framework::api::OperationDefinition {
+                                    name: "delete_user",
+                                    endpoint: ::framework::api::Endpoint::Nats { subject: "api.user.delete_user" },
+                                    request: Some(<DeleteUserRequest as ::framework::api::ApiType>::type_ref(registry)),
+                                    response: <Result<(), Exception> as ::framework::api::ApiResponse>::type_ref(registry),
+                                }
+                            ]
+                        }
                     }
                 }
 

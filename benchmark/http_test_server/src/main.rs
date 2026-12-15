@@ -6,7 +6,6 @@ use framework::exception::Exception;
 use framework::http::Method;
 use framework::system::DefaultEnv;
 use framework::system::System;
-use framework::web::diagnostic;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
@@ -50,20 +49,14 @@ async fn main() {
 
     // the default binds 0.0.0.0:8080, a benchmark host keeps that port free
     let http_server = HttpServer::new(HttpServerConfig::default());
-    system.add_metrics(http_server.metrics());
 
     // TraceAppender keeps action construction and the channel send, real framework cost, but writes
     // nothing per request, so appender output never becomes the bottleneck under load
-    let system = system.start_logger(TraceAppender);
-    system.start_service(|token| http_server.start(app, token));
+    let mut system = system.start_logger(TraceAppender);
+    system.start_http_server(http_server, app);
     // diagnostic routes on loopback, as an app would wire them, so their cost is part of what is measured
-    system.start_service(|token| {
-        HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
-            .start(diagnostic::routes(), token)
-    });
 
-    system.wait().await;
-    system.shutdown_logger().await;
+    system.run().await;
 }
 
 static MACHINE: LazyLock<MachineInfo> = LazyLock::new(MachineInfo::collect);

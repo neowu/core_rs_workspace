@@ -1,10 +1,14 @@
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use bytes::Bytes;
 use http::Method;
 
+use crate::api::ApiDefinition;
 use crate::exception::Exception;
+use crate::http::APPLICATION_JSON;
 use crate::http::TEXT_PLAIN;
+use crate::json;
 use crate::log::inflight;
 use crate::metrics;
 use crate::runtime;
@@ -27,6 +31,16 @@ async fn stats(_state: Arc<()>, _request: Request) -> Result<Response, Exception
 
 async fn runtime(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
     Ok(Response::text(runtime::dump().await))
+}
+
+async fn api(definition: Arc<Mutex<ApiDefinition>>, _request: Request) -> Result<Response, Exception> {
+    let json = json::to_json(&*definition.lock().expect("api definition lock must not be poisoned"))?;
+    Ok(Response::bytes(Bytes::from(json), APPLICATION_JSON))
+}
+
+/// `GET /_sys/api`, what the app serves and consumes, see spec/api_definition.md.
+pub fn api_routes(definition: Arc<Mutex<ApiDefinition>>) -> Router {
+    Router::state(definition).route(Method::GET, "/_sys/api", api).into()
 }
 
 /// `GET /_sys/action`, `/_sys/thread`, `/_sys/stats` and `/_sys/runtime`, see spec/action_inflight.md.

@@ -9,7 +9,6 @@ doctest = false
 [dependencies]
 framework.workspace = true
 framework_nats.workspace = true
-
 serde.workspace = true
 tokio.workspace = true
 

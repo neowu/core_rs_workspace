@@ -2,12 +2,37 @@
 
 Code: [`lib/framework/src/metrics/collector.rs`](../lib/framework/src/metrics/collector.rs),
 [`metrics/counter.rs`](../lib/framework/src/metrics/counter.rs),
-[`cgroup.rs`](../lib/framework/src/cgroup.rs) · siblings:
+[`runtime/cgroup.rs`](../lib/framework/src/runtime/cgroup.rs) · siblings:
 [`action_log.md`](action_log.md)
 
-`MetricsCollector` emits one metrics record every 5s to the appender, only when an app registered
-metrics through `System::add_metrics`. Framework stats plus each registered collector's stats go
-into the same record.
+`MetricsCollector` emits one metrics record every 5s to the appender, for every app that calls
+`System::run`. Framework stats plus each registered collector's stats go into the same record.
+
+Stats are registered by `System::add_metrics`, in either phase. Whoever owns a stat defines it: the crate
+exposes a `metrics()` closure and decides the key and whether it counts per instance or process-wide, the
+app adds it. `System` knows no stat of a feature crate, so kafka, nats or a db pool can each fit their own
+shape. Only the executor (`active_tasks`) is added for the app.
+
+| what | added by | key | scope |
+|---|---|---|---|
+| executor | `System::init` | `active_tasks` | process |
+| http server | `start_http_server`, or `add_metrics(http_server.metrics())` | `active_http_requests`, `active_sse_streams` | per server, so the sys server stays out |
+| kafka `MessageConsumer` | `add_metrics(consumer.metrics())` | `active_message_handlers` | per consumer |
+| nats `Consumer` / `BatchConsumer` | `add_metrics(consumer_metrics())`, once | `active_message_handlers` | process, apps start several consumers |
+| nats `Service` | `add_metrics(service.metrics())` | `active_service_handlers` | per service |
+| postgres `Database` | `add_metrics(db.metrics())` | `active_db_conns` | per pool |
+
+A per instance `metrics()` added for two instances puts the same key twice in the record; a crate whose
+instances come in numbers counts process-wide instead, as nats consumers do.
+
+The api definition of a feature crate is added the same way, by `add_api`, see
+[`api_definition.md`](api_definition.md). Rejected: `System` adding `active_message_handlers` / `active_service_handlers` itself
+from framework statics the consumers count into. It fixed the key and the process-wide scope for every
+transport, and each new feature crate stat would need a counter in `framework`.
+
+The collector daemon starts at `run`, not `start_logger`, so it owns the complete list: a consumer or
+service is often built after `start_logger`, e.g. it needs a connected client. An app that ends with
+`shutdown` instead, e.g. a script, emits no metrics.
 
 Keys are `&'static str`, added through `Metrics::add_stat` / `add_info`. `MetricsMessage` holds
 them as `Cow<'static, str>`, as `ActionMessage` does. So the source app allocates nothing for keys,
@@ -26,7 +51,7 @@ see [`http_server.md`](http_server.md). Open SSE streams are counted separately 
 
 ## `GET /_sys/stats` shows the latest record
 
-Served by `web::diagnostic::routes()` on the sys http server, see [`http_server.md`](http_server.md).
+Served by `system::diagnostic::routes()` on the sys http server, see [`http_server.md`](http_server.md).
 Plain text, the record's `date` then one `key=value` per stat, so up to 5s old; no `info`, no error.
 
 ```
@@ -39,7 +64,7 @@ It does not read the stats itself: reading resets the window (cpu time delta, `C
 request would take the peak out of the next record, and a value over a few milliseconds says nothing.
 The collector copies each record's stats into a static behind a mutex, locked once per record and
 once per request, into a reused buffer with borrowed keys, so nothing is allocated and counters and
-request handling pay nothing. Until the first record, or when no metrics were added, it says so.
+request handling pay nothing. Until the first record it says so.
 Live cpu, memory, network and runtime readings are `GET /_sys/runtime`: [`runtime.md`](runtime.md).
 
 ## Framework stats

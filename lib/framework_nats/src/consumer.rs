@@ -5,7 +5,6 @@ use std::collections::VecDeque;
 use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use async_nats::Client;
@@ -18,6 +17,9 @@ use async_nats::jetstream::consumer::AckPolicy;
 use async_nats::jetstream::consumer::DeliverPolicy;
 use async_nats::jetstream::consumer::pull::Batch;
 use async_nats::jetstream::consumer::pull::Config;
+use framework::api::ApiDefinition;
+use framework::api::ApiType;
+use framework::api::TypeRefFn;
 use framework::console;
 use framework::context;
 use framework::exception;
@@ -78,16 +80,12 @@ impl Default for BatchConsumerConfig {
 // the framework bounds in-flight messages itself, the server must not throttle below that.
 const UNLIMITED: i64 = -1;
 
-// shared across every consumer in the process; reports overall in-flight handlers.
-static MESSAGE_COUNTER: OnceLock<Counter> = OnceLock::new();
+// shared by every consumer in the process, an app with several consumers reports one stat
+static MESSAGE_HANDLERS: Counter = Counter::new();
 
-pub fn consumer_metrics() -> impl Fn(&mut Metrics) {
-    MESSAGE_COUNTER.set(Counter::default()).unwrap_or_else(|_| panic!("consumer_metrics can only be called once"));
-    |metrics| {
-        if let Some(counter) = MESSAGE_COUNTER.get() {
-            metrics.add_stat("active_message_handlers", counter.max() as u64);
-        }
-    }
+/// Peak in-flight handlers of all consumers between collections, added once by `System::add_metrics`.
+pub fn consumer_metrics() -> impl Fn(&mut Metrics) + Send + 'static {
+    |metrics| metrics.add_stat("active_message_handlers", MESSAGE_HANDLERS.max() as u64)
 }
 
 type MessageHandler<S> = Box<dyn Fn(jetstream::Message, S) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
@@ -102,6 +100,7 @@ pub struct Consumer<S> {
     stream: &'static str,
     durable: &'static str,
     handlers: HashMap<&'static str, MessageHandler<S>>,
+    types: Vec<(&'static str, TypeRefFn)>,
     config: ConsumerConfig,
 }
 
@@ -110,21 +109,39 @@ where
     S: Clone + Send + Sync + 'static,
 {
     pub fn new(client: Client, stream: &'static str, durable: &'static str, config: ConsumerConfig) -> Consumer<S> {
-        Consumer { context: jetstream::new(client), stream, durable, handlers: HashMap::new(), config }
+        Consumer {
+            context: jetstream::new(client),
+            stream,
+            durable,
+            handlers: HashMap::new(),
+            types: Vec::new(),
+            config,
+        }
     }
 
     pub fn add_handler<H, Fut, M>(&mut self, subject: &Subject<M>, handler: H)
     where
         H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
         Fut: Future<Output = Result<(), Exception>> + Send + 'static,
-        M: DeserializeOwned + Send + 'static,
+        M: ApiType + DeserializeOwned + Send + 'static,
     {
+        self.types.push((subject.name, M::type_ref));
         let wrapper: MessageHandler<S> = Box::new(move |raw, state| Box::pin(handle_message(raw, handler, state)));
         self.handlers.insert(subject.name, wrapper);
     }
 
+    /// The subjects of the handlers added so far, added by `System::add_api`.
+    pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
+        let types = self.types.clone();
+        move |api| {
+            for (subject, r#type) in types {
+                api.add_consumer(subject, r#type);
+            }
+        }
+    }
+
     pub async fn start(self, state: S, shutdown_signal: CancellationToken) {
-        let Consumer { context, stream, durable, handlers, config } = self;
+        let Consumer { context, stream, durable, handlers, config, .. } = self;
         let subjects: Vec<String> = handlers.keys().map(|subject| (*subject).to_owned()).collect();
         console!(
             "start nats consumer, server={}, stream={stream}, name={durable}, subjects={subjects:?}",
@@ -235,7 +252,7 @@ where
 {
     let ref_id = header(&raw, REF_ID).map(|id| vec![id.to_owned()]);
     log::action("message", ref_id, async move {
-        let _counter = MESSAGE_COUNTER.get().map(Counter::increase);
+        let _counter = MESSAGE_HANDLERS.increase();
         let subject = raw.subject.to_string();
         context!(subject = &subject, fn = type_name::<H>());
         let payload = String::from_utf8_lossy(&raw.payload);
@@ -285,7 +302,7 @@ pub struct BatchConsumer<S, M, H> {
 impl<S, M, H, Fut> BatchConsumer<S, M, H>
 where
     S: Clone + Send + Sync + 'static,
-    M: DeserializeOwned + Send + 'static,
+    M: ApiType + DeserializeOwned + Send + 'static,
     H: Fn(S, Vec<Message<M>>) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<(), Exception>> + Send + 'static,
 {
@@ -306,6 +323,12 @@ where
             config,
             _marker: PhantomData,
         }
+    }
+
+    /// The subject it consumes, added by `System::add_api`.
+    pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
+        let subject = self.subject;
+        move |api| api.add_consumer(subject, M::type_ref)
     }
 
     pub async fn start(self, state: S, shutdown_signal: CancellationToken) {
@@ -390,7 +413,7 @@ where
         .collect::<Option<HashSet<String>>>()
         .map(|set| set.into_iter().collect::<Vec<String>>());
     log::action("message", ref_id, async move {
-        let _counter = MESSAGE_COUNTER.get().map(Counter::increase);
+        let _counter = MESSAGE_HANDLERS.increase();
         context!(subject = subject, fn = type_name::<H>());
         if let Some(client) = raw_messages
             .iter()

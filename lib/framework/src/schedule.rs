@@ -8,6 +8,11 @@ use tokio::task::JoinSet;
 use tokio::time;
 use tokio_util::sync::CancellationToken;
 
+use crate::api::ApiDefinition;
+use crate::api::JobDefinition;
+use crate::api::JobTrigger;
+use crate::console;
+use crate::context;
 use crate::exception::Exception;
 use crate::log;
 use crate::log::action;
@@ -17,8 +22,9 @@ use crate::time::DateTime;
 use crate::time::Offset;
 use crate::time::SignedDuration;
 use crate::time::Time;
+use crate::warn;
 
-mod controller;
+mod routes;
 mod trigger;
 
 mod error_code {
@@ -81,7 +87,24 @@ where
         self.schedules.push(Arc::new(Schedule { name, job, trigger }));
     }
 
-    pub async fn start(self, state: S, shutdown_signal: CancellationToken)
+    /// The jobs added so far, added by `System::add_api`.
+    pub(crate) fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
+        let mut jobs = Vec::with_capacity(self.schedules.len());
+        for schedule in &self.schedules {
+            let trigger = match schedule.trigger {
+                Trigger::FixedRate(interval) => JobTrigger::FixedRate { interval_secs: interval.as_secs() },
+                Trigger::Daily(time) => JobTrigger::Daily { time, timezone: format!("{:?}", self.timezone) },
+            };
+            jobs.push(JobDefinition { name: schedule.name, trigger });
+        }
+        move |api| {
+            for job in jobs {
+                api.add_job(job);
+            }
+        }
+    }
+
+    pub(crate) async fn start(self, state: S, shutdown_signal: CancellationToken)
     where
         S: Clone,
     {
@@ -138,7 +161,7 @@ where
     Fut: Future<Output = Result<(), Exception>> + Send + 'static,
 {
     let ref_ids = log::current_action_id().map(|id| vec![id]);
-    let triggered = ref_ids.is_some(); // must be triggered thru controller
+    let triggered = ref_ids.is_some(); // must be triggered thru the sys route
     action("job", ref_ids, async move {
         context!(
             job = context.name,

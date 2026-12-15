@@ -13,13 +13,8 @@ use framework::load_config;
 use framework::log;
 use framework::schedule::Scheduler;
 use framework::system::System;
-use framework::task::start_executor;
 use framework::time::Offset;
 use framework::time::Time;
-use framework::web::diagnostic;
-use framework::web::router::Router;
-use framework::web::server::HttpServer;
-use framework::web::server::HttpServerConfig;
 use framework_clickhouse::ClickHouse;
 use framework_nats::Client;
 use framework_nats::Subject;
@@ -72,15 +67,11 @@ pub(crate) struct AppState {
 async fn main() -> Result<(), Exception> {
     let config: AppConfig = load_config!("assets/conf.json", env = "CONFIG");
 
-    let mut system = System::init(env!("CARGO_PKG_NAME"), CloudRunEnv).await;
-    system.add_metrics(consumer_metrics());
+    let system = System::init(env!("CARGO_PKG_NAME"), CloudRunEnv).await;
 
     // slack notification runs on the executor, out of the consumer path
-    let executor = start_executor();
-    system.add_metrics(executor.metrics());
-
     // the app must not log to nats itself, it consumes the same stream and would amplify its own actions
-    let system = system.start_logger(ConsoleAppender);
+    let mut system = system.start_logger(ConsoleAppender);
 
     let client = framework_nats::connect(&config.nats_uri).await;
     init_jetstream(client.clone()).await?;
@@ -92,6 +83,12 @@ async fn main() -> Result<(), Exception> {
         clickhouse: ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, Some("log")),
         alert_service: alert_service(config.slack),
     });
+
+    let mut scheduler = Scheduler::new(Offset::UTC);
+    // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
+    // which clickhouse partitions by
+    scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
+    system.start_scheduler(scheduler, Arc::clone(&state));
 
     // one batch per consumer becomes one clickhouse insert, so favor larger batches over latency
     let consumer_config = BatchConsumerConfig { batch_max_messages: 5_000, batch_max_wait: Duration::from_secs(3) };
@@ -114,28 +111,13 @@ async fn main() -> Result<(), Exception> {
         consumer_config,
     );
 
-    let mut scheduler = Scheduler::new(Offset::UTC);
-    // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
-    // which clickhouse partitions by
-    scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
-
-    let sys_routes = Router::new().merge(scheduler.routes(Arc::clone(&state))).merge(diagnostic::routes());
-
-    let scheduler_state = Arc::clone(&state);
-    system.start_service(|token| scheduler.start(scheduler_state, token));
-
-    let action_state = Arc::clone(&state);
-    system.start_service(|token| action_consumer.start(action_state, token));
+    system.add_metrics(consumer_metrics());
+    system.add_api(action_consumer.api());
+    system.add_api(metrics_consumer.api());
+    system.start_service(|token| action_consumer.start(Arc::clone(&state), token));
     system.start_service(|token| metrics_consumer.start(state, token));
 
-    system.start_service(|token| {
-        HttpServer::new(HttpServerConfig { bind_address: "127.0.0.1:8081".to_owned(), ..Default::default() })
-            .start(sys_routes, token)
-    });
-
-    system.wait().await;
-    executor.shutdown(Duration::from_secs(15)).await;
-    system.shutdown_logger().await;
+    system.run().await;
 
     Ok(())
 }

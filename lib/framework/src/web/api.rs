@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::api::ErrorResponse;
+use crate::exception;
 use crate::exception::Exception;
 use crate::http::APPLICATION_JSON;
 use crate::http::HttpClient;
@@ -15,7 +16,7 @@ use crate::http::HttpRequest;
 use crate::http::HttpResponse;
 use crate::json;
 use crate::log;
-use crate::system;
+use crate::log::APP_INFO;
 use crate::web::CLIENT;
 use crate::web::REF_ID;
 use crate::web::response::Response;
@@ -69,8 +70,8 @@ impl ApiClient {
 }
 
 fn link_context(http_request: &mut HttpRequest) -> Result<(), Exception> {
-    if let Some(app) = system::app() {
-        http_request.header(CLIENT, app)?;
+    if let Some(info) = APP_INFO.get() {
+        http_request.header(CLIENT, info.app)?;
     }
     if let Some(ref_id) = log::current_action_id() {
         http_request.header(REF_ID, &ref_id)?;

@@ -10,6 +10,7 @@ use http::header;
 use percent_encoding::percent_decode_str;
 use tokio::task::spawn_blocking;
 
+use crate::exception;
 use crate::exception::Exception;
 use crate::web::error_code::NOT_FOUND;
 use crate::web::request::Request;

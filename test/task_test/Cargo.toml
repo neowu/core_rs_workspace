@@ -9,7 +9,6 @@ doctest = false
 [dev-dependencies]
 framework.workspace = true
 framework_macro.workspace = true
-
 tokio.workspace = true
 
 [lints]

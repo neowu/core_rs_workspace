@@ -15,13 +15,14 @@ use super::field_name;
 use super::file_length;
 use super::item_order;
 use super::lexer;
+use super::macro_use;
 use super::multiline_string;
 use super::nesting;
 use super::test_module;
 use super::workspace::Workspace;
 
-/// The syntax rules read `.rs` files under each member's `src`; comments, string literals and item order are read
-/// in its tests, examples and benches too. Files that fail to parse are skipped; the compiler reports those.
+/// The syntax rules read `.rs` files under each member's `src`; comments, string literals, item order and
+/// `#[macro_use]` are read in tests, examples and benches too. Files that fail to parse are left to the compiler.
 pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
     let max_width = rustfmt_max_width(&workspace.root);
     let mut diagnostics = Vec::new();
@@ -55,6 +56,7 @@ fn check_file(source: &str, file: &Path, in_src: bool, config: &LintConfig, max_
     findings.extend(multiline_string::check(&lexed));
     let Ok(ast) = syn::parse_file(source) else { return findings };
     findings.extend(item_order::check(&ast));
+    findings.extend(macro_use::check(&ast));
     if in_src {
         findings.extend(test_module::check(source, &ast));
         findings.extend(field_name::check(&ast));

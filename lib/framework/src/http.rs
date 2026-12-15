@@ -25,6 +25,7 @@ use tokio::time::timeout_at;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::ServerName;
 
+use crate::exception;
 use crate::exception::Exception;
 use crate::http::connection::Connection;
 use crate::http::connection::handshake;

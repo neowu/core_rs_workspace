@@ -1,14 +1,16 @@
 use std::fmt;
 use std::pin::Pin;
+use std::sync::OnceLock;
 use std::task::Context;
 use std::task::Poll;
 
 use pin_project_lite::pin_project;
 use smallvec::SmallVec;
+use tokio::sync::mpsc::UnboundedSender;
 
+use crate::appender::ActionMessage;
 use crate::appender::ContextValues;
-use crate::appender::Message;
-use crate::appender::SENDER;
+use crate::appender::MetricsMessage;
 use crate::exception::ErrorCode;
 use crate::exception::Exception;
 use crate::exception::Severity;
@@ -35,6 +37,22 @@ mod error_code {
     pub(super) const HIGH_MEM_ALLOC: ErrorCode = ErrorCode::new("HIGH_MEM_ALLOC");
     pub(super) const SLOW_POLL: ErrorCode = ErrorCode::new("SLOW_POLL");
 }
+
+/// Carried on the single channel feeding the appender daemon.
+pub(crate) enum Message {
+    Action(ActionMessage),
+    Metrics(MetricsMessage),
+}
+
+pub(crate) static SENDER: OnceLock<UnboundedSender<Message>> = OnceLock::new();
+
+/// Stamped on every message, set once by `System::init`.
+pub(crate) struct AppInfo {
+    pub(crate) app: &'static str,
+    pub(crate) host: String,
+}
+
+pub(crate) static APP_INFO: OnceLock<AppInfo> = OnceLock::new();
 
 // used for logging without action context
 #[macro_export]

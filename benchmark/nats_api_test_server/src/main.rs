@@ -24,7 +24,7 @@ const DEFAULT_MAX_CONCURRENCY: usize = 4096;
 /// The target under test, a framework app with nothing but the nats service wired up.
 #[tokio::main]
 async fn main() {
-    let mut system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
 
     // collected before serving, so the shell commands behind it never run during a measured phase
     LazyLock::force(&MACHINE);
@@ -34,15 +34,15 @@ async fn main() {
 
     let config = ServiceConfig { max_concurrency: max_concurrency() };
     let service = BenchmarkService::service(nats_client, Arc::new(BenchmarkServiceImpl), config);
-    system.add_metrics(service.metrics());
 
     // TraceAppender keeps action construction and the channel send, real framework cost, but writes
     // nothing per request, so appender output never becomes the bottleneck under load
-    let system = system.start_logger(TraceAppender);
+    let mut system = system.start_logger(TraceAppender);
+    system.add_metrics(service.metrics());
+    system.add_api(service.api());
     system.start_service(|token| service.start(token));
 
-    system.wait().await;
-    system.shutdown_logger().await;
+    system.run().await;
 }
 
 static MACHINE: LazyLock<MachineInfo> = LazyLock::new(MachineInfo::collect);

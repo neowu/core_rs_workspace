@@ -2,7 +2,7 @@
 
 Code: [`lib/framework/src/task.rs`](../lib/framework/src/task.rs) · callers:
 [`schedule.rs`](../lib/framework/src/schedule.rs),
-[`schedule/controller.rs`](../lib/framework/src/schedule/controller.rs),
+[`schedule/routes.rs`](../lib/framework/src/schedule/routes.rs),
 [`framework_nats/src/service.rs`](../lib/framework_nats/src/service.rs),
 [`framework_nats/src/consumer.rs`](../lib/framework_nats/src/consumer.rs) · siblings:
 [`action_log.md`](action_log.md), [`nats.md`](nats.md), [`benchmark/nats_api_server.md`](benchmark/nats_api_server.md)
@@ -13,6 +13,12 @@ Two layers with different jobs:
 |---|---|
 | `TaskExecutor` | lifecycle only — spawn, track, drain on shutdown, name what did not finish |
 | `Executor` | the process-wide one behind `spawn_action!`; wraps `TaskExecutor` and adds the action |
+
+`Executor` is owned by `System`, an app has nothing to start or stop: it always exists, so
+`spawn_action!` works anywhere, its `active_tasks` is always in the metrics, and `System::shutdown`
+drains it for 15s before flushing the logger, so the logs of the last tasks are not lost. An app
+ends with `system.run()` (a server: waits for the shutdown signal, then calls `shutdown`); a script
+or test, which has no services, calls `system.shutdown()` itself.
 
 A server spawns a task per request, per message and per job firing, so `TaskExecutor::spawn` sits on
 the same hot path as the action log and is priced the same way: whatever it does, it does tens of

@@ -1,6 +1,8 @@
 use std::env;
 use std::time::Duration;
 
+use crate::console;
+use crate::exception;
 use crate::exception::Exception;
 use crate::http::HeaderName;
 use crate::http::HttpClient;

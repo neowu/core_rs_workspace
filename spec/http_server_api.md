@@ -17,6 +17,9 @@ Code: [`framework_macro/src/api.rs`](../lib/framework_macro/src/api.rs),
   Not built into the framework, routes without interceptors pay nothing and the value is typed; it's dropped
   with the request future and not visible in tasks spawned by the method.
 - client: `{Trait}Client` wrapping `ApiClient`, implementing the same trait over `Arc<HttpClient>`.
+- definition: a provided `service_definition(&mut TypeRegistry) -> ServiceDefinition`, request and response
+  types must implement `ApiType`, see [`api_definition.md`](api_definition.md). `route` marks the service on
+  the router, `System::start_http_server` (by `add_api(router.api())`) adds the routed services to what `GET /_sys/api` lists.
 
 Method rules, enforced at expansion time:
 
@@ -24,7 +27,7 @@ Method rules, enforced at expansion time:
 - `Req` must implement `Validator`, the route validates it before calling the method, see
   [`validate.md`](validate.md#api-request).
 - exactly one of `#[get]` / `#[post]` / `#[put]`, plus `#[path("...")]`.
-- `route` is reserved.
+- `route` and `service_definition` are reserved.
 
 `async fn` is rewritten to `fn -> impl Future<Output = ...> + Send`, so impls can be spawned on the
 multi-threaded runtime without the caller boxing.
