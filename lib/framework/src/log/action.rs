@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Write as _;
-use std::panic::Location;
 use std::str::from_utf8;
 use std::time::Duration;
 use std::time::Instant;
@@ -116,23 +115,31 @@ impl Action {
 
         if let Some(severity) = severity
             && severity >= Severity::Warn
+            && self.overrides_error(severity)
         {
-            self.update_error(severity, error_code, &message.to_string());
+            // formatted again, bounded: a Display impl must not hold state, lint `stateful_display`
+            let mut error_message = String::new();
+            let _truncated = write_bounded(&mut error_message, message, MAX_ERROR_MESSAGE_LEN);
+            self.set_error(severity, error_code, error_message);
         }
     }
 
     pub(crate) fn log_exception(&mut self, exception: &Exception) {
+        let location = exception.location.map(ToString::to_string);
         self.log_line(
             Some(exception.severity),
             exception.code,
-            exception.location,
+            location.as_deref(),
             format_args!("{}\n{}", exception.message, exception.backtrace()),
             MAX_LOG_BYTES,
             MAX_LOG_MESSAGE_LEN,
         );
 
         // the line carries the backtrace too, so the error message comes from the exception itself
-        self.update_error(exception.severity, exception.code, &exception.message);
+        if self.overrides_error(exception.severity) {
+            let error_message = exception.message.truncate_to_max(MAX_ERROR_MESSAGE_LEN).to_owned();
+            self.set_error(exception.severity, exception.code, error_message);
+        }
     }
 
     pub(crate) fn finish(&mut self) {
@@ -149,7 +156,7 @@ impl Action {
         &mut self,
         severity: Option<Severity>,
         error_code: Option<ErrorCode>,
-        location: Option<impl LineLocation>,
+        location: Option<&str>,
         message: fmt::Arguments<'_>,
         max_log_bytes: usize,
         max_message_len: usize,
@@ -163,7 +170,7 @@ impl Action {
         write_elapsed(&mut self.logs, self.start_time.elapsed());
         let logs = &mut self.logs;
         if let Some(location) = location {
-            location.write(logs);
+            logs.push_str(location);
             logs.push(' ');
         }
         if let Some(severity) = severity {
@@ -177,9 +184,7 @@ impl Action {
         }
 
         // bounded while formatting, a large body is never copied in whole only to be cut
-        let mut writer = BoundedWriter { out: logs, remaining: max_message_len, truncated: false };
-        let _: fmt::Result = writer.write_fmt(message); // errs only once the bound is hit, formatting stops there
-        if writer.truncated {
+        if write_bounded(logs, message, max_message_len) {
             logs.push_str("...(truncated)\n");
         } else {
             logs.push('\n');
@@ -190,35 +195,17 @@ impl Action {
         }
     }
 
-    fn update_error(&mut self, severity: Severity, error_code: Option<ErrorCode>, error_message: &str) {
-        if self.error.is_none() || self.severity < severity {
-            self.severity = severity;
-            self.error = Some(Error {
-                code: error_code,
-                message: error_message.truncate_to_max(MAX_ERROR_MESSAGE_LEN).to_owned(),
-            });
-        }
+    fn overrides_error(&self, severity: Severity) -> bool {
+        self.error.is_none() || self.severity < severity
+    }
+
+    fn set_error(&mut self, severity: Severity, error_code: Option<ErrorCode>, message: String) {
+        self.severity = severity;
+        self.error = Some(Error { code: error_code, message });
     }
 }
 
 /// Truncates in place on a char boundary, appending the marker only when something was cut.
-// a log macro passes a ready string, an exception the location it captured
-trait LineLocation {
-    fn write(self, logs: &mut String);
-}
-
-impl LineLocation for &'static str {
-    fn write(self, logs: &mut String) {
-        logs.push_str(self);
-    }
-}
-
-impl LineLocation for &'static Location<'static> {
-    fn write(self, logs: &mut String) {
-        write_str!(logs, "{self}");
-    }
-}
-
 fn truncate_with_marker(value: &mut String, len: usize) {
     if value.len() <= len {
         return;
@@ -227,6 +214,14 @@ fn truncate_with_marker(value: &mut String, len: usize) {
     let new_len = value.truncate_to_max(len).len();
     value.truncate(new_len);
     value.push_str("...(truncated)");
+}
+
+/// Appends at most `max_len` bytes of `message`, true when it was cut. Bounded while formatting, the rest is
+/// never formatted or copied.
+fn write_bounded(out: &mut String, message: fmt::Arguments<'_>, max_len: usize) -> bool {
+    let mut writer = BoundedWriter { out, remaining: max_len, truncated: false };
+    let _: fmt::Result = writer.write_fmt(message); // errs only once the bound is hit, formatting stops there
+    writer.truncated
 }
 
 struct BoundedWriter<'a> {
@@ -310,6 +305,8 @@ impl From<Action> for ActionMessage {
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
+    use std::cell::Cell;
+    use std::fmt;
     use std::time::Duration;
 
     use smallvec::smallvec;
@@ -443,6 +440,43 @@ mod tests {
     }
 
     #[test]
+    fn log_warn_under_error_does_not_format_error_message() {
+        struct Counter(Cell<u32>);
+
+        impl fmt::Display for Counter {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.set(self.0.get() + 1);
+                f.write_str("message")
+            }
+        }
+
+        let mut action = action();
+        action.log(Some(Severity::Error), None, Some("location"), format_args!("error"));
+        let counter = Counter(Cell::new(0));
+        action.log(Some(Severity::Warn), None, Some("location"), format_args!("{counter}"));
+        assert_eq!(counter.0.get(), 1); // the trace line only
+    }
+
+    #[test]
+    fn log_error_formats_large_message_bounded() {
+        let mut action = action();
+        action.log(Some(Severity::Error), None, Some("location"), format_args!("{}", "老".repeat(1024 * 1024)));
+        assert_eq!(action.error.as_ref().map(|error| error.message.as_str()), Some("老".repeat(66).as_str()));
+    }
+
+    #[test]
+    fn log_warn_dropped_at_log_limit_still_sets_bounded_error() {
+        let mut action = action();
+        action.logs.push_str(&"x".repeat(MAX_LOG_BYTES));
+        let logs_len = action.logs.len();
+        action.log(Some(Severity::Warn), None, Some("location"), format_args!("{}", "老".repeat(100)));
+
+        assert_eq!(action.logs.len(), logs_len);
+        assert_eq!(action.severity, Severity::Warn);
+        assert_eq!(action.error.as_ref().map(|error| error.message.as_str()), Some("老".repeat(66).as_str()));
+    }
+
+    #[test]
     fn finish_masks_flushed_trace() {
         let mut action = action();
         action.log(None, None, Some("location"), format_args!(r#"body={{"password":"secret"}}"#));
@@ -452,7 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn update_error_keeps_the_highest_severity() {
+    fn error_keeps_the_highest_severity() {
         let mut action = action();
         action.log(Some(Severity::Error), Some(ErrorCode::new("FIRST")), Some("location"), format_args!("first"));
         action.log(Some(Severity::Warn), Some(ErrorCode::new("SECOND")), Some("location"), format_args!("second"));

@@ -71,10 +71,10 @@ starts a fresh, empty context, and code that needs one there uses `spawn_action!
 own `"task"` action and links back to the parent through `ref_ids` rather than trying to inherit
 the record itself.
 
-`RefCell<Action>` rather than `Mutex`: an action belongs to one task, contention is impossible, and
-a borrow panic would mean a genuine reentrancy bug. The one real hazard is documented at the macro
-itself — never call `log!` from a `Display` impl that is being passed _as an argument to_ `log!`,
-which borrows the `RefCell` twice.
+`RefCell<Action>` rather than `Mutex`: an action belongs to one task, contention is impossible.
+The only reentrancy is a `log!` from a `Display` impl that is being passed _as an argument to_ `log!`:
+the action is already borrowed, so the nested call is skipped (as outside an action) rather than panics.
+The same holds for `context!`, `stats!`, spans, `trace()` and `current_action_id()`.
 
 ### Logging adapters own messages; Action owns context storage
 
@@ -207,6 +207,10 @@ one recorded. The action's severity is therefore the worst thing that happened i
 An exception's `error_message` comes from the exception itself, not from the log line — the line
 carries the backtrace too, which does not belong in a queryable field.
 
+A `warn!`/`error!` message that sets the error is formatted twice, once into the trace and once for
+`error_message`, the second pass bounded to its max length. Simpler than cutting it out of the trace,
+and the two only differ for a `Display` impl that holds state, which the lint `stateful_display` forbids.
+
 ### An error code is an `ErrorCode` const, declared once in an `error_code` module
 
 `exception!(code = ..)`, `warn!`/`error!(error_code = ..)` take `framework::exception::ErrorCode`, a
@@ -314,6 +318,8 @@ consumer would then have to handle — for a saving that only defers an allocati
 - **Every macro is a no-op outside an action**, including `log::trace()` and `Span`'s `Drop`.
 - **`Span` is a guard**: its stats are added when it drops, so its `elapsed` includes everything up
   to the end of its scope, and an early return still records it.
+- **A `Span` that did not open does not close**: created outside an action, or nested in a log call,
+  it writes no end line and no stats, even if it is dropped inside an action.
 - **`/health-check` opens no action at all.** A load balancer probing every second would otherwise
   dominate the record volume with nothing to learn from.
 - **An HTTP action finishes when middleware returns the handler's response.** Its elapsed time

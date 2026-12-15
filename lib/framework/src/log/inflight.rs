@@ -50,13 +50,14 @@ struct Slab {
 // SAFETY: a registered cell stays alive until it unregisters under the shard lock
 unsafe impl Send for Slab {}
 
-/// None outside an action.
+/// None outside an action, or inside another `with_current`: a `Display` impl that logs while being logged
+/// loses its line rather than panics.
 #[inline]
-pub(crate) fn with_current<R>(f: impl FnOnce(&RefCell<Action>) -> R) -> Option<R> {
+pub(crate) fn with_current<R>(f: impl FnOnce(&mut Action) -> R) -> Option<R> {
     let cell = CURRENT.get();
     // SAFETY: points at the cell entered further up this stack, which holds POLLING, the guard resets it on exit
     let action = unsafe { (*cell.as_ref()?.action.get()).as_ref() }?;
-    Some(f(action))
+    Some(f(&mut *action.try_borrow_mut().ok()?))
 }
 
 /// An action, owned by `ActionFuture`. Registered by address on the first poll,
@@ -221,6 +222,7 @@ pub(crate) fn dump() -> impl Iterator<Item = String> + Send {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt;
     use std::pin::pin;
     use std::thread;
 
@@ -269,11 +271,8 @@ mod tests {
         let dump = cell.as_ref().poll(|| {
             crate::log!("message");
             // as inside log!, the action is mutably borrowed while the dump reads the entry
-            with_current(|action| {
-                let _action = action.borrow_mut();
-                thread::scope(|scope| scope.spawn(dump).join().expect("dump must not panic"))
-            })
-            .expect("action must be current")
+            with_current(|_action| thread::scope(|scope| scope.spawn(dump).join().expect("dump must not panic")))
+                .expect("action must be current")
         });
 
         let entry = entry(&dump, id).expect("action must be in flight");
@@ -312,8 +311,31 @@ mod tests {
     }
 
     #[test]
+    fn nested_log_is_skipped() {
+        struct Nested;
+
+        impl fmt::Display for Nested {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                crate::log!("nested");
+                assert!(with_current(|_action| ()).is_none());
+                f.write_str("value")
+            }
+        }
+
+        let (_id, action) = action();
+        let cell = pin!(ActionCell::new(action));
+        cell.as_ref().poll(|| {
+            crate::log!("outer={}", Nested);
+        });
+
+        let action = cell.as_ref().finish();
+        assert!(action.logs.contains("outer=value"), "logs={}", action.logs);
+        assert!(!action.logs.contains("nested"), "logs={}", action.logs);
+    }
+
+    #[test]
     fn current_action_is_scoped_to_the_poll() {
-        let id = || with_current(|action| action.borrow().id);
+        let id = || with_current(|action| action.id);
         assert_eq!(id(), None);
 
         let (outer_id, outer) = action();

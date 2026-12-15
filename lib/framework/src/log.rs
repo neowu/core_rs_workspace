@@ -67,13 +67,13 @@ macro_rules! console {
 }
 
 pub fn current_action_id() -> Option<String> {
-    with_current(|action| action.borrow().id.as_str().to_owned())
+    with_current(|action| action.id.as_str().to_owned())
 }
 
 /// Trigger trace for current action.
 pub fn trace() {
     let _result = with_current(|action| {
-        action.borrow_mut().trace = true;
+        action.trace = true;
     });
 }
 
@@ -150,8 +150,7 @@ where
     }
 }
 
-// DO NOT call log! in Display impl, and pass it as message arguments
-// then the current action will be borrowed twice and panic
+// a log! in a Display impl passed as a message argument is dropped, the action is already borrowed
 #[macro_export]
 macro_rules! log {
     (exception = $exception:expr) => {
@@ -200,7 +199,7 @@ pub fn __log(
     location: &'static str,
 ) {
     let _result = with_current(|action| {
-        action.borrow_mut().log(severity, error_code, Some(location), message);
+        action.log(severity, error_code, Some(location), message);
     });
 }
 
@@ -208,7 +207,7 @@ pub fn __log(
 #[inline]
 pub fn __log_exception(exception: &Exception) {
     let _result = with_current(|action| {
-        action.borrow_mut().log_exception(exception);
+        action.log_exception(exception);
     });
 }
 
@@ -255,8 +254,6 @@ impl<T: Into<String>> VecContextValue for Vec<T> {
 #[inline]
 pub fn __context(key: &'static str, values: ContextValues, location: &'static str) {
     let _result = with_current(|action| {
-        let mut action = action.borrow_mut();
-
         if values.len() == 1
             && let Some(value) = values.first()
         {
@@ -286,7 +283,6 @@ macro_rules! stats {
 #[inline]
 pub fn __stats(key: &'static str, value: u64, location: &'static str) {
     let _result = with_current(|action| {
-        let mut action = action.borrow_mut();
         action.log(None, None, Some(location), format_args!("[stats] {key}={value}"));
         action.add_stat(key, value);
     });

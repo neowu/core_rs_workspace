@@ -8,7 +8,8 @@ pub struct Span {
     start_time: Instant,
     elapsed_key: &'static str,
     count_key: &'static str,
-    /// Byte offset of the end of the span line, None when the span was created outside an action.
+    /// Byte offset of the end of the span line, None when the span was not opened: outside an action,
+    /// or nested in a log call.
     log_offset: Option<usize>,
 }
 
@@ -30,7 +31,6 @@ macro_rules! span {
 pub fn __span(name: &'static str, elapsed_key: &'static str, count_key: &'static str, location: &'static str) -> Span {
     let mut log_offset = None;
     let _result = with_current(|action| {
-        let mut action = action.borrow_mut();
         action.log(None, None, Some(location), format_args!("[span:{name}] >"));
         log_offset = Some(action.logs.len() - 1); // the last char of logs is always be '\n', truncate to this point
     });
@@ -42,7 +42,7 @@ impl Span {
     pub fn clear(&self) {
         let _result = with_current(|action| {
             if let Some(offset) = self.log_offset {
-                action.borrow_mut().truncate_logs(offset);
+                action.truncate_logs(offset);
             }
         });
     }
@@ -50,8 +50,11 @@ impl Span {
 
 impl Drop for Span {
     fn drop(&mut self) {
+        // never opened, so it does not close: no end line or stats without the start line
+        if self.log_offset.is_none() {
+            return;
+        }
         let _result = with_current(|action| {
-            let mut action = action.borrow_mut();
             let name = self.name;
             let span_elapsed = self.start_time.elapsed();
 
@@ -87,6 +90,15 @@ mod tests {
 
         assert_eq!(action.stats.iter().find(|(key, _)| *key == "db_count").map(|(_, value)| *value), Some(2));
         assert!(action.stats.iter().any(|(key, _)| *key == "db_elapsed"));
+    }
+
+    #[test]
+    fn span_not_opened_in_an_action_does_not_close_in_one() {
+        let span = span!("outside");
+        let action = with_action(|| drop(span));
+
+        assert!(!action.logs.contains("[span:outside]"), "logs={}", action.logs);
+        assert!(action.stats.iter().all(|(key, _)| !key.starts_with("outside_")));
     }
 
     #[test]
