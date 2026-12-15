@@ -71,7 +71,8 @@ starts a fresh, empty context, and code that needs one there uses `spawn_action!
 own `"task"` action and links back to the parent through `ref_ids` rather than trying to inherit
 the record itself.
 
-`RefCell<Action>` rather than `Mutex`: an action belongs to one task, contention is impossible.
+`RefCell<Option<Action>>` rather than `Mutex`: an action belongs to one task, contention is
+impossible; `None` once the action is finished.
 The only reentrancy is a `log!` from a `Display` impl that is being passed _as an argument to_ `log!`:
 the action is already borrowed, so the nested call is skipped (as outside an action) rather than panics.
 The same holds for `context!`, `stats!`, spans, `trace()` and `current_action_id()`.

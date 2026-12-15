@@ -117,17 +117,19 @@ An earlier version scoped the action with `tokio::task_local!` and recovered it 
 `TaskLocalFuture::take_value`. It was 1x as well, but swapped the whole action in and out of the
 thread local on every poll and left nothing readable from outside the task.
 
-### The current action is `RefCell<Action>`
+### The current action is `RefCell<Option<Action>>`
 
-Present for the whole poll by construction, so no accessor matches on an impossible case:
+`with_current` does the borrow and hands the closure `&mut Action`, so no accessor touches the
+`RefCell` or matches on the `Option`:
 
 ```rust
 let _result = with_current(|action| {
-    action.borrow_mut().log(severity, error_code, Some(location), message);
+    action.log(severity, error_code, Some(location), message);
 });
 ```
 
-`with_current` returning `None` outside an action is the "no current action" signal.
+`with_current` returning `None` is the "no current action" signal: outside an action, inside another
+`with_current`, or once the action is finished.
 
 ### Output is always `Result<R, Exception>`
 
@@ -161,10 +163,12 @@ selected by a fn pointer.
   current where the future is dropped, e.g. the parent that timed it out.
 - **`poll` after `Ready` panics** on the `expect`, as any non-fused future would. Every caller
   drives it through `.await`.
-- **`RefCell` borrow discipline is unchanged** — accessors hold `borrow_mut()` for their closure
-  body exactly as the old `if let Some(..) = action.borrow_mut().as_mut()` did. The warning above
-  `macro_rules! log` (never call `log!` from a `Display` impl passed as a log argument) still
-  applies.
+- **A nested `with_current` is skipped, not a panic.** The borrow is `try_borrow_mut`, held for the
+  closure body, so a `log!` from a `Display` impl passed as a log argument loses its line, as it
+  would outside an action.
+- **`finish` inside `with_current` panics**, as does a second `finish`: `take` hits the live borrow,
+  or the `expect` hits `None`, instead of aliasing the action. Neither is reachable through
+  `ActionFuture`.
 - **`ActionFuture` is `pub`** to satisfy the workspace `unreachable-pub` lint; reachable as
   `framework::log::ActionFuture`. Its single field is private, so the `pub(crate) Action` does not
   leak.
