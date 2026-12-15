@@ -3,7 +3,6 @@
 
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::cell::UnsafeCell;
 use std::hint;
 use std::iter;
 use std::marker::PhantomPinned;
@@ -54,10 +53,10 @@ unsafe impl Send for Slab {}
 /// loses its line rather than panics.
 #[inline]
 pub(crate) fn with_current<R>(f: impl FnOnce(&mut Action) -> R) -> Option<R> {
-    let cell = CURRENT.get();
     // SAFETY: points at the cell entered further up this stack, which holds POLLING, the guard resets it on exit
-    let action = unsafe { (*cell.as_ref()?.action.get()).as_ref() }?;
-    Some(f(&mut *action.try_borrow_mut().ok()?))
+    let cell = unsafe { CURRENT.get().as_ref() }?;
+    let mut action = cell.action.try_borrow_mut().ok()?;
+    Some(f(action.as_mut()?))
 }
 
 /// An action, owned by `ActionFuture`. Registered by address on the first poll,
@@ -72,7 +71,7 @@ pub(crate) struct ActionCell {
     // shard and index in the registry, only touched by the owner
     slot: Cell<Option<(u32, u32)>>,
     // None once finished
-    action: UnsafeCell<Option<RefCell<Action>>>,
+    action: RefCell<Option<Action>>,
     _pinned: PhantomPinned,
 }
 
@@ -96,7 +95,7 @@ impl ActionCell {
             start_time: action.start_time,
             state: AtomicU8::new(IDLE),
             slot: Cell::new(None),
-            action: UnsafeCell::new(Some(RefCell::new(action))),
+            action: RefCell::new(Some(action)),
             _pinned: PhantomPinned,
         }
     }
@@ -126,9 +125,8 @@ impl ActionCell {
     pub(crate) fn finish(self: Pin<&ActionCell>) -> Action {
         let cell = self.get_ref();
         cell.unregister();
-        // SAFETY: unregistered and not being polled, only the owner reaches the action
-        let action = unsafe { &mut *cell.action.get() };
-        action.take().map(RefCell::into_inner).expect("action must not be finished twice")
+        // unregistered, so only the owner reaches the action, panics if called inside `with_current`
+        cell.action.take().expect("action must not be finished twice")
     }
 
     fn register(&self) {
@@ -162,9 +160,9 @@ impl ActionCell {
         write_str!(out, "# [in-flight] id={}, kind={}, ", self.id, self.kind);
         if self.lock_for_dump() {
             write_str!(out, "state=suspended, elapsed={elapsed:?}\n");
-            // SAFETY: DUMPING keeps the poll out, and nothing holds a borrow outside a poll
-            if let Some(action) = unsafe { (*self.action.get()).as_ref() } {
-                out.push_str(unsafe { &(*action.as_ptr()).logs });
+            // runs on the dump thread: DUMPING keeps the poll out, and nothing holds a borrow outside a poll
+            if let Some(action) = self.action.borrow().as_ref() {
+                out.push_str(&action.logs);
             }
             self.state.store(IDLE, Ordering::Release);
         } else {
@@ -204,7 +202,8 @@ pub(crate) fn dump() -> impl Iterator<Item = String> + Send {
             let slab = slab.0.lock().unwrap();
             while let Some(&cell) = slab.cells.get(index) {
                 index += 1;
-                // SAFETY: a registered cell is alive while the lock is held
+                // SAFETY: a registered cell is alive while the lock is held, and its `action` (a !Sync RefCell)
+                // is only touched under DUMPING, which gives this thread exclusive access
                 if let Some(cell) = unsafe { cell.as_ref() } {
                     let mut out = cell.snapshot();
                     drop(slab);

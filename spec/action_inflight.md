@@ -67,6 +67,11 @@ A `POLLING` cell is reported as `running` from the cell's own id, kind and start
 is not read, the task may hold a mutable borrow of it. All three are immutable and `Copy`, the id a
 fixed `[u8; 20]`, so the cell holds plain copies taken when it is created.
 
+The action is a `RefCell<Option<Action>>`, `None` once finished. The state, not the `RefCell`, is what
+makes it safe across threads: `DUMPING` gives the dump thread the whole `RefCell`, borrow flag
+included. The `RefCell` guards the owner's thread only: a nested `with_current` is skipped, and
+`finish` inside one panics.
+
 ### The dump is streamed, one action per chunk
 
 Many stuck actions is exactly when the dump is needed, and each trace can be 512KB. Nothing is
@@ -104,7 +109,7 @@ CARGO_BUILD_WARNINGS=warn MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-many-seeds=
   second thread while the action is borrowed.
 - `-Zmiri-tree-borrows` checks the same tests under the other aliasing model.
 
-Last run 2026-11-30, macOS aarch64, miri 0.1.0 (6c709eb428): 11 tests clean under Stacked Borrows
+Last run 2026-12-15, macOS aarch64, miri 0.1.0 (6c709eb428): 12 tests clean under Stacked Borrows
 and Tree Borrows, across 64 seeds.
 
 Not covered: a poll spinning while the dump copies its action (no test reaches it), and
