@@ -12,6 +12,12 @@ Code: [`framework_nats/src/service.rs`](../lib/framework_nats/src/service.rs),
 need (connection handle, stream / consumer setup), so apps, tests and `nats_api` generated code
 depend on `framework_nats` alone.
 
+### Connections are named after the app
+
+`connect` names its connection `{app}` and `NatsAppender` names its own `{app}_log_appender`, so the
+server monitor (`/connz`) shows which app, and which of its two connections, each one is. `connect`
+without a `System` (benchmark client, tests) stays unnamed; `NatsAppender` requires one.
+
 ### Consumers start as a service of `System`
 
 `Consumer` / `BatchConsumer` start by `System::start_service(|token| consumer.start(state, token))`;

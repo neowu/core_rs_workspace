@@ -1,5 +1,6 @@
 use std::marker::PhantomData;
 
+use async_nats::ConnectOptions;
 use async_nats::HeaderMap;
 use async_nats::HeaderName;
 use framework::console;
@@ -43,7 +44,11 @@ const MESSAGE_TYPE: HeaderName = HeaderName::from_static("msg_type");
 // one connection can be shared by services, service clients and producers within a process
 pub async fn connect(url: &str) -> Client {
     console!("connect to nats, url={url}");
-    async_nats::connect(url).await.expect("failed to connect nats") // fail fast on startup
+    let mut options = ConnectOptions::new();
+    if let Some(app) = system::app() {
+        options = options.name(app);
+    }
+    async_nats::connect_with_options(url, options).await.expect("failed to connect nats") // fail fast on startup
 }
 
 fn link_context() -> HeaderMap {

@@ -7,6 +7,7 @@ use framework::appender::MetricsMessage;
 use framework::console;
 use framework::exception::Severity;
 use framework::json::to_json;
+use framework::system;
 
 pub const ACTION_SUBJECT: &str = "log.action";
 pub const METRICS_SUBJECT: &str = "log.metrics";
@@ -18,7 +19,11 @@ pub struct NatsAppender {
 impl NatsAppender {
     pub async fn new(url: &str) -> NatsAppender {
         console!("start nats log appender, url={url}");
-        let client = async_nats::connect_with_options(url, ConnectOptions::default())
+
+        let app = system::app().expect("system must be created before the appender");
+        let options = ConnectOptions::new().name(format!("{app}_log_appender"));
+
+        let client = async_nats::connect_with_options(url, options)
             .await
             .unwrap_or_else(|e| panic!("failed to connect to log nats server, error={e}"));
 
