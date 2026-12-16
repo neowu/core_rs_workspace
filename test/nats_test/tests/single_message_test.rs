@@ -6,6 +6,7 @@ use framework::json::to_json;
 use framework::log;
 use framework::system::CancellationToken;
 use framework_macro::ApiType;
+use framework_macro::Validate;
 use framework_macro::integration_test;
 use framework_nats::Subject;
 use framework_nats::consumer::Consumer;
@@ -22,12 +23,13 @@ use serde::Deserialize;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-#[derive(Serialize, Deserialize, Debug, ApiType)]
+#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
 struct TestMessage {
+    #[not_blank]
     value: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, ApiType)]
+#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
 struct TestMessage2 {
     value: i32,
 }
@@ -60,6 +62,8 @@ async fn single_message() -> Result<(), Exception> {
         tokio::spawn(consumer.start(AppState { semaphore: Arc::clone(&semaphore) }, shutdown_signal.clone()));
 
     let producer = Producer::new(client);
+    // the producer does not validate, the consumer skips it
+    producer.send(&subject_1, &TestMessage { value: " ".to_owned() }).await.unwrap();
     producer.send(&subject_1, &TestMessage { value: "v1".to_owned() }).await.unwrap();
     producer.send(&subject_2, &TestMessage2 { value: 3 }).await.unwrap();
 
@@ -67,15 +71,16 @@ async fn single_message() -> Result<(), Exception> {
     shutdown_signal.cancel();
 
     consumer.await.unwrap();
+    assert_eq!(semaphore.available_permits(), 0, "invalid message must not reach the handler");
 
     Ok(())
 }
 
 async fn test_message_handler(state: AppState, message: Message<TestMessage>) -> Result<(), Exception> {
     log::trace();
+    state.semaphore.add_permits(1);
     assert_eq!(message.subject, "nats_test.1");
     assert_eq!(message.payload.value, "v1");
-    state.semaphore.add_permits(1);
     Ok(())
 }
 

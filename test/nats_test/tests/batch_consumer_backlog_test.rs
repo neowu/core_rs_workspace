@@ -4,6 +4,7 @@ use framework::exception::Exception;
 use framework::json::to_json;
 use framework::system::CancellationToken;
 use framework_macro::ApiType;
+use framework_macro::Validate;
 use framework_macro::integration_test;
 use framework_nats::Subject;
 use framework_nats::consumer::BatchConsumer;
@@ -20,7 +21,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedSender;
 
-#[derive(Serialize, Deserialize, Debug, ApiType)]
+#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
 struct TestMessage {
     value: i32,
 }

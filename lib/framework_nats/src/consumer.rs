@@ -31,6 +31,7 @@ use framework::metrics::Metrics;
 use framework::stats;
 use framework::task::TaskExecutor;
 use framework::time::DateTime;
+use framework::validate::Validator;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use serde::de::DeserializeOwned;
@@ -123,7 +124,7 @@ where
     where
         H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
         Fut: Future<Output = Result<(), Exception>> + Send + 'static,
-        M: ApiType + DeserializeOwned + Send + 'static,
+        M: ApiType + DeserializeOwned + Validator + Send + 'static,
     {
         self.types.push((subject.name, M::type_ref));
         let wrapper: MessageHandler<S> = Box::new(move |raw, state| Box::pin(handle_message(raw, handler, state)));
@@ -248,7 +249,7 @@ fn handle_message<H, S, M, Fut>(raw: jetstream::Message, handler: H, state: S) -
 where
     H: Fn(S, Message<M>) -> Fut,
     Fut: Future<Output = Result<(), Exception>>,
-    M: DeserializeOwned,
+    M: DeserializeOwned + Validator,
 {
     let ref_id = header(&raw, REF_ID).map(|id| vec![id.to_owned()]);
     log::action("message", ref_id, async move {
@@ -268,9 +269,9 @@ where
             context!(client = client);
         }
         stats!(nats_read_messages = 1, nats_read_bytes = raw.payload.len());
-        let result = match from_json::<M>(&payload) {
+        let result = match decode::<M>(&payload) {
             Ok(payload) => handler(state, Message { subject, payload }).await,
-            Err(e) => Err(exception!(code = NATS_INVALID_MESSAGE, source = e, "failed to decode message")),
+            Err(e) => Err(e),
         };
         // always ack (at-most-once): log ack failures but never block redelivery on handler errors.
         if let Err(e) = raw.ack().await {
@@ -302,7 +303,7 @@ pub struct BatchConsumer<S, M, H> {
 impl<S, M, H, Fut> BatchConsumer<S, M, H>
 where
     S: Clone + Send + Sync + 'static,
-    M: ApiType + DeserializeOwned + Send + 'static,
+    M: ApiType + DeserializeOwned + Validator + Send + 'static,
     H: Fn(S, Vec<Message<M>>) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<(), Exception>> + Send + 'static,
 {
@@ -405,7 +406,7 @@ fn handle_batch<H, S, M, Fut>(
 where
     H: Fn(S, Vec<Message<M>>) -> Fut,
     Fut: Future<Output = Result<(), Exception>>,
-    M: DeserializeOwned,
+    M: DeserializeOwned + Validator,
 {
     let ref_id: Option<Vec<String>> = raw_messages
         .iter()
@@ -429,10 +430,10 @@ where
             bytes += raw.payload.len();
             let payload = String::from_utf8_lossy(&raw.payload);
             log!("[message] payload={}", &payload);
-            match from_json::<M>(&payload) {
+            match decode::<M>(&payload) {
                 Ok(payload) => messages.push(Message { payload, subject: raw.subject.to_string() }),
                 Err(e) => {
-                    log!(exception = exception!(code = NATS_INVALID_MESSAGE, source = e, "failed to decode message"));
+                    log!(exception = e);
                 }
             }
         }
@@ -461,6 +462,17 @@ where
         result
     })
     .map(drop)
+}
+
+// an invalid message is skipped as an undecodable one
+fn decode<M>(payload: &str) -> Result<M, Exception>
+where
+    M: DeserializeOwned + Validator,
+{
+    let message: M = from_json(payload)
+        .map_err(|e| exception!(code = NATS_INVALID_MESSAGE, source = e, "failed to decode message"))?;
+    message.validate().map_err(|e| exception!(code = NATS_INVALID_MESSAGE, source = e, "invalid message"))?;
+    Ok(message)
 }
 
 async fn nak(raw: &jetstream::Message, delay: Option<Duration>) {

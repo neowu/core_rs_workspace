@@ -25,7 +25,7 @@ without a `System` (tests) stays unnamed; `NatsAppender` requires one.
 
 `Consumer` / `BatchConsumer` start by `System::start_service(|token| consumer.start(state, token))`;
 `System::add_api(consumer.api())` lists the subjects of their handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement
-`ApiType`.
+`ApiType` and `Validator`: a consumer acks and skips an invalid message as it does an undecodable one, see [`validate.md`](validate.md#api-request-and-message).
 
 ### The task name is the subject
 

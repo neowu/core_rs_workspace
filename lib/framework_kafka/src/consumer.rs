@@ -32,6 +32,7 @@ use framework::metrics::Counter;
 use framework::metrics::Metrics;
 use framework::stats;
 use framework::time::DateTime;
+use framework::validate::Validator;
 use futures::FutureExt as _;
 use futures::future::join_all;
 use serde::de::DeserializeOwned;
@@ -139,7 +140,7 @@ where
     where
         H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
         Fut: Future<Output = Result<(), Exception>> + Send + 'static,
-        M: ApiType + DeserializeOwned + Send + 'static,
+        M: ApiType + DeserializeOwned + Validator + Send + 'static,
         S: Clone + Send + Sync + 'static,
     {
         let topic = topic.name;
@@ -157,7 +158,7 @@ where
     where
         H: Fn(S, Vec<Message<M>>) -> Fut + Copy + Send + Sync + 'static,
         Fut: Future<Output = Result<(), Exception>> + Send + 'static,
-        M: ApiType + DeserializeOwned + Send + 'static,
+        M: ApiType + DeserializeOwned + Validator + Send + 'static,
     {
         let topic = topic.name;
         self.types.push((topic, M::type_ref));
@@ -292,7 +293,7 @@ async fn handle_bulk_messages<H, S, M, Fut>(
     S: Send + 'static,
     H: Fn(S, Vec<Message<M>>) -> Fut + Send + 'static,
     Fut: Future<Output = Result<(), Exception>> + Send + 'static,
-    M: DeserializeOwned + Send + 'static,
+    M: DeserializeOwned + Validator + Send + 'static,
 {
     // acquired outside the action, so the wait is not counted in its elapsed
     let _permit = semaphore.acquire().await.expect("semaphore should not close");
@@ -308,10 +309,10 @@ async fn handle_bulk_messages<H, S, M, Fut>(
             let payload = payload(raw);
             log!("[message] key={:?}, payload={}", key, payload);
             bytes += payload.len();
-            match from_json::<M>(&payload) {
+            match decode::<M>(&payload) {
                 Ok(payload) => messages.push(Message { key: key.map(Cow::into_owned), payload }),
                 Err(e) => {
-                    log!(exception = exception!(code = KAFKA_INVALID_MESSAGE, source = e, "failed to decode message"));
+                    log!(exception = e);
                 }
             }
         }
@@ -344,7 +345,7 @@ async fn handle_messages<H, S, M, Fut>(
     S: Clone + Send + 'static,
     H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
     Fut: Future<Output = Result<(), Exception>> + Send + 'static,
-    M: DeserializeOwned + Send + 'static,
+    M: DeserializeOwned + Validator + Send + 'static,
 {
     let mut key_groups: HashMap<String, Vec<Record>> = HashMap::new();
     let mut groups: Vec<Vec<Record>> = Vec::new();
@@ -387,7 +388,7 @@ fn handle_message<H, S, M, Fut>(
 where
     H: Fn(S, Message<M>) -> Fut,
     Fut: Future<Output = Result<(), Exception>>,
-    M: DeserializeOwned,
+    M: DeserializeOwned + Validator,
 {
     let ref_id = header(&raw_message, REF_ID).map(|id| vec![id.to_owned()]);
     log::action("message", ref_id, async move {
@@ -406,11 +407,21 @@ where
         if let Some(client) = header(&raw_message, CLIENT) {
             context!(client = client);
         }
-        let payload: M = from_json(&payload)
-            .map_err(|e| exception!(code = KAFKA_INVALID_MESSAGE, source = e, "failed to decode message"))?;
+        let payload: M = decode(&payload)?;
         handler(state, Message { key, payload }).await
     })
     .map(drop)
+}
+
+// an invalid message is skipped as an undecodable one
+fn decode<M>(payload: &str) -> Result<M, Exception>
+where
+    M: DeserializeOwned + Validator,
+{
+    let message: M = from_json(payload)
+        .map_err(|e| exception!(code = KAFKA_INVALID_MESSAGE, source = e, "failed to decode message"))?;
+    message.validate().map_err(|e| exception!(code = KAFKA_INVALID_MESSAGE, source = e, "invalid message"))?;
+    Ok(message)
 }
 
 // ref_id and client headers are set and consumed by the framework only.

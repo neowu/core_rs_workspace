@@ -4,6 +4,7 @@ use framework::exception::Exception;
 use framework::system::CancellationToken;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
+use framework_macro::Validate;
 use framework_macro::integration_test;
 use kafka_test::AppState;
 use kafka_test::consumer;
@@ -13,12 +14,13 @@ use serde::Deserialize;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-#[derive(Serialize, Deserialize, Debug, ApiType)]
+#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
 struct TestMessage {
+    #[not_blank]
     value: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, ApiType)]
+#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
 struct TestMessage2 {
     value: i32,
 }
@@ -31,6 +33,8 @@ async fn single_message() -> Result<(), Exception> {
 
     // topics are auto created on first send, consumer reads them from earliest
     let producer = producer();
+    // the producer does not validate, the consumer skips it; unkeyed so it does not block the "k1" group
+    producer.send(&topic_1, None, &TestMessage { value: " ".to_owned() }).await.unwrap();
     producer.send(&topic_1, Some("k1".to_owned()), &TestMessage { value: "v1".to_owned() }).await.unwrap();
     producer.send(&topic_2, None, &TestMessage2 { value: 3 }).await.unwrap();
 
@@ -48,14 +52,15 @@ async fn single_message() -> Result<(), Exception> {
     shutdown_signal.cancel();
 
     consumer.await.unwrap();
+    assert_eq!(semaphore.available_permits(), 0, "invalid message must not reach the handler");
 
     Ok(())
 }
 
 async fn test_message_handler(state: AppState, message: Message<TestMessage>) -> Result<(), Exception> {
+    state.semaphore.add_permits(1);
     assert_eq!(message.key.as_deref(), Some("k1"));
     assert_eq!(message.payload.value, "v1");
-    state.semaphore.add_permits(1);
     Ok(())
 }
 

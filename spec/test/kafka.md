@@ -9,7 +9,8 @@ Kafka has no service API, so only messaging is covered.
   `auto_offset_reset = "earliest"` to read them. Subscribing to topics that do not exist yet is
   avoided, since the consumer only picks them up on a later metadata refresh.
 - Single message: `add_handler` on two topics with different payload types, one keyed and one
-  unkeyed message; assert key and payload.
+  unkeyed message; assert key and payload. An invalid message is sent too and must
+  not reach the handler.
 - Bulk message: `add_bulk_handler` receives 10 keyed messages; assert each key matches its payload.
 - Concurrency: `max_concurrency = 1`, one `add_handler` topic with 5 distinct keys and one
   `add_bulk_handler` topic, handlers sleep 100ms; assert at most 1 handler (single or bulk) was in

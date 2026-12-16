@@ -10,6 +10,7 @@ use framework_clickhouse::types::DateTime64;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
 use framework_macro::Enum8;
+use framework_macro::Validate;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -18,7 +19,7 @@ use crate::kafka::OptionMap;
 use crate::kafka::Stats;
 
 // stat message schema from java core-ng framework
-#[derive(Debug, Deserialize, ApiType)]
+#[derive(Debug, Deserialize, ApiType, Validate)]
 pub(crate) struct StatMessage {
     id: String,
     date: DateTime,

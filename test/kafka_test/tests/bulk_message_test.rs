@@ -4,6 +4,7 @@ use framework::exception::Exception;
 use framework::system::CancellationToken;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
+use framework_macro::Validate;
 use framework_macro::integration_test;
 use kafka_test::AppState;
 use kafka_test::consumer;
@@ -13,7 +14,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-#[derive(Serialize, Deserialize, Debug, ApiType)]
+#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
 struct TestMessage {
     value: i32,
 }

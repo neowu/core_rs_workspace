@@ -26,7 +26,7 @@ zstd compressed; key and payload are written into the batch as byte slices, with
 ## Consumer
 
 `MessageConsumer` starts by `System::start_service(|token| consumer.start(state, token))`; `System::add_api(consumer.api())`
-lists the topics of its handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement `ApiType`.
+lists the topics of its handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement `ApiType` and `Validator`, see [`validate.md`](validate.md#api-request-and-message).
 
 - Poll a batch until `poll_max_records`, `poll_max_wait_time`, or shutdown; group by topic, run each
   topic's handler in its own task, wait for all, then commit the consumed offsets (at-least-once).
@@ -40,7 +40,7 @@ lists the topics of its handlers in `GET /_sys/api`, see [`api_definition.md`](a
   goes to the `log` crate, compiled out in release). On shutdown the consumer is closed, which
   waits for the last commit, runs its callback, and leaves the group, so partitions are reassigned
   at once.
-- Handler errors, including undecodable messages, are logged in the message action and are not
+- Handler errors, including undecodable and invalid (`Validator`) messages, are logged in the message action and are not
   retried: the batch is still committed. A panicking handler is logged too; it does not cancel the
   other key groups or topics of the batch.
 - `add_handler`: messages with the same key are handled sequentially in partition order; each key

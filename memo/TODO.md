@@ -12,5 +12,9 @@
 # arch review / lint
 - check if executor created, must be shutdown at end?
 
-# queue
-- add sys api to publish and consume message
+# nats
+- add request/reply style api, Subject<Request, Response>?
+
+# web / interceptor
+remove request::extension, always prefer task_local! ?
+for interceptor/controller, i can use extension, but for api e.g. test/http_test/tests/api_interceptor_test.rs:32-36, i can't access request, what's the design options i could use to support it? do you have any ideas?

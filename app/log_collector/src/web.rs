@@ -11,7 +11,7 @@ use framework::json;
 use framework::log;
 use framework::string::StringExt as _;
 use framework::time::DateTime;
-use framework::validate::Validator;
+use framework::validate::Validator as _;
 use framework::validation_error;
 use framework::warn;
 use framework::web::error_code::BAD_REQUEST;
@@ -63,13 +63,13 @@ async fn event_submit_options(_state: Arc<AppState>, request: Request) -> Result
 // see https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon
 async fn event_submit(state: Arc<AppState>, mut request: Request) -> Result<Response, Exception> {
     let body = request.text().await?;
-    let event_request: SubmitEventRequest = parse_body(&body)?;
+    let event_request = parse_body(&body)?;
     process_events(&state, &event_request.app, event_request.events, &request).await?;
     Ok(event_response(&request))
 }
 
-fn parse_body<T: for<'de> Deserialize<'de> + Validator>(body: &str) -> Result<T, Exception> {
-    let request: T = json::from_json(body)
+fn parse_body(body: &str) -> Result<SubmitEventRequest, Exception> {
+    let request: SubmitEventRequest = json::from_json(body)
         .map_err(|err| exception!(severity = Warn, code = BAD_REQUEST, source = err, "failed to parse json body"))?;
     request.validate()?;
     Ok(request)

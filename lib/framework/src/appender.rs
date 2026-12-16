@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use framework_macro::ApiType;
+use framework_macro::Validate;
 use serde::Deserialize;
 use serde::Serialize;
 use smallvec::SmallVec;
@@ -29,7 +30,7 @@ pub type ContextValues = SmallVec<[String; 1]>;
 
 /// Locally produced metadata is borrowed; deserialized messages own their strings.
 /// Context values remain arrays on the wire, including single values.
-#[derive(Debug, Serialize, Deserialize, ApiType)]
+#[derive(Debug, Serialize, Deserialize, ApiType, Validate)]
 pub struct ActionMessage {
     pub id: String,
     pub timestamp: DateTime,
@@ -49,7 +50,7 @@ pub struct ActionMessage {
     pub logs: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, ApiType)]
+#[derive(Debug, Serialize, Deserialize, ApiType, Validate)]
 pub struct MetricsMessage {
     pub id: String,
     pub timestamp: DateTime,

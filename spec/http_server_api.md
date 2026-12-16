@@ -25,7 +25,7 @@ Method rules, enforced at expansion time:
 
 - must be `async fn(&self [, request: Req]) -> Result<Res, Exception>`, at most one request param.
 - `Req` must implement `Validator`, the route validates it before calling the method, see
-  [`validate.md`](validate.md#api-request).
+  [`validate.md`](validate.md#api-request-and-message).
 - exactly one of `#[get]` / `#[post]` / `#[put]`, plus `#[path("...")]`.
 - `route` and `service_definition` are reserved.
 
