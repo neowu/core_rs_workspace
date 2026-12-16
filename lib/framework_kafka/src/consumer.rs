@@ -120,14 +120,12 @@ where
         }
     }
 
-    /// Peak in-flight handlers of this consumer between collections, added by `System::add_metrics`.
-    pub fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
+    pub(crate) fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
         let counter = Arc::clone(&self.counter);
         move |metrics| metrics.add_stat("active_message_handlers", counter.max() as u64)
     }
 
-    /// The topics of the handlers added so far, added by `System::add_api`.
-    pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
+    pub(crate) fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
         let types = self.types.clone();
         move |api| {
             for (topic, r#type) in types {

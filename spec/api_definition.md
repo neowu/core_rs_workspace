@@ -41,7 +41,7 @@ adds it through `System::add_api`, as it adds metrics through `add_metrics`:
 - `add_api(scheduler.api())`: the jobs. Its trigger route goes to the sys server by
   `add_sys_routes(scheduler.routes(state))`. Both done by `start_scheduler`.
 - `add_api(consumer.api())`: the topics / subjects of the handlers of a kafka `MessageConsumer`, nats `Consumer`
-  or `BatchConsumer`.
+  or `BatchConsumer`, done by `start_kafka_consumer` / `start_nats_consumer` / `start_nats_batch_consumer`.
 - `add_sys_routes(router)`: the app's internal ops routes go on the sys server too. An `#[api]` service routed
   there (e.g. `OperationWebService` under `/_sys/ops/`) is internal and not listed.
 
@@ -50,7 +50,7 @@ adds it through `System::add_api`, as it adds metrics through `add_metrics`:
 ### the app chooses what to list
 
 `System` starts anything by `start_service(|token| x.start(.., token))` and knows nothing of what it starts:
-consumers are wired this way, each with up to three explicit lines in `main` beside it.
+a consumer wired by hand takes up to three explicit lines in `main`.
 
 ```rust
 system.add_metrics(consumer.metrics());
@@ -66,6 +66,11 @@ is silently missing from `GET /_sys/api`.
 framework crate owns, they only call `add_metrics` / `add_api` / `add_sys_routes` / `start_service`, so the
 common call site is one line and a scheduler can not miss its trigger route. A specialized case still wires by
 hand with `start_service`, e.g. a server on its own listener or one not listed.
+
+Feature crates give the same shortcut by an extension trait they own, implemented for `System<Running>` over
+the same public methods: `SystemKafkaExt::start_kafka_consumer(consumer, state)`,
+`SystemNatsExt::start_nats_consumer` / `start_nats_batch_consumer`. The framework crate still carries no trait
+and knows no consumer, and a consumer not to be listed is still wired by hand.
 
 Rejected: `start_consumer` / `start_api_service` over `ApiConsumer` / `ApiService` traits, for what lives in
 feature crates. Nothing could be forgotten, but nothing could be left out either, and the framework carried a

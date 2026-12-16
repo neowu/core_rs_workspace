@@ -69,7 +69,7 @@ lint requires.
 4. `init_jetstream` creates/updates the `log` stream (`log.>`, 7-day max age, `no_ack`).
 5. `init_clickhouse` creates the `log` database and the three tables from `assets/clickhouse/*.sql`.
    Schema is idempotent DDL owned by this service; it is applied on every boot.
-6. The scheduler starts by `System::start_scheduler`, both consumers by `System::start_service`, with a shared cancellation token.
+6. The scheduler starts by `System::start_scheduler`, both consumers by `SystemNatsExt::start_nats_batch_consumer`, with a shared cancellation token.
 
 Shutdown drains in dependency order inside `system.run()`: the consumers stop (a batch always
 completes before the cancellation check, so no batch is torn in half), then the executor is given 15 s

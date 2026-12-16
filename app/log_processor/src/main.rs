@@ -16,6 +16,7 @@ use framework::system::System;
 use framework::time::Offset;
 use framework::time::Time;
 use framework_clickhouse::ClickHouse;
+use framework_kafka::SystemKafkaExt as _;
 use framework_kafka::Topic;
 use framework_kafka::consumer::ConsumerConfig;
 use framework_kafka::consumer::MessageConsumer;
@@ -75,9 +76,7 @@ async fn main() -> Result<(), Exception> {
     consumer.add_bulk_handler(&Topic::new("action-log-v2"), action_log_message_handler);
     consumer.add_bulk_handler(&Topic::new("stat"), stat_message_handler);
     consumer.add_bulk_handler(&EVENT_TOPIC, event_message_handler);
-    system.add_metrics(consumer.metrics());
-    system.add_api(consumer.api());
-    system.start_service(|token| consumer.start(state, token));
+    system.start_kafka_consumer(consumer, state);
 
     system.run().await;
 

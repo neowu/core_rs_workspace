@@ -1,5 +1,10 @@
 use std::marker::PhantomData;
 
+use framework::system::Running;
+use framework::system::System;
+
+use crate::consumer::MessageConsumer;
+
 pub mod consumer;
 pub mod producer;
 
@@ -23,3 +28,21 @@ impl<T> Topic<T> {
 type Header = &'static str;
 const REF_ID: Header = "ref_id";
 const CLIENT: Header = "client";
+
+/// Starts the consumer with its metrics and the topics of its handlers listed in `GET /_sys/api`.
+pub trait SystemKafkaExt {
+    fn start_kafka_consumer<S>(&mut self, consumer: MessageConsumer<S>, state: S)
+    where
+        S: Clone + Send + Sync + 'static;
+}
+
+impl SystemKafkaExt for System<Running> {
+    fn start_kafka_consumer<S>(&mut self, consumer: MessageConsumer<S>, state: S)
+    where
+        S: Clone + Send + Sync + 'static,
+    {
+        self.add_metrics(consumer.metrics());
+        self.add_api(consumer.api());
+        self.start_service(|token| consumer.start(state, token));
+    }
+}

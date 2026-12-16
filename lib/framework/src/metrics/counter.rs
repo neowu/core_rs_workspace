@@ -18,10 +18,6 @@ impl Drop for CounterGuard<'_> {
 }
 
 impl Counter {
-    pub const fn new() -> Counter {
-        Counter { count: AtomicU32::new(0), max: AtomicU32::new(0) }
-    }
-
     pub fn increase(&self) -> CounterGuard<'_> {
         let current = self.count.fetch_add(1, Ordering::Relaxed) + 1;
         // only increase() may change max, no need to handle when decrease()

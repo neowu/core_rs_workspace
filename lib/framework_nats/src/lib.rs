@@ -3,9 +3,19 @@ use std::marker::PhantomData;
 use async_nats::ConnectOptions;
 use async_nats::HeaderMap;
 use async_nats::HeaderName;
+use framework::api::ApiType;
 use framework::console;
+use framework::exception::Exception;
 use framework::log;
 use framework::system;
+use framework::system::Running;
+use framework::system::System;
+use framework::validate::Validator;
+use serde::de::DeserializeOwned;
+
+use crate::consumer::BatchConsumer;
+use crate::consumer::Consumer;
+use crate::consumer::Message;
 
 pub mod appender;
 pub mod consumer;
@@ -56,4 +66,42 @@ fn link_context() -> HeaderMap {
         headers.insert(REF_ID, ref_id);
     }
     headers
+}
+
+/// Starts the consumer with its metrics and the subjects of its handlers listed in `GET /_sys/api`.
+pub trait SystemNatsExt {
+    // lint: expect(unused_pub) api for apps outside the workspace, the apps here only use batch consumers
+    fn start_nats_consumer<S>(&mut self, consumer: Consumer<S>, state: S)
+    where
+        S: Clone + Send + Sync + 'static;
+
+    fn start_nats_batch_consumer<S, M, H, Fut>(&mut self, consumer: BatchConsumer<S, M, H>, state: S)
+    where
+        S: Clone + Send + Sync + 'static,
+        M: ApiType + DeserializeOwned + Validator + Send + 'static,
+        H: Fn(S, Vec<Message<M>>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), Exception>> + Send + 'static;
+}
+
+impl SystemNatsExt for System<Running> {
+    fn start_nats_consumer<S>(&mut self, consumer: Consumer<S>, state: S)
+    where
+        S: Clone + Send + Sync + 'static,
+    {
+        self.add_metrics(consumer.metrics());
+        self.add_api(consumer.api());
+        self.start_service(|token| consumer.start(state, token));
+    }
+
+    fn start_nats_batch_consumer<S, M, H, Fut>(&mut self, consumer: BatchConsumer<S, M, H>, state: S)
+    where
+        S: Clone + Send + Sync + 'static,
+        M: ApiType + DeserializeOwned + Validator + Send + 'static,
+        H: Fn(S, Vec<Message<M>>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+    {
+        self.add_metrics(consumer.metrics());
+        self.add_api(consumer.api());
+        self.start_service(|token| consumer.start(state, token));
+    }
 }

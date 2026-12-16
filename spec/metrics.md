@@ -9,20 +9,22 @@ Code: [`lib/framework/src/metrics/collector.rs`](../lib/framework/src/metrics/co
 `System::run`. Framework stats plus each registered collector's stats go into the same record.
 
 Stats are registered by `System::add_metrics`, in either phase. Whoever owns a stat defines it: the crate
-exposes a `metrics()` closure and decides the key and whether it counts per instance or process-wide, the
-app adds it. `System` knows no stat of a feature crate, so kafka, nats or a db pool can each fit their own
+exposes a `metrics()` closure per instance and decides the key, the app adds it. `System` knows no stat of a feature crate, so kafka, nats or a db pool can each fit their own
 shape. Only the executor (`active_tasks`) is added for the app.
 
 | what | added by | key | scope |
 |---|---|---|---|
 | executor | `System::init` | `active_tasks` | process |
 | http server | `start_http_server`, or `add_metrics(http_server.metrics())` | `active_http_requests`, `active_sse_streams` | per server, so the sys server stays out |
-| kafka `MessageConsumer` | `add_metrics(consumer.metrics())` | `active_message_handlers` | per consumer |
-| nats `Consumer` / `BatchConsumer` | `add_metrics(consumer_metrics())`, once | `active_message_handlers` | process, apps start several consumers |
+| kafka `MessageConsumer` | `start_kafka_consumer` | `active_message_handlers` | per consumer, summed |
+| nats `Consumer` / `BatchConsumer` | `start_nats_consumer` / `start_nats_batch_consumer` | `active_message_handlers` | per consumer, summed |
 | postgres `Database` | `add_metrics(db.metrics())` | `active_db_conns` | per pool |
 
-A per instance `metrics()` added for two instances puts the same key twice in the record; a crate whose
-instances come in numbers counts process-wide instead, as nats consumers do.
+`Metrics::add_stat` is additive: instances that report the same key are summed into one stat of the record,
+e.g. the consumers of an app, or two db pools. So every stat is counted per instance, no crate keeps a
+process-wide static or guards against being added twice, and a record never repeats a key. A summed
+`Counter::max()` is the sum of each instance's peak in the 5s window, an upper bound of the combined peak as
+the peaks may not coincide.
 
 The api definition of a feature crate is added the same way, by `add_api`, see
 [`api_definition.md`](api_definition.md). Rejected: `System` adding `active_message_handlers` itself

@@ -18,11 +18,11 @@ use framework::time::Time;
 use framework_clickhouse::ClickHouse;
 use framework_nats::Client;
 use framework_nats::Subject;
+use framework_nats::SystemNatsExt as _;
 use framework_nats::appender::ACTION_SUBJECT;
 use framework_nats::appender::METRICS_SUBJECT;
 use framework_nats::consumer::BatchConsumer;
 use framework_nats::consumer::BatchConsumerConfig;
-use framework_nats::consumer::consumer_metrics;
 use framework_nats::jetstream;
 use framework_nats::jetstream::stream::Config;
 use serde::Deserialize;
@@ -101,6 +101,7 @@ async fn main() -> Result<(), Exception> {
         action_message_handler,
         consumer_config,
     );
+    system.start_nats_batch_consumer(action_consumer, Arc::clone(&state));
 
     let metrics_consumer = BatchConsumer::new(
         client,
@@ -110,12 +111,7 @@ async fn main() -> Result<(), Exception> {
         metrics_message_handler,
         consumer_config,
     );
-
-    system.add_metrics(consumer_metrics());
-    system.add_api(action_consumer.api());
-    system.add_api(metrics_consumer.api());
-    system.start_service(|token| action_consumer.start(Arc::clone(&state), token));
-    system.start_service(|token| metrics_consumer.start(state, token));
+    system.start_nats_batch_consumer(metrics_consumer, state);
 
     system.run().await;
 

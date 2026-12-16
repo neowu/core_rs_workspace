@@ -38,8 +38,14 @@ struct Error {
 }
 
 impl Metrics {
+    /// Accumulates into an existing key or appends it, so instances that report the same key are summed,
+    /// e.g. the consumers of an app. A record holds ~20 keys, a linear scan is enough.
     pub fn add_stat(&mut self, key: &'static str, value: u64) {
-        self.stats.push((Cow::Borrowed(key), value));
+        if let Some(entry) = self.stats.iter_mut().find(|(existing, _)| *existing == key) {
+            entry.1 += value;
+        } else {
+            self.stats.push((Cow::Borrowed(key), value));
+        }
     }
 
     fn add_info(&mut self, key: &'static str, value: String) {
@@ -74,5 +80,56 @@ impl From<Metrics> for MetricsMessage {
             stats: metrics.stats,
             info: metrics.info,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use crate::exception::Severity;
+    use crate::metrics::Metrics;
+    use crate::time::DateTime;
+
+    fn metrics() -> Metrics {
+        Metrics {
+            id: String::new(),
+            timestamp: DateTime::now(),
+            severity: Severity::Info,
+            error: None,
+            stats: Vec::new(),
+            info: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn add_stat_sums_same_key() {
+        let mut metrics = metrics();
+        metrics.add_stat("active_message_handlers", 3);
+        metrics.add_stat("active_db_conns", 1);
+        metrics.add_stat("active_message_handlers", 2);
+        metrics.add_stat("active_message_handlers", 0);
+
+        // one entry per key, in the order the keys were first added
+        assert_eq!(
+            metrics.stats,
+            vec![(Cow::Borrowed("active_message_handlers"), 5), (Cow::Borrowed("active_db_conns"), 1)]
+        );
+    }
+
+    #[test]
+    fn add_stat_matches_key_by_content() {
+        let mut metrics = metrics();
+        // the same key from two crates is two literals, which may not share an address
+        let other_crate_key: &'static str = String::from("active_message_handlers").leak();
+        metrics.add_stat("active_message_handlers", 3);
+        metrics.add_stat(other_crate_key, 2);
+        // a key that is only a prefix of another stays apart
+        metrics.add_stat("active_message", 7);
+
+        assert_eq!(
+            metrics.stats,
+            vec![(Cow::Borrowed("active_message_handlers"), 5), (Cow::Borrowed("active_message"), 7)]
+        );
     }
 }

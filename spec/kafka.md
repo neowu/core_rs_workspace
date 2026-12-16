@@ -25,7 +25,7 @@ zstd compressed; key and payload are written into the batch as byte slices, with
 
 ## Consumer
 
-`MessageConsumer` starts by `System::start_service(|token| consumer.start(state, token))`; `System::add_api(consumer.api())`
+`MessageConsumer` starts by `SystemKafkaExt::start_kafka_consumer(consumer, state)`, which adds its metrics and
 lists the topics of its handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement `ApiType` and `Validator`, see [`validate.md`](validate.md#api-request-and-message).
 
 - Poll a batch until `poll_max_records`, `poll_max_wait_time`, or shutdown; group by topic, run each

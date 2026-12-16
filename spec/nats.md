@@ -1,6 +1,8 @@
 # Nats design
 
 Code: [`framework_nats/src/consumer.rs`](../lib/framework_nats/src/consumer.rs),
+[`consumer/single.rs`](../lib/framework_nats/src/consumer/single.rs),
+[`consumer/batch.rs`](../lib/framework_nats/src/consumer/batch.rs),
 [`framework_nats/src/producer.rs`](../lib/framework_nats/src/producer.rs) · siblings:
 [`task_executor.md`](task_executor.md)
 
@@ -23,8 +25,9 @@ without a `System` (tests) stays unnamed; `NatsAppender` requires one.
 
 ### Consumers start as a service of `System`
 
-`Consumer` / `BatchConsumer` start by `System::start_service(|token| consumer.start(state, token))`;
-`System::add_api(consumer.api())` lists the subjects of their handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement
+`Consumer` / `BatchConsumer` start by `SystemNatsExt::start_nats_consumer(consumer, state)` /
+`start_nats_batch_consumer(consumer, state)`, which add each consumer's metrics (summed in the record, see [`metrics.md`](metrics.md)) and list the
+subjects of their handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement
 `ApiType` and `Validator`: a consumer acks and skips an invalid message as it does an undecodable one, see [`validate.md`](validate.md#api-request-and-message).
 
 ### The task name is the subject
