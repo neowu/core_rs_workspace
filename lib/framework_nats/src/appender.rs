@@ -1,3 +1,5 @@
+use std::fmt::Debug;
+
 use async_nats::Client;
 use async_nats::ConnectOptions;
 use framework::appender::ActionMessage;
@@ -8,9 +10,12 @@ use framework::console;
 use framework::exception::Severity;
 use framework::json::to_json;
 use framework::system;
+use serde::Serialize;
 
-pub const ACTION_SUBJECT: &str = "log.action";
-pub const METRICS_SUBJECT: &str = "log.metrics";
+use crate::Subject;
+
+pub const ACTION_SUBJECT: Subject<ActionMessage> = Subject::new("log.action");
+pub const METRICS_SUBJECT: Subject<MetricsMessage> = Subject::new("log.metrics");
 
 pub struct NatsAppender {
     client: Client,
@@ -32,17 +37,17 @@ impl NatsAppender {
 
     // a core publish still lands in the log stream, which captures log.>, without the jetstream reply inbox,
     // whose ack the appender would never await and the no_ack stream never sends
-    async fn publish(&self, subject: &'static str, payload: String) {
-        if let Err(e) = self.client.publish(subject, payload.into()).await {
-            console!("ERROR failed to publish log message, subject={subject}, error={e}");
+    async fn publish<T: Serialize + Debug>(&self, subject: &Subject<T>, message: &T) {
+        let payload = to_json(message).expect("log message must be serializable");
+        if let Err(e) = self.client.publish(subject.name, payload.into()).await {
+            console!("ERROR failed to publish log message, subject={}, error={e}", subject.name);
         }
     }
 }
 
 impl Appender for NatsAppender {
     async fn append_action(&self, action: ActionMessage) {
-        let payload = to_json(&action).expect("action message must be serializable");
-        self.publish(ACTION_SUBJECT, payload).await;
+        self.publish(&ACTION_SUBJECT, &action).await;
 
         if action.severity == Severity::Error {
             ConsoleAppender.append_action(action).await;
@@ -50,8 +55,7 @@ impl Appender for NatsAppender {
     }
 
     async fn append_metrics(&self, metrics: MetricsMessage) {
-        let payload = to_json(&metrics).expect("metrics message must be serializable");
-        self.publish(METRICS_SUBJECT, payload).await;
+        self.publish(&METRICS_SUBJECT, &metrics).await;
 
         if metrics.severity == Severity::Error {
             ConsoleAppender.append_metrics(metrics).await;

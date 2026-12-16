@@ -17,7 +17,6 @@ use framework::time::Offset;
 use framework::time::Time;
 use framework_clickhouse::ClickHouse;
 use framework_nats::Client;
-use framework_nats::Subject;
 use framework_nats::SystemNatsExt as _;
 use framework_nats::appender::ACTION_SUBJECT;
 use framework_nats::appender::METRICS_SUBJECT;
@@ -97,7 +96,7 @@ async fn main() -> Result<(), Exception> {
         client.clone(),
         "log",
         concat!(env!("CARGO_BIN_NAME"), "_action"),
-        &Subject::new(ACTION_SUBJECT),
+        &ACTION_SUBJECT,
         action_message_handler,
         consumer_config,
     );
@@ -107,7 +106,7 @@ async fn main() -> Result<(), Exception> {
         client,
         "log",
         concat!(env!("CARGO_BIN_NAME"), "_metrics"),
-        &Subject::new(METRICS_SUBJECT),
+        &METRICS_SUBJECT,
         metrics_message_handler,
         consumer_config,
     );
