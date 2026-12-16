@@ -18,5 +18,14 @@ Code: [`app/log_processor/src`](../app/log_processor/src), schema:
   dropped; `clients` joins under the `client` key. A single ref id goes to `ref_id`, several to
   `ref_ids`. `elapsed` and perf stat counters are flattened into `stats`.
 - `correlation_ids` of the action message is not stored.
+- Alerting is the same as [log_processor_rs §7](log_processor_rs.md#7-alerting): the optional `alert`
+  config routes failed messages to Slack channels by `severity`, `sources`, `apps` and `error_codes`,
+  throttled per app / severity / error code. The alert code is duplicated, not shared: the two
+  processors read different message schemas and deploy independently. Differences here:
+  - Handlers insert first and alert after, even when the insert failed, same as `log_processor_rs`.
+  - `sources` are `action`, `stat` and `event`, one per topic.
+  - A message alerts only when it has an error code, as java core-ng sets one on every WARN / ERROR;
+    result `WARN` is a WARN alert, anything else an ERROR.
+  - The message shows `host` for a stat and `action` for an action or event.
 - Retention is 30 days by table TTL. `archive_to_gcs_job` exports the previous day's `action` and
   `event` rows to GCS as parquet daily at 8:00 UTC; `stat` is not archived.

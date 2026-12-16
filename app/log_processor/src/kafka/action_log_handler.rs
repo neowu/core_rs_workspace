@@ -20,6 +20,10 @@ use serde::ser::SerializeMap as _;
 use serde::ser::SerializeSeq as _;
 
 use crate::AppState;
+use crate::alert::Alert;
+use crate::alert::AlertService;
+use crate::alert::Source;
+use crate::alert::severity;
 
 // action log message schema from java core-ng framework
 #[derive(Debug, Deserialize, ApiType, Validate)]
@@ -72,8 +76,30 @@ pub(crate) async fn action_log_message_handler(
     state: Arc<AppState>,
     messages: Vec<Message<ActionLogMessage>>,
 ) -> Result<(), Exception> {
-    insert_to_clickhouse(&state.clickhouse, &messages).await?;
-    Ok(())
+    // insert first, storing the logs matters more than alerting;
+    // a failed insert still alerts, a clickhouse outage must not silence app errors
+    let result = insert_to_clickhouse(&state.clickhouse, &messages).await;
+    if let Some(service) = &state.alert_service {
+        for message in &messages {
+            alert(service, &message.payload);
+        }
+    }
+    result
+}
+
+fn alert(service: &AlertService, payload: &ActionLogMessage) {
+    // only a failed message carries an error code
+    let Some(error_code) = payload.error_code.as_deref() else { return };
+    service.process(&Alert {
+        source: Source::Action,
+        id: &payload.id,
+        app: &payload.app,
+        severity: severity(&payload.result),
+        error_code,
+        error_message: payload.error_message.as_deref(),
+        action: Some(&payload.action),
+        host: None,
+    });
 }
 
 #[derive(Row, Serialize)]

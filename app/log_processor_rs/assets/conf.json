@@ -5,9 +5,12 @@
     "user": "root",
     "password": "env:CLICKHOUSE_PASSWORD"
   },
-  "slack": {
-    "token": "env:SLACK_TOKEN",
-    "error_channel": "C01649N90SG",
-    "warn_channel": "C0163881VDY"
+  "alert": {
+    "env": "dev",
+    "slack_token": "env:SLACK_TOKEN",
+    "notifications": [
+      {"channel": "C01649N90SG", "severity": "ERROR"},
+      {"channel": "C0163881VDY", "severity": "WARN"}
+    ]
   }
 }

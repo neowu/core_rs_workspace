@@ -51,8 +51,8 @@ handler. One batch becomes one ClickHouse insert.
 | `src/nats.rs`                 | ClickHouse `Enum8` severity and its mapping from `framework::log::Severity`   |
 | `src/nats/action_handler.rs`  | `ActionMessage` batch → `action_rs` + `trace_rs` rows                         |
 | `src/nats/metrics_handler.rs` | `MetricsMessage` batch → `metrics_rs` rows                                    |
-| `src/alert.rs`                | alert throttling state and message formatting                                 |
-| `src/alert/slack.rs`          | `chat.postMessage` client, channel selection per severity                     |
+| `src/alert.rs`                | alert config, channel routing, throttling state and message formatting       |
+| `src/alert/slack.rs`          | `chat.postMessage` client                                                     |
 | `src/job.rs`                  | daily `action_rs` archive to GCS                                              |
 
 The crate uses the `foo.rs` + `foo/` module layout (no `mod.rs`), as the workspace `mod_module_files`
@@ -158,7 +158,34 @@ this check runs before any allocation or lock acquisition. The internal `Alert<'
 view of the fields alerting cares about — never leaves the module, so the handlers do not need to know
 how an alert is shaped.
 
-### 7.2 Throttling
+Each handler inserts the batch into ClickHouse first, then walks it a second time to alert. Storing the
+logs matters more than alerting, and the second pass costs nothing next to the insert. A failed insert
+still alerts before the handler returns the error: a ClickHouse outage must not silence app errors.
+
+### 7.2 Routing
+
+Ported from the core-ng monitor. `alert.notifications` is an ordered list of rules, each a channel plus
+optional conditions:
+
+| condition     | matches                                             |
+| ------------- | --------------------------------------------------- |
+| `severity`    | `ERROR` or `WARN`                                   |
+| `sources`     | the log stream the alert came from: `action`, `metrics` |
+| `apps`        | app name                                            |
+| `error_codes` | error code, `UNASSIGNED` for a missing one          |
+
+An absent or empty condition matches everything, and all conditions of a rule must match. An alert goes
+to every channel with a matching rule, once per channel even when several of its rules match. An alert
+no rule matches is dropped before throttling, so it takes no stats slot.
+
+`sources` replaces core-ng's `indices`, which named Elasticsearch indices (`trace` → `action`,
+`stat` → `metrics`). core-ng's `ignoreErrors` / `criticalErrors` are not ported: the interval depends on
+severity only (§7.3), and an error not worth alerting should not be logged as WARN/ERROR by the app.
+
+Unknown fields in the alert config are rejected at startup, since a mistyped condition would otherwise
+silently match everything.
+
+### 7.3 Throttling
 
 State is a `Mutex<HashMap<String, AlertStat>>` keyed by `{app}/{severity}/{error_code}`, with a missing
 error code normalised to `UNASSIGNED`.
@@ -168,7 +195,7 @@ can share an error code, and the two intervals are only well defined if they are
 
 | severity | notification interval |
 | -------- | --------------------- |
-| ERROR    | 1 minute              |
+| ERROR    | 5 minutes             |
 | WARN     | 4 hours               |
 
 Within an interval the alert is suppressed and a counter increments. The first alert past the interval
@@ -178,7 +205,7 @@ it is zero (the first notification of a key has nothing to count).
 Message format:
 
 ```
-[3] ERROR: my-app
+[3] ERROR: prod / my-app
 id: 01H...
 error_code: DB_TIMEOUT
 message: connection timed out
@@ -192,49 +219,52 @@ notification.
 notification rate by the replica count. This was an explicit simplification: alerting is a single-writer
 concern here, and a shared store would be a disproportionate dependency for it.
 
-### 7.3 Not blocking ingestion
+### 7.4 Not blocking ingestion
 
 Notification is dispatched with `spawn_action!` onto the framework executor, never awaited inline:
 
 ```rust
-let slack = Arc::clone(&self.slack);
-spawn_action!("slack_notify", async move { slack.send(severity, &message).await });
+spawn_action!("notify_slack", async move { slack.send(&channel, severity, &message).await });
 ```
+
+One task is spawned per channel, so a failing channel does not hold back the others.
 
 Slack is a third-party HTTP dependency on the hot path of every log batch. If it were awaited inline, a
 slow or failing Slack would stall ingestion and could fail the batch. Off the path, the worst case is a
 lost notification, logged as an exception in its own action.
 
 Only the client is shared with the spawned task, not the whole service — the task has no business
-holding the stats mutex. `AlertService::new` takes a plain `SlackClient` and wraps it; the `Arc` is an
-implementation detail of how it notifies.
+holding the stats mutex. The `Arc` is an implementation detail of how `AlertService` notifies.
 
-### 7.4 Slack client
+### 7.5 Slack client
 
-A port of the Java `SlackClient`, minus the severity-to-colour mapping. It posts a single attachment to
-`chat.postMessage` and owns both channels, picking one from the severity — routing is the client's
-concern, not the throttler's. INFO never reaches it, so anything that is not ERROR goes to the warn
-channel.
+A port of the Java `SlackClient`, minus the weekly colour rotation. It posts a single attachment to
+`chat.postMessage` on the channel it is given; routing belongs to `AlertService`.
 
 Slack answers `200` with `{"ok": false}` on business errors (`invalid_auth`, `channel_not_found`), so the
 response body is parsed and checked, not just the status code.
 
 ## 8. Configuration
 
-`assets/conf.json` holds only `env:` references; no value is baked into the image.
+`assets/conf.json` is the only config source, a deployment mounts its own file over it (see `config.md`).
+Secrets are `env:` references.
 
-| variable                                 | required | purpose                            |
-| ---------------------------------------- | -------- | ---------------------------------- |
-| `NATS_URI`                               | yes      | JetStream server                   |
-| `CLICKHOUSE_URI` / `_USER` / `_PASSWORD` | yes      | ClickHouse connection              |
-| `SLACK_TOKEN`                            | no       | bot token; empty disables alerting |
-| `SLACK_ERROR_CHANNEL`                    | no       | channel for ERROR                  |
-| `SLACK_WARN_CHANNEL`                     | no       | channel for WARN                   |
+```json
+"alert": {
+  "env": "prod",
+  "slack_token": "env:SLACK_TOKEN",
+  "notifications": [
+    {"channel": "C01", "severity": "ERROR", "sources": ["action", "metrics"]},
+    {"channel": "C02", "severity": "WARN"},
+    {"channel": "C03", "apps": ["website"], "error_codes": ["API_CHANGED"]}
+  ]
+}
+```
 
-`EnvString` panics when an `env:` reference resolves to a missing variable, so the Slack variables must
-be **defined but may be empty**. `alert_service()` treats any empty value as "not configured", logs
-`slack is not configured, alert is disabled`, and returns `None`; the handlers then skip alerting
-entirely. This makes the service runnable in a dev environment with no Slack workspace.
+`alert` is optional: without it the handlers skip alerting entirely, which keeps the service runnable
+with no Slack workspace. When present, an empty token, an empty notification list or an empty channel
+fails startup. `env` is optional and prefixes the app name in the message, to tell environments apart
+in a shared workspace.
 
 ## 9. Deployment
 
@@ -242,17 +272,18 @@ Two-stage Dockerfile: `rust:trixie` builds the release binary, `debian:trixie-sl
 with only the binary, `assets/`, and the CA bundle (needed for the outbound HTTPS call to Slack).
 
 The service is horizontally scalable for ingestion — both consumers are durable pull consumers, so
-adding replicas splits the batches — but see §7.2 for the alerting caveat.
+adding replicas splits the batches — but see §7.3 for the alerting caveat.
 
 ## 10. Testing
 
 Unit tests cover the pure logic, which is where the behaviour actually lives:
 
 - `to_action_row` — context and ref_id splitting in all four shapes.
-- `alert_key` / `message` — key composition, the `UNASSIGNED` fallback, presence and absence of the count.
+- `alert_key` / `message` — key composition, the `UNASSIGNED` fallback, presence and absence of the count and env.
 - `AlertService::check` — first alert, suppression inside the interval, suppressed count on the next
   notification, the longer WARN interval, per-severity independence, and eviction when full.
-- `SlackClient::channel` — severity routing.
+- `AlertService::channels` — routing by severity, source, app and error code, channel dedup, and the
+  rejection of unknown config fields.
 
 `check` is tested against `Instant` by rewinding every entry's `last_sent` rather than sleeping, so the
 suite stays fast and the 4-hour WARN interval is testable at all.

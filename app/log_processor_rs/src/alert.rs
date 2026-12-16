@@ -8,13 +8,15 @@ use std::time::Instant;
 use framework::appender::ActionMessage;
 use framework::appender::ContextValues;
 use framework::appender::MetricsMessage;
+use framework::config::EnvString;
 use framework::exception::Severity;
 use framework::spawn_action;
 use framework::write_str;
+use serde::Deserialize;
 
 use crate::alert::slack::SlackClient;
 
-pub(crate) mod slack;
+mod slack;
 
 // an ERROR needs immediate attention, a WARN is only worth a periodic reminder
 const ERROR_INTERVAL: Duration = Duration::from_mins(5);
@@ -23,7 +25,39 @@ const WARN_INTERVAL: Duration = Duration::from_hours(4);
 // bounds the state, an entry past its interval notifies on the next alert anyway, so dropping it only loses the count
 const MAX_STATS: usize = 1_000;
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AlertConfig {
+    env: Option<String>,
+    slack_token: EnvString,
+    notifications: Vec<Notification>,
+}
+
+// routes an alert to a channel, an absent or empty condition matches everything
+// unknown fields are denied, a mistyped condition would otherwise silently match everything
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Notification {
+    channel: String,
+    severity: Option<Severity>,
+    #[serde(default)]
+    sources: Vec<Source>,
+    #[serde(default)]
+    apps: Vec<String>,
+    #[serde(default)]
+    error_codes: Vec<String>,
+}
+
+// the log stream the alert comes from
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Source {
+    Action,
+    Metrics,
+}
+
 struct Alert<'a> {
+    source: Source,
     id: &'a str,
     app: &'a str,
     severity: Severity,
@@ -36,17 +70,30 @@ struct AlertStat {
     count_since_last_sent: u32,
 }
 
-/// Throttles alerts per app / severity / error_code and notifies slack.
+/// Throttles alerts per app / severity / error_code and notifies the slack channels they are routed to.
 /// The state is in memory only: one processor is assumed to consume the whole log stream.
 pub(crate) struct AlertService {
+    env: Option<String>,
+    notifications: Vec<Notification>,
     stats: Mutex<HashMap<String, AlertStat>>,
     // shared with the spawned notification task, which outlives this call
     slack: Arc<SlackClient>,
 }
 
 impl AlertService {
-    pub(crate) fn new(slack: SlackClient) -> AlertService {
-        AlertService { stats: Mutex::new(HashMap::new()), slack: Arc::new(slack) }
+    pub(crate) fn new(config: AlertConfig) -> AlertService {
+        let token = String::from(config.slack_token);
+        assert!(!token.is_empty(), "slack token must not be empty");
+        assert!(!config.notifications.is_empty(), "alert notifications must not be empty");
+        for notification in &config.notifications {
+            assert!(!notification.channel.is_empty(), "alert notification channel must not be empty");
+        }
+        AlertService {
+            env: config.env,
+            notifications: config.notifications,
+            stats: Mutex::new(HashMap::new()),
+            slack: Arc::new(SlackClient::new(token)),
+        }
     }
 
     pub(crate) fn process_action(&self, message: &ActionMessage) {
@@ -56,6 +103,7 @@ impl AlertService {
         }
         self.process(
             &Alert {
+                source: Source::Action,
                 id: &message.id,
                 app: &message.app,
                 severity: message.severity,
@@ -72,6 +120,7 @@ impl AlertService {
         }
         self.process(
             &Alert {
+                source: Source::Metrics,
                 id: &message.id,
                 app: &message.app,
                 severity: message.severity,
@@ -82,15 +131,36 @@ impl AlertService {
         );
     }
 
-    // detail is the message specific line shown right under the id
+    // info is the message specific line shown right under the id
     fn process(&self, alert: &Alert<'_>, info: &str) {
+        // route before throttling, an alert no channel wants must not take a stats slot
+        let channels = self.channels(alert);
+        if channels.is_empty() {
+            return;
+        }
         let Some(count) = self.check(alert) else { return };
 
-        let message = message(alert, info, count);
+        let message: Arc<str> = message(self.env.as_deref(), alert, info, count).into();
         let severity = alert.severity;
-        let slack = Arc::clone(&self.slack);
         // notify out of band, slack must never slow down log ingestion nor fail the batch
-        spawn_action!("notify_slack", async move { slack.send(severity, &message).await });
+        // one task per channel, a failed channel must not hold back the others
+        for channel in channels {
+            let channel = channel.to_owned();
+            let message = Arc::clone(&message);
+            let slack = Arc::clone(&self.slack);
+            spawn_action!("notify_slack", async move { slack.send(&channel, severity, &message).await });
+        }
+    }
+
+    // notifications may share a channel, which still gets the alert once
+    fn channels(&self, alert: &Alert<'_>) -> Vec<&str> {
+        let mut channels: Vec<&str> = Vec::new();
+        for notification in &self.notifications {
+            if notification.matches(alert) && !channels.contains(&notification.channel.as_str()) {
+                channels.push(&notification.channel);
+            }
+        }
+        channels
     }
 
     /// Returns how many alerts were suppressed since the last notification, or `None` to stay silent.
@@ -120,6 +190,15 @@ impl AlertService {
     }
 }
 
+impl Notification {
+    fn matches(&self, alert: &Alert<'_>) -> bool {
+        self.severity.is_none_or(|severity| severity == alert.severity)
+            && (self.sources.is_empty() || self.sources.contains(&alert.source))
+            && (self.apps.is_empty() || self.apps.iter().any(|app| app == alert.app))
+            && (self.error_codes.is_empty() || self.error_codes.iter().any(|code| code == error_code(alert)))
+    }
+}
+
 // WARN and ERROR may share an error code, so severity is part of the key
 fn alert_key(alert: &Alert<'_>) -> String {
     let mut key = String::with_capacity(64);
@@ -131,16 +210,19 @@ fn error_code<'a>(alert: &Alert<'a>) -> &'a str {
     alert.error_code.unwrap_or("UNASSIGNED")
 }
 
-fn message(alert: &Alert<'_>, info: &str, count: u32) -> String {
+fn message(env: Option<&str>, alert: &Alert<'_>, info: &str, count: u32) -> String {
     let mut message = String::with_capacity(256);
     // the first notification of a key has nothing to count yet
     if count > 0 {
         write_str!(message, "[{count}] ");
     }
+    write_str!(message, "{}: *", alert.severity);
+    if let Some(env) = env {
+        write_str!(message, "{env} / ");
+    }
     write_str!(
         message,
-        "{}: *{}*\nid: {}\n{}\nerror_code: *{}*\nmessage: {}\n",
-        alert.severity,
+        "{}*\nid: {}\n{}\nerror_code: *{}*\nmessage: {}\n",
         alert.app,
         alert.id,
         info,
@@ -198,6 +280,7 @@ mod tests {
 
     use framework::appender::ContextValues;
     use framework::exception::Severity;
+    use framework::json::from_json;
 
     use super::AlertService;
     use super::AlertStat;
@@ -207,15 +290,28 @@ mod tests {
     use super::alert_key;
     use super::message;
     use crate::alert::Alert;
+    use crate::alert::AlertConfig;
+    use crate::alert::Source;
     use crate::alert::action_info;
-    use crate::alert::slack::SlackClient;
 
     fn service() -> AlertService {
-        AlertService::new(SlackClient::new("token".to_owned(), "#error".to_owned(), "#warn".to_owned()))
+        service_with(r#"[{"channel": "error", "severity": "ERROR"}, {"channel": "warn", "severity": "WARN"}]"#)
+    }
+
+    fn service_with(notifications: &str) -> AlertService {
+        let config = format!(r#"{{"env": "env", "slack_token": "token", "notifications": {notifications}}}"#);
+        AlertService::new(from_json::<AlertConfig>(&config).unwrap())
     }
 
     fn alert(severity: Severity) -> Alert<'static> {
-        Alert { id: "id", app: "app", severity, error_code: Some("ERROR_CODE"), error_message: Some("error message") }
+        Alert {
+            source: Source::Action,
+            id: "id",
+            app: "app",
+            severity,
+            error_code: Some("ERROR_CODE"),
+            error_message: Some("error message"),
+        }
     }
 
     fn context(entries: &[(&str, &str)]) -> Vec<(Cow<'static, str>, ContextValues)> {
@@ -317,9 +413,74 @@ mod tests {
     }
 
     #[test]
+    fn channels_by_severity() {
+        let service = service();
+
+        assert_eq!(service.channels(&alert(Severity::Error)), ["error"]);
+        assert_eq!(service.channels(&alert(Severity::Warn)), ["warn"]);
+    }
+
+    #[test]
+    fn channels_by_source() {
+        let service = service_with(
+            r#"[{"channel": "action", "sources": ["action"]}, {"channel": "metrics", "sources": ["metrics"]}]"#,
+        );
+        let mut alert = alert(Severity::Error);
+
+        assert_eq!(service.channels(&alert), ["action"]);
+        alert.source = Source::Metrics;
+        assert_eq!(service.channels(&alert), ["metrics"]);
+    }
+
+    #[test]
+    fn channels_by_app_and_error_code() {
+        let service = service_with(
+            r#"[{"channel": "app", "apps": ["app", "website"], "error_codes": ["ERROR_CODE"]},
+                {"channel": "other", "apps": ["other"]},
+                {"channel": "unassigned", "error_codes": ["UNASSIGNED"]}]"#,
+        );
+        let mut alert = alert(Severity::Warn);
+
+        assert_eq!(service.channels(&alert), ["app"]);
+        alert.error_code = None;
+        assert_eq!(service.channels(&alert), ["unassigned"]);
+        alert.app = "other";
+        assert_eq!(service.channels(&alert), ["other", "unassigned"]);
+    }
+
+    #[test]
+    fn channel_matched_twice_is_notified_once() {
+        let service = service_with(r#"[{"channel": "all"}, {"channel": "all", "severity": "ERROR"}]"#);
+
+        assert_eq!(service.channels(&alert(Severity::Error)), ["all"]);
+    }
+
+    #[test]
+    fn unmatched_alert_has_no_channel() {
+        let service = service_with(r#"[{"channel": "error", "severity": "ERROR", "apps": ["other"]}]"#);
+
+        assert!(service.channels(&alert(Severity::Error)).is_empty());
+    }
+
+    #[test]
+    fn config_denies_unknown_condition() {
+        let config = r#"{"slack_token": "token", "notifications": [{"channel": "error", "indices": ["trace"]}]}"#;
+
+        from_json::<AlertConfig>(config).unwrap_err();
+    }
+
+    #[test]
+    fn message_with_env() {
+        assert_eq!(
+            message(Some("env"), &alert(Severity::Error), "kind: task", 0),
+            "ERROR: *env / app*\nid: id\nkind: task\nerror_code: *ERROR_CODE*\nmessage: error message\n"
+        );
+    }
+
+    #[test]
     fn message_without_count() {
         assert_eq!(
-            message(&alert(Severity::Error), "kind: task", 0),
+            message(None, &alert(Severity::Error), "kind: task", 0),
             "ERROR: *app*\nid: id\nkind: task\nerror_code: *ERROR_CODE*\nmessage: error message\n"
         );
     }
@@ -327,7 +488,7 @@ mod tests {
     #[test]
     fn message_with_count() {
         assert_eq!(
-            message(&alert(Severity::Warn), "kind: task", 3),
+            message(None, &alert(Severity::Warn), "kind: task", 3),
             "[3] WARN: *app*\nid: id\nkind: task\nerror_code: *ERROR_CODE*\nmessage: error message\n"
         );
     }
@@ -339,7 +500,7 @@ mod tests {
         alert.error_message = None;
 
         assert_eq!(
-            message(&alert, "kind: task", 0),
+            message(None, &alert, "kind: task", 0),
             "ERROR: *app*\nid: id\nkind: task\nerror_code: *UNASSIGNED*\nmessage: \n"
         );
     }

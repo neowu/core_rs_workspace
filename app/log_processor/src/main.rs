@@ -23,11 +23,14 @@ use framework_kafka::consumer::MessageConsumer;
 use log_interface::EVENT_TOPIC;
 use serde::Deserialize;
 
+use crate::alert::AlertConfig;
+use crate::alert::AlertService;
 use crate::job::archive_to_gcs_job;
 use crate::kafka::action_log_handler::action_log_message_handler;
 use crate::kafka::event_handler::event_message_handler;
 use crate::kafka::stat_handler::stat_message_handler;
 
+mod alert;
 mod job;
 mod kafka;
 
@@ -35,6 +38,8 @@ mod kafka;
 struct AppConfig {
     kafka_uri: String,
     clickhouse: ClickhouseConfig,
+    // alerting stays off when absent
+    alert: Option<AlertConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,6 +51,7 @@ struct ClickhouseConfig {
 
 pub(crate) struct AppState {
     clickhouse: ClickHouse,
+    alert_service: Option<AlertService>,
 }
 
 #[tokio::main]
@@ -60,6 +66,7 @@ async fn main() -> Result<(), Exception> {
 
     let state = Arc::new(AppState {
         clickhouse: ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, Some("log")),
+        alert_service: config.alert.map(AlertService::new),
     });
 
     let mut scheduler = Scheduler::new(Offset::UTC);

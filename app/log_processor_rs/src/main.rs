@@ -26,8 +26,8 @@ use framework_nats::jetstream;
 use framework_nats::jetstream::stream::Config;
 use serde::Deserialize;
 
+use crate::alert::AlertConfig;
 use crate::alert::AlertService;
-use crate::alert::slack::SlackClient;
 use crate::job::archive_to_gcs_job;
 use crate::nats::action_handler::action_message_handler;
 use crate::nats::metrics_handler::metrics_message_handler;
@@ -40,7 +40,8 @@ mod nats;
 struct AppConfig {
     nats_uri: String,
     clickhouse: ClickhouseConfig,
-    slack: Option<SlackConfig>,
+    // alerting stays off when absent
+    alert: Option<AlertConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,13 +49,6 @@ struct ClickhouseConfig {
     uri: String,
     user: String,
     password: EnvString,
-}
-
-#[derive(Debug, Deserialize)]
-struct SlackConfig {
-    token: EnvString,
-    error_channel: String,
-    warn_channel: String,
 }
 
 pub(crate) struct AppState {
@@ -80,7 +74,7 @@ async fn main() -> Result<(), Exception> {
 
     let state = Arc::new(AppState {
         clickhouse: ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, Some("log")),
-        alert_service: alert_service(config.slack),
+        alert_service: config.alert.map(AlertService::new),
     });
 
     let mut scheduler = Scheduler::new(Offset::UTC);
@@ -115,19 +109,6 @@ async fn main() -> Result<(), Exception> {
     system.run().await;
 
     Ok(())
-}
-
-// alerting stays off until the token and both channels are configured
-fn alert_service(config: Option<SlackConfig>) -> Option<AlertService> {
-    if let Some(config) = config {
-        let token = String::from(config.token);
-        assert!(!token.is_empty(), "slack token must not be empty");
-        assert!(!config.error_channel.is_empty(), "slack error channel must not be empty");
-        assert!(!config.warn_channel.is_empty(), "slack warn channel must not be empty");
-        Some(AlertService::new(SlackClient::new(token, config.error_channel, config.warn_channel)))
-    } else {
-        None
-    }
 }
 
 // the appender only publishes, the stream itself is owned here

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use framework::appender::ActionMessage;
 use framework::appender::ContextValues;
 use framework::exception::Exception;
+use framework_clickhouse::ClickHouse;
 use framework_clickhouse::clickhouse;
 use framework_clickhouse::clickhouse::Row;
 use framework_clickhouse::types::DateTime64;
@@ -82,9 +83,21 @@ pub(crate) async fn action_message_handler(
     state: Arc<AppState>,
     messages: Vec<Message<ActionMessage>>,
 ) -> Result<(), Exception> {
+    // insert first, storing the logs matters more than alerting;
+    // a failed insert still alerts, a clickhouse outage must not silence app errors
+    let result = insert_to_clickhouse(&state.clickhouse, &messages).await;
+    if let Some(service) = &state.alert_service {
+        for message in &messages {
+            service.process_action(&message.payload);
+        }
+    }
+    result
+}
+
+async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<ActionMessage>]) -> Result<(), Exception> {
     let mut actions = Vec::with_capacity(messages.len());
     let mut traces = vec![];
-    for message in &messages {
+    for message in messages {
         let payload = &message.payload;
         // logs are only carried by traced or failed actions, so the trace batch is usually much smaller
         if let Some(content) = payload.logs.as_deref() {
@@ -96,15 +109,12 @@ pub(crate) async fn action_message_handler(
                 content,
             });
         }
-        if let Some(service) = &state.alert_service {
-            service.process_action(payload);
-        }
         actions.push(to_action_row(payload));
     }
 
-    state.clickhouse.insert("action_rs", &actions).await?;
+    clickhouse.insert("action_rs", &actions).await?;
     if !traces.is_empty() {
-        state.clickhouse.insert("trace_rs", &traces).await?;
+        clickhouse.insert("trace_rs", &traces).await?;
     }
     Ok(())
 }

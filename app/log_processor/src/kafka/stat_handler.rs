@@ -15,6 +15,10 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::AppState;
+use crate::alert::Alert;
+use crate::alert::AlertService;
+use crate::alert::Source;
+use crate::alert::severity;
 use crate::kafka::OptionMap;
 use crate::kafka::Stats;
 
@@ -36,8 +40,30 @@ pub(crate) async fn stat_message_handler(
     state: Arc<AppState>,
     messages: Vec<Message<StatMessage>>,
 ) -> Result<(), Exception> {
-    insert_to_clickhouse(&state.clickhouse, &messages).await?;
-    Ok(())
+    // insert first, storing the logs matters more than alerting;
+    // a failed insert still alerts, a clickhouse outage must not silence app errors
+    let result = insert_to_clickhouse(&state.clickhouse, &messages).await;
+    if let Some(service) = &state.alert_service {
+        for message in &messages {
+            alert(service, &message.payload);
+        }
+    }
+    result
+}
+
+fn alert(service: &AlertService, payload: &StatMessage) {
+    // only a failed message carries an error code
+    let Some(error_code) = payload.error_code.as_deref() else { return };
+    service.process(&Alert {
+        source: Source::Stat,
+        id: &payload.id,
+        app: &payload.app,
+        severity: severity(&payload.result),
+        error_code,
+        error_message: payload.error_message.as_deref(),
+        action: None,
+        host: payload.host.as_deref(),
+    });
 }
 
 #[derive(Row, Serialize)]

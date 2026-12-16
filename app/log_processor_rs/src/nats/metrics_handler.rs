@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use framework::appender::MetricsMessage;
 use framework::exception::Exception;
+use framework_clickhouse::ClickHouse;
 use framework_clickhouse::clickhouse;
 use framework_clickhouse::clickhouse::Row;
 use framework_clickhouse::types::DateTime64;
@@ -31,17 +32,20 @@ pub(crate) async fn metrics_message_handler(
     state: Arc<AppState>,
     messages: Vec<Message<MetricsMessage>>,
 ) -> Result<(), Exception> {
-    let mut rows = Vec::with_capacity(messages.len());
-    for message in &messages {
-        let payload = &message.payload;
-        if let Some(service) = &state.alert_service {
-            service.process_metrics(payload);
+    // insert first, storing the logs matters more than alerting;
+    // a failed insert still alerts, a clickhouse outage must not silence app errors
+    let result = insert_to_clickhouse(&state.clickhouse, &messages).await;
+    if let Some(service) = &state.alert_service {
+        for message in &messages {
+            service.process_metrics(&message.payload);
         }
-        rows.push(to_metrics_row(payload));
     }
+    result
+}
 
-    state.clickhouse.insert("metrics_rs", &rows).await?;
-    Ok(())
+async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<MetricsMessage>]) -> Result<(), Exception> {
+    let rows: Vec<MetricsRow> = messages.iter().map(|message| to_metrics_row(&message.payload)).collect();
+    clickhouse.insert("metrics_rs", &rows).await
 }
 
 fn to_metrics_row(payload: &MetricsMessage) -> MetricsRow<'_> {
