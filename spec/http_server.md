@@ -112,7 +112,9 @@ extractors, per request handler clones and a tower middleware stack the framewor
   `StateRouter` converts to `Router`, so duplicate routes of one `StateRouter` panic there.
 - The chain is composed into the route handler once, dispatch is unchanged and routers without
   interceptors pay nothing; a request costs one boxed future per interceptor.
-- An interceptor passes data to the handler with `request.set_extension(value)` / `request.extension::<T>()`.
+- An interceptor passes data to the handler by scoping an app defined `tokio::task_local!` around
+  `next.run(request)`, the only way for both plain handlers and `#[api]` methods; `Request` has no extensions.
+  Post processing that reads the value back (a session writing `Set-Cookie`) goes inside the scope.
 - Unmatched requests (`404` / `405`) have no interceptors. `#[api]` `route` returns a `StateRouter`,
   see [`http_server_api.md`](http_server_api.md#behaviour).
 

@@ -16,6 +16,7 @@ use framework_macro::integration_test;
 use http_test::TestServer;
 use http_test::execute;
 use http_test::http_client;
+use tokio::task_local;
 
 const TRACE: HeaderName = HeaderName::from_static("trace");
 
@@ -23,8 +24,11 @@ struct AppState {
     token: &'static str,
 }
 
-#[derive(Clone)]
 struct User(String);
+
+task_local! {
+    static USER: User;
+}
 
 async fn trace(_state: Arc<AppState>, request: Request, next: Next) -> Result<Response, Exception> {
     let response = next.run(request).await?;
@@ -34,21 +38,20 @@ async fn trace(_state: Arc<AppState>, request: Request, next: Next) -> Result<Re
     Ok(response.header(TRACE, value))
 }
 
-async fn login(state: Arc<AppState>, mut request: Request, next: Next) -> Result<Response, Exception> {
+async fn login(state: Arc<AppState>, request: Request, next: Next) -> Result<Response, Exception> {
     if request.header("token") != Some(state.token) {
         return Err(exception!(severity = Warn, code = FORBIDDEN, "login required"));
     }
-    request.set_extension(User("neo".to_owned()));
-    next.run(request).await
+    USER.scope(User("neo".to_owned()), next.run(request)).await
 }
 
-async fn account(_state: Arc<AppState>, request: Request) -> Result<Response, Exception> {
-    let user = request.extension::<User>().ok_or_else(|| exception!("user not found"))?;
-    Ok(Response::text(user.0.clone()))
+async fn account(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+    let name = USER.try_with(|user| user.0.clone()).map_err(|_err| exception!("user not found"))?;
+    Ok(Response::text(name))
 }
 
-async fn public(_state: Arc<AppState>, request: Request) -> Result<Response, Exception> {
-    Ok(Response::text(request.extension::<User>().is_some().to_string()))
+async fn public(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+    Ok(Response::text(USER.try_with(|_user| ()).is_ok().to_string()))
 }
 
 #[integration_test]
