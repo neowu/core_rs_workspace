@@ -65,7 +65,7 @@ pub(crate) struct AppState {
 
 #[tokio::main]
 async fn main() -> Result<(), Exception> {
-    let config: AppConfig = load_config!("assets/conf.json", env = "CONFIG");
+    let config: AppConfig = load_config!("assets/conf.json");
 
     let system = System::init(env!("CARGO_PKG_NAME"), CloudRunEnv).await;
 

@@ -16,43 +16,31 @@ use serde::de::DeserializeOwned;
 
 use crate::console;
 
-/// Loads a JSON config into a deserializable type at startup, panicking on any error: `load_config!(path)` or
-/// `load_config!(path, env = "NAME")`. Sources and their order: `spec/config.md`.
+/// Loads a JSON config into a deserializable type at startup, panicking on any error: `load_config!(path)`.
+/// Sources and their order: `spec/config.md`.
 #[macro_export]
 macro_rules! load_config {
-    ($path:expr) => {{ $crate::config::__load_config(None, $path, env!("CARGO_MANIFEST_DIR")) }};
-    ($path:expr, env = $env:expr) => {{ $crate::config::__load_config(Some($env), $path, env!("CARGO_MANIFEST_DIR")) }};
+    ($path:expr) => {{ $crate::config::__load_config($path, env!("CARGO_MANIFEST_DIR")) }};
 }
 
 static LOAD_ENV: Once = Once::new();
 
 #[doc(hidden)]
-pub fn __load_config<T>(env_name: Option<&str>, path: &str, manifest_dir: &str) -> T
+pub fn __load_config<T>(path: &str, manifest_dir: &str) -> T
 where
     T: DeserializeOwned,
 {
     let exe_path = current_exe().expect("cannot get current exe path");
     LOAD_ENV.call_once(|| load_env(&exe_path, manifest_dir));
 
-    let json = if let Some(json) = env_name.and_then(load_from_env) {
-        json
-    } else {
-        let config_path = resolve_config_path(&exe_path, path, manifest_dir);
-        read_to_string(&config_path)
-            .unwrap_or_else(|err| panic!("failed to read config, path={}, err={err}", config_path.display()))
-    };
+    let config_path = resolve_config_path(&exe_path, path, manifest_dir);
+    let json = read_to_string(&config_path)
+        .unwrap_or_else(|err| panic!("failed to read config, path={}, err={err}", config_path.display()));
 
     console!("config:\n{json}");
     serde_json::from_str(&json).unwrap_or_else(|err| panic!("failed to parse config, err={err}"))
 }
 
-fn load_from_env(env_name: &str) -> Option<String> {
-    let json = env::var(env_name).ok().filter(|json| !json.trim().is_empty())?;
-    console!("load config from env, env={env_name}");
-    Some(json)
-}
-
-#[cfg_attr(not(debug_assertions), allow(unused_variables))] // manifest_dir is only used with debug_assertions
 fn resolve_config_path(exe_path: &Path, path: &str, manifest_dir: &str) -> PathBuf {
     let config_path = exe_path.with_file_name(path);
     if config_path.exists() {
@@ -60,8 +48,7 @@ fn resolve_config_path(exe_path: &Path, path: &str, manifest_dir: &str) -> PathB
         return config_path;
     }
 
-    #[cfg(debug_assertions)]
-    {
+    if cfg!(debug_assertions) {
         let dev_config_path = PathBuf::from(manifest_dir).join(path);
         if dev_config_path.exists() {
             console!("load config from source code folder, path={}", dev_config_path.display());
@@ -99,15 +86,13 @@ fn load_env(exe_path: &Path, manifest_dir: &str) {
 }
 
 // unlike the config, a missing .env is not an error, it just means there is nothing to load
-#[cfg_attr(not(debug_assertions), allow(unused_variables))] // manifest_dir is only used with debug_assertions
 fn resolve_env_path(exe_path: &Path, manifest_dir: &str) -> Option<PathBuf> {
     let env_path = exe_path.with_file_name(".env");
     if env_path.exists() {
         return Some(env_path);
     }
 
-    #[cfg(debug_assertions)]
-    {
+    if cfg!(debug_assertions) {
         let dev_env_path = PathBuf::from(manifest_dir).join(".env");
         if dev_env_path.exists() {
             return Some(dev_env_path);
@@ -204,45 +189,7 @@ mod tests {
         let dir = test_dir("source_folder");
         let path = write_config(&dir, r#"{"name":"from file"}"#);
 
-        let config: TestConfig = __load_config(None, &path, dir.to_str().unwrap());
-
-        assert_eq!(config.name, "from file");
-        remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn load_config_from_env() {
-        let dir = test_dir("env");
-        let path = write_config(&dir, r#"{"name":"from file"}"#);
-        unsafe { env::set_var("CONFIG_TEST_JSON", r#"{"name":"from env"}"#) }
-
-        let config: TestConfig = __load_config(Some("CONFIG_TEST_JSON"), &path, dir.to_str().unwrap());
-
-        assert_eq!(config.name, "from env"); // env wins over the file on disk
-        unsafe { env::remove_var("CONFIG_TEST_JSON") }
-        remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn load_config_with_blank_env() {
-        let dir = test_dir("blank_env");
-        let path = write_config(&dir, r#"{"name":"from file"}"#);
-        unsafe { env::set_var("CONFIG_TEST_JSON_BLANK", "  ") }
-
-        let config: TestConfig = __load_config(Some("CONFIG_TEST_JSON_BLANK"), &path, dir.to_str().unwrap());
-
-        assert_eq!(config.name, "from file"); // a blank env var is treated as not set
-        unsafe { env::remove_var("CONFIG_TEST_JSON_BLANK") }
-        remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn load_config_with_unset_env() {
-        let dir = test_dir("unset_env");
-        let path = write_config(&dir, r#"{"name":"from file"}"#);
-        unsafe { env::remove_var("CONFIG_TEST_JSON_UNSET") }
-
-        let config: TestConfig = __load_config(Some("CONFIG_TEST_JSON_UNSET"), &path, dir.to_str().unwrap());
+        let config: TestConfig = __load_config(&path, dir.to_str().unwrap());
 
         assert_eq!(config.name, "from file");
         remove_dir_all(&dir).unwrap();
@@ -252,24 +199,22 @@ mod tests {
     #[should_panic(expected = "config not found")]
     fn load_config_with_missing_file() {
         let dir = test_dir("missing_file");
-        let _config: TestConfig = __load_config(None, "assets/conf.json", dir.to_str().unwrap());
+        let _config: TestConfig = __load_config("assets/conf.json", dir.to_str().unwrap());
     }
 
     // __load_config loads .env once per process, which other tests may already have triggered,
     // so this drives load_env directly
     #[cfg(debug_assertions)]
     #[test]
-    fn load_config_from_env_resolves_dev_env() {
+    fn load_config_resolves_dev_env() {
         let dir = test_dir("dev_env");
-        let path = write_config(&dir, r#"{"token":"missing"}"#);
+        let path = write_config(&dir, r#"{"token":"env:CONFIG_TEST_DEV_TOKEN"}"#);
         write(dir.join(".env"), "CONFIG_TEST_DEV_TOKEN=dev token\n# comment\n").unwrap();
-        unsafe { env::set_var("CONFIG_TEST_DEV_JSON", r#"{"token":"env:CONFIG_TEST_DEV_TOKEN"}"#) }
 
         load_env(&fake_exe(&dir), dir.to_str().unwrap());
-        let config: TestSecretConfig = __load_config(Some("CONFIG_TEST_DEV_JSON"), &path, dir.to_str().unwrap());
+        let config: TestSecretConfig = __load_config(&path, dir.to_str().unwrap());
 
         assert_eq!(config.token.0, "dev token");
-        unsafe { env::remove_var("CONFIG_TEST_DEV_JSON") }
         unsafe { env::remove_var("CONFIG_TEST_DEV_TOKEN") }
         remove_dir_all(&dir).unwrap();
     }
