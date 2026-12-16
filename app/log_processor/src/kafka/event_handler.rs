@@ -2,38 +2,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use framework::exception::Exception;
-use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
 use framework_clickhouse::clickhouse;
 use framework_clickhouse::clickhouse::Row;
 use framework_clickhouse::types::DateTime64;
 use framework_kafka::consumer::Message;
-use framework_macro::ApiType;
 use framework_macro::Enum8;
-use framework_macro::Validate;
-use serde::Deserialize;
+use log_interface::EventMessage;
 use serde::Serialize;
 
 use crate::AppState;
 use crate::kafka::OptionMap;
 use crate::kafka::Stats;
-
-// event message schema from java core-ng framework
-#[derive(Debug, Deserialize, ApiType, Validate)]
-pub(crate) struct EventMessage {
-    id: String,
-    timestamp: DateTime, // server received_time
-    app: String,
-    client_timestamp: DateTime,
-    result: String,
-    action: String,
-    error_code: Option<String>,
-    error_message: Option<String>,
-    elapsed: i64,
-    context: HashMap<String, String>,
-    stats: Option<HashMap<String, f64>>,
-    info: Option<HashMap<String, String>>,
-}
 
 pub(crate) async fn event_message_handler(
     state: Arc<AppState>,

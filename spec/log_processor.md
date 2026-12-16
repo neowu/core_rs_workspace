@@ -3,6 +3,8 @@
 Code: [`app/log_processor/src`](../app/log_processor/src), schema:
 [`assets/clickhouse`](../app/log_processor/assets/clickhouse).
 
+- The `event-v2` topic and `EventMessage` come from [`app/log_interface`](../app/log_interface/src/lib.rs),
+  shared with `log_collector`, which produces them.
 - ClickHouse is the only output and is required: Elasticsearch and Kibana are retired. Startup
   creates the `log` database and the `action`, `trace`, `event` and `stat` tables, and fails if
   ClickHouse is unreachable.

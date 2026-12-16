@@ -14,6 +14,7 @@ framework_kafka = { path = "lib/framework_kafka" }
 framework_macro = { path = "lib/framework_macro" }
 framework_nats = { path = "lib/framework_nats" }
 framework_postgres = { path = "lib/framework_postgres" }
+log_interface = { path = "app/log_interface" }
 lint = { path = "tool/lint" }
 
 bytes = "1"

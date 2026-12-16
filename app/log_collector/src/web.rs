@@ -20,12 +20,12 @@ use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
 use framework_macro::Validate;
+use log_interface::EventMessage;
 use serde::Deserialize;
 use serde::Serialize;
 
 use crate::AppState;
 use crate::error_code::INVALID_EVENT;
-use crate::kafka::EventMessage;
 
 pub(super) fn routes(state: Arc<AppState>) -> Router {
     Router::state(state)

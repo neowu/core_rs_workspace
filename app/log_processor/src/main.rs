@@ -19,6 +19,7 @@ use framework_clickhouse::ClickHouse;
 use framework_kafka::Topic;
 use framework_kafka::consumer::ConsumerConfig;
 use framework_kafka::consumer::MessageConsumer;
+use log_interface::EVENT_TOPIC;
 use serde::Deserialize;
 
 use crate::job::archive_to_gcs_job;
@@ -73,7 +74,7 @@ async fn main() -> Result<(), Exception> {
     );
     consumer.add_bulk_handler(&Topic::new("action-log-v2"), action_log_message_handler);
     consumer.add_bulk_handler(&Topic::new("stat"), stat_message_handler);
-    consumer.add_bulk_handler(&Topic::new("event-v2"), event_message_handler);
+    consumer.add_bulk_handler(&EVENT_TOPIC, event_message_handler);
     system.add_metrics(consumer.metrics());
     system.add_api(consumer.api());
     system.start_service(|token| consumer.start(state, token));

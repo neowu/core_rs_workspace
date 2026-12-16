@@ -1,0 +1,13 @@
+[package]
+name = "log_interface"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+framework.workspace = true
+framework_kafka.workspace = true
+framework_macro.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

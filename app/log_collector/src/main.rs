@@ -9,10 +9,10 @@ use framework::web::server::HttpServerConfig;
 use framework_kafka::Topic;
 use framework_kafka::producer::Producer;
 use framework_nats::appender::NatsAppender;
-use kafka::EventMessage;
+use log_interface::EVENT_TOPIC;
+use log_interface::EventMessage;
 use serde::Deserialize;
 
-mod kafka;
 mod web;
 
 mod error_code {
@@ -43,10 +43,7 @@ async fn main() {
     let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
     let mut system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
 
-    let state = Arc::new(AppState {
-        topics: Topics { event: Topic::new("event-v2") },
-        producer: Producer::new(config.kafka_uri),
-    });
+    let state = Arc::new(AppState { topics: Topics { event: EVENT_TOPIC }, producer: Producer::new(config.kafka_uri) });
 
     let app = web::routes(state);
     let http_server =

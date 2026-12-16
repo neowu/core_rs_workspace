@@ -1385,8 +1385,19 @@ dependencies = [
  "framework_kafka",
  "framework_macro",
  "framework_nats",
+ "log_interface",
  "serde",
  "tokio",
+]
+
+[[package]]
+name = "log_interface"
+version = "0.16.0"
+dependencies = [
+ "framework",
+ "framework_kafka",
+ "framework_macro",
+ "serde",
 ]
 
 [[package]]
@@ -1397,6 +1408,7 @@ dependencies = [
  "framework_clickhouse",
  "framework_kafka",
  "framework_macro",
+ "log_interface",
  "serde",
  "tokio",
 ]
