@@ -29,7 +29,7 @@ buffer, and the whole thing leaves the request path over a channel.
 | field                                     | source                                         | notes                                                                                                    |
 | ----------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `id`                                      | `id_generator::next_id`                        | 20 hex chars, timestamp + machine id + counter                                                           |
-| `kind`                                    | `log::action(kind, ..)`                        | `"http"`, `"sse"`, `"message"`, `"task"`, `"nats"`, `"test"`                                             |
+| `kind`                                    | `log::action(kind, ..)`                        | `"http"`, `"sse"`, `"message"`, `"task"`, `"test"`                                                       |
 | `timestamp`, `stats.elapsed`              | the action's own clock                         | `elapsed` is nanos, always stats slot 0                                                                  |
 | `severity`, `error_code`, `error_message` | promoted from log lines and exceptions         | see severity promotion                                                                                   |
 | `ref_ids`                                 | the caller's id, off the transport header      | how a call chain is reassembled                                                                          |
@@ -387,8 +387,8 @@ Measured on the http server benchmark, which exists for exactly this question; m
   formatted into the buffer on every request, and `core::fmt::write` plus `String::write_str` are
   ~2% of on-cpu time between them even when `TraceAppender` then discards the result.
 - Writing the fixed parts of a line as bytes cut `log_line` and its callees from 4.34% to 2.96% of
-  non-parked samples on the nats benchmark; method and the rest of that change in
-  [`benchmark/nats_api_server.md`](benchmark/nats_api_server.md).
+  non-parked samples on the nats api benchmark (removed, see
+  [`memo/nats_api_design.md`](../memo/nats_api_design.md)).
 - The allocation tuning above removed 19–20 allocations per request, about 27% of the total, for
   ~1.5% (get) to ~2.7% (post) less server cpu per request. Allocation counts are deterministic and
   settled it; cpu time alone could not have.

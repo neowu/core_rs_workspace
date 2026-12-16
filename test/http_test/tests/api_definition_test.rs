@@ -54,9 +54,9 @@ trait GreetingService {
 
 const EXPECTED: &str = concat!(
     r#"{"app":"http_test","services":[{"name":"GreetingService","operations":["#,
-    r#"{"name":"greet","protocol":"http","method":"GET","path":"/api/greet","request":{"kind":"ref","name":"GreetRequest"},"response":{"kind":"ref","name":"GreetResponse"}},"#,
-    r#"{"name":"ping","protocol":"http","method":"GET","path":"/api/ping","request":null,"response":null},"#,
-    r#"{"name":"search","protocol":"http","method":"POST","path":"/api/search","request":{"kind":"ref","name":"SearchRequest"},"response":{"kind":"list","item":{"kind":"ref","name":"GreetResponse"}}}]}],"#,
+    r#"{"name":"greet","method":"GET","path":"/api/greet","request":{"kind":"ref","name":"GreetRequest"},"response":{"kind":"ref","name":"GreetResponse"}},"#,
+    r#"{"name":"ping","method":"GET","path":"/api/ping","request":null,"response":null},"#,
+    r#"{"name":"search","method":"POST","path":"/api/search","request":{"kind":"ref","name":"SearchRequest"},"response":{"kind":"list","item":{"kind":"ref","name":"GreetResponse"}}}]}],"#,
     r#""consumes":[],"jobs":[],"types":["#,
     r#"{"kind":"struct","name":"GreetRequest","fields":[{"name":"name","type":{"kind":"primitive","name":"String"},"constraints":{"not_blank":true}}]},"#,
     r#"{"kind":"struct","name":"GreetResponse","fields":[{"name":"greeting","type":{"kind":"primitive","name":"String"}}]},"#,

@@ -5,7 +5,7 @@ Code: [`framework/src/api.rs`](../lib/framework/src/api.rs) (`ApiDefinition`),
 `api_type.rs` the `ApiType` trait and framework impls), [`framework/src/system.rs`](../lib/framework/src/system.rs),
 [`framework_macro/src/api_type.rs`](../lib/framework_macro/src/api_type.rs),
 [`framework/src/system/diagnostic.rs`](../lib/framework/src/system/diagnostic.rs) ·
-siblings: [`http_server_api.md`](http_server_api.md), [`nats_api.md`](nats_api.md), [`validate.md`](validate.md)
+siblings: [`http_server_api.md`](http_server_api.md), [`validate.md`](validate.md)
 
 ## Purpose
 
@@ -21,8 +21,8 @@ call sites, and is planned as static analysis, see [`memo/plan/arch_analysis.md`
 `GET /_sys/api` on the sys server (started by `System`, loopback only as all `/_sys/` routes) returns
 `ApiDefinition` as json, `{app, services, consumes, jobs, types}`:
 
-- a service is one `#[api]` / `#[nats_api]` trait, an operation is one method: its name, endpoint
-  (`protocol: http` with `method` and `path`, or `protocol: nats` with `subject`), request and response type.
+- a service is one `#[api]` trait, an operation is one method: its name, http `method` and
+  `path`, request and response type.
   `request` is null for a method without request param, `response` is null for `Result<(), Exception>`.
 - a consume is one topic the app has a handler for: its `topic` (a nats subject is one) and the message type.
   No protocol: an app consumes from one queue product, so the name alone identifies it.
@@ -40,7 +40,6 @@ adds it through `System::add_api`, as it adds metrics through `add_metrics`:
 - `add_api(router.api())`: the `#[api]` services routed on the app router, done by `start_http_server`.
 - `add_api(scheduler.api())`: the jobs. Its trigger route goes to the sys server by
   `add_sys_routes(scheduler.routes(state))`. Both done by `start_scheduler`.
-- `add_api(service.api())`: a `#[nats_api]` service.
 - `add_api(consumer.api())`: the topics / subjects of the handlers of a kafka `MessageConsumer`, nats `Consumer`
   or `BatchConsumer`.
 - `add_sys_routes(router)`: the app's internal ops routes go on the sys server too. An `#[api]` service routed
@@ -51,7 +50,7 @@ adds it through `System::add_api`, as it adds metrics through `add_metrics`:
 ### the app chooses what to list
 
 `System` starts anything by `start_service(|token| x.start(.., token))` and knows nothing of what it starts:
-nats service and consumers are wired this way, each with up to three explicit lines in `main` beside it.
+consumers are wired this way, each with up to three explicit lines in `main` beside it.
 
 ```rust
 system.add_metrics(consumer.metrics());
@@ -87,7 +86,7 @@ prints a warning and the process runs without a sys server.
 
 ### `ApiType` is required for every api request, response and consumed message
 
-`#[api]` / `#[nats_api]` generate `service_definition` for every trait, and a handler can only be registered for a
+`#[api]` generates `service_definition` for every trait, and a handler can only be registered for a
 message type with `ApiType`. So request, response, message and their fields must implement `ApiType`, by
 `#[derive(ApiType)]` or as a framework primitive / container. The definition is complete by construction: an
 api can not be left out of it, same as a request can not skip `Validator`.

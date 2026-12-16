@@ -13,19 +13,12 @@ pub struct ServiceDefinition {
 #[derive(Debug, Serialize)]
 pub struct OperationDefinition {
     pub name: &'static str,
-    #[serde(flatten)]
-    pub endpoint: Endpoint,
+    pub method: &'static str,
+    pub path: &'static str,
     /// None for an operation without request param.
     pub request: Option<TypeRef>,
     /// None for `Result<(), Exception>`.
     pub response: Option<TypeRef>,
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-#[serde(tag = "protocol", rename_all = "snake_case")]
-pub enum Endpoint {
-    Http { method: &'static str, path: &'static str },
-    Nats { subject: &'static str },
 }
 
 /// A topic the app consumes (a nats subject is one), with the message type.

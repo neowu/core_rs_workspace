@@ -108,7 +108,6 @@ system.shutdown_logger().await;                    // last, so close errors are 
   closed", drain `storage`, discard (not return) resources checked in after close. `Database::close`
   delegates; same for other connection holding clients (clickhouse, kafka, nats) as needed.
 - demo: `AppState::close()`, wired into the shutdown order above.
-- consider the same for `#[nats_api]` `service(nats_client, Arc<Self>)`.
 - spec: `spec/http_server_api.md` (route contract), a shutdown order / close-don't-drop section.
 - verify with the A/B benchmark that the gain is real before paying the api change.
 
@@ -219,6 +218,5 @@ cleans.
 - `lib/framework_macro/src/api.rs`: `route(self)` for `Copy` services; expansion tests, `lib.rs` doc example.
 - callers: `benchmark/http_test_server`, `app/demo/src/user/web.rs`, `test/http_test/tests/api_test.rs`.
 - demo: `AppState` from `Box::leak` to `Owner`, free in the shutdown order above.
-- consider the same for `#[nats_api]` `service(nats_client, Arc<Self>)`.
 - spec: `spec/http_server_api.md` (route contract), shutdown order + the `Shared` holder contract.
 - verify with the A/B benchmark first; the gain must be real before paying the api change.

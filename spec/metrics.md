@@ -19,14 +19,13 @@ shape. Only the executor (`active_tasks`) is added for the app.
 | http server | `start_http_server`, or `add_metrics(http_server.metrics())` | `active_http_requests`, `active_sse_streams` | per server, so the sys server stays out |
 | kafka `MessageConsumer` | `add_metrics(consumer.metrics())` | `active_message_handlers` | per consumer |
 | nats `Consumer` / `BatchConsumer` | `add_metrics(consumer_metrics())`, once | `active_message_handlers` | process, apps start several consumers |
-| nats `Service` | `add_metrics(service.metrics())` | `active_service_handlers` | per service |
 | postgres `Database` | `add_metrics(db.metrics())` | `active_db_conns` | per pool |
 
 A per instance `metrics()` added for two instances puts the same key twice in the record; a crate whose
 instances come in numbers counts process-wide instead, as nats consumers do.
 
 The api definition of a feature crate is added the same way, by `add_api`, see
-[`api_definition.md`](api_definition.md). Rejected: `System` adding `active_message_handlers` / `active_service_handlers` itself
+[`api_definition.md`](api_definition.md). Rejected: `System` adding `active_message_handlers` itself
 from framework statics the consumers count into. It fixed the key and the process-wide scope for every
 transport, and each new feature crate stat would need a counter in `framework`.
 

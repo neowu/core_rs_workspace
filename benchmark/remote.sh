@@ -4,7 +4,7 @@
 # and renders report/<date>_<name>.html from every result of the day. Any client option passes through:
 #
 #   SERVER=<server ip> CLIENT=<client ip> ./benchmark/remote.sh run http --scenario post --concurrency 128
-#   SERVER=<server ip> CLIENT=<client ip> ./benchmark/remote.sh profile nats_api --scenario post --duration 30
+#   SERVER=<server ip> CLIENT=<client ip> ./benchmark/remote.sh profile http --scenario post --duration 30
 #
 # Hosts and how to find their ips (public ips are ephemeral): spec/benchmark/server.md
 #
@@ -16,17 +16,16 @@
 # (`apt install linux-perf`) on the server. Binaries go to /opt/<binary>/, the source to
 # /opt/build/src and the build output to /opt/build/target, kept between runs so rebuilds are
 # incremental. Only `report` is built on this host, which needs rsync too. The client reaches the
-# server on its internal ip (`hostname -I`), SERVER_IP overrides. The nats broker must already run on
-# the server host on port 4222 (provisioned as a systemd service), the run aborts otherwise. The http
-# db_* scenarios need postgres on the server host on port 5432 (trust auth, user postgres).
+# server on its internal ip (`hostname -I`), SERVER_IP overrides. The db_* scenarios need postgres on
+# the server host on port 5432 (trust auth, user postgres).
 set -euo pipefail
 
-usage="usage: remote.sh <run|profile> <http|nats_api> [client options]"
+usage="usage: remote.sh <run|profile> <http> [client options]"
 mode="${1:?$usage}"
 name="${2:?$usage}"
 shift 2
 case "$mode" in run | profile) ;; *) echo "$usage" >&2; exit 2 ;; esac
-case "$name" in http | nats_api) ;; *) echo "$usage" >&2; exit 2 ;; esac
+case "$name" in http) ;; *) echo "$usage" >&2; exit 2 ;; esac
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -87,31 +86,16 @@ deploy() {
 # anchored, so the pattern never matches the remote shell running pkill itself
 stop_server() { ssh "$SERVER" "pkill -f '^$server_bin' || true"; }
 
-# the broker is the server host's infrastructure, provisioned outside of a run
-check_nats() {
-    if ! ssh "$SERVER" "pgrep -x nats-server > /dev/null"; then
-        echo "nats-server not running on $SERVER" >&2
-        exit 1
-    fi
-}
-
 # deploys both sides and starts the server, sets url once the client host can reach it
 start() {
     deploy "$SERVER" "$server_bin"
     deploy "$CLIENT" "$client_bin"
 
     local server_ip="${SERVER_IP:-$(ssh "$SERVER" "hostname -I | awk '{print \$1}'")}"
-    local server_env=""
-    if [ "$name" = "nats_api" ]; then
-        check_nats
-        url="$server_ip:4222"
-        server_env="NATS_URL=localhost:4222"
-    else
-        url="http://$server_ip:8080"
-    fi
+    url="http://$server_ip:8080"
 
     stop_server
-    ssh "$SERVER" "$server_env nohup $server_bin > $server_bin.log 2>&1 < /dev/null &"
+    ssh "$SERVER" "nohup $server_bin > $server_bin.log 2>&1 < /dev/null &"
     trap stop_server EXIT
 
     if ! ready; then
@@ -121,14 +105,9 @@ start() {
     fi
 }
 
-# http is polled from the client host, which also proves the client can reach the server; nats has
-# no health endpoint, the service logs once it has subscribed and the client retries until it answers
+# polled from the client host, which also proves the client can reach the server
 ready() {
-    if [ "$name" = "nats_api" ]; then
-        ssh "$SERVER" "for i in \$(seq 50); do grep -q 'start nats service' $server_bin.log && exit 0; sleep 0.2; done; exit 1"
-    else
-        ssh "$CLIENT" "for i in \$(seq 50); do curl -sf -o /dev/null $url/health-check && exit 0; sleep 0.2; done; exit 1"
-    fi
+    ssh "$CLIENT" "for i in \$(seq 50); do curl -sf -o /dev/null $url/health-check && exit 0; sleep 0.2; done; exit 1"
 }
 
 # runs the client with the given options and downloads its result file into $1

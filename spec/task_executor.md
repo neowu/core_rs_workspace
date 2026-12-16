@@ -3,9 +3,8 @@
 Code: [`lib/framework/src/task.rs`](../lib/framework/src/task.rs) · callers:
 [`schedule.rs`](../lib/framework/src/schedule.rs),
 [`schedule/routes.rs`](../lib/framework/src/schedule/routes.rs),
-[`framework_nats/src/service.rs`](../lib/framework_nats/src/service.rs),
 [`framework_nats/src/consumer.rs`](../lib/framework_nats/src/consumer.rs) · siblings:
-[`action_log.md`](action_log.md), [`nats.md`](nats.md), [`benchmark/nats_api_server.md`](benchmark/nats_api_server.md)
+[`action_log.md`](action_log.md), [`nats.md`](nats.md)
 
 Two layers with different jobs:
 
@@ -38,14 +37,14 @@ them was doing it twice. `&'static str` makes the per-request case something you
 purpose, in a form that is obvious in review and greppable in the tree.
 
 It is also faster than the `Arc<str>` it replaced, by more than the instruction count suggests:
-~4% of server cpu per request on the nats benchmark. One name per subject means one refcount, so
+~4% of server cpu per request on the nats api benchmark (removed since). One name per subject means one refcount, so
 every worker thread doing an increment on spawn and a decrement on completion was two read-modify-
 writes per request on a single shared cache line. A `&'static str` copy touches nothing, and the
 registry loses its drop glue entirely.
 
 ### Names are a bounded set, reused as-is
 
-Callers pass the `&'static str` they already key on: the scheduler its job name, nats service and
+Callers pass the `&'static str` they already key on: the scheduler its job name, the nats
 consumer the subject. Nothing is decorated or built for the executor; prefixes like `request:` added
 nothing the shutdown warning did not already say, since each executor is owned by one component and
 logs its own leftovers. If a name ever must be derived, it is built once at registration and passed
@@ -89,9 +88,8 @@ visibly (`?; Ok(())`) instead of having it dropped silently.
 ## Known gaps
 
 - **Registration is one mutex, taken twice per task.** Insert on spawn, remove on completion, across
-  every worker thread. Nothing has isolated its cost or contention yet; it is section 5 of
-  `plan/nats_api_tuning.md`, to be measured across worker counts and concurrency before anything is
-  sharded or made optional.
+  every worker thread. Nothing has isolated its cost or contention yet; to be measured across
+  worker counts and concurrency before anything is sharded or made optional.
 - **A task's name is the only shutdown diagnostic.** There is no age, no stack, no originating action
   id, so an overrun tells you which subject hung and not which request. While the process is up,
   `GET /_sys/action` has that, [`action_inflight.md`](action_inflight.md).

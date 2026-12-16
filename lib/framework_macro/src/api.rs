@@ -42,9 +42,7 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
         method.sig.output = ReturnType::Type(RArrow::default(), Box::new(new_return));
         route_statements.push(build_route_statement(&model));
         client_methods.push(build_client_method(&client_ident, &model));
-        let (http_method, path) = (model.http_method.to_string(), &model.path);
-        let endpoint = quote!(::framework::api::Endpoint::Http { method: #http_method, path: #path });
-        operations.push(build_operation(&model.method_ident, &endpoint, model.request_type.as_ref(), response_type));
+        operations.push(build_operation(&model));
     }
 
     trait_def.items.push(TraitItem::Fn(parse_quote! {
@@ -208,8 +206,8 @@ fn build_client_method(client_ident: &Ident, model: &MethodModel) -> TokenStream
     }
 }
 
-// shared with #[nats_api], an associated fn, so `route` / `service` can hand it to what serves the trait
-pub(crate) fn build_service_definition(trait_ident: &Ident, operations: &[TokenStream]) -> TraitItem {
+// an associated fn, so `route` can hand it to the router
+fn build_service_definition(trait_ident: &Ident, operations: &[TokenStream]) -> TraitItem {
     let name = trait_ident.to_string();
     parse_quote! {
         fn service_definition(registry: &mut ::framework::api::TypeRegistry) -> ::framework::api::ServiceDefinition
@@ -221,15 +219,13 @@ pub(crate) fn build_service_definition(trait_ident: &Ident, operations: &[TokenS
     }
 }
 
-pub(crate) fn build_operation(
-    method_ident: &Ident,
-    endpoint: &TokenStream,
-    request_type: Option<&Type>,
-    response_type: &Type,
-) -> TokenStream {
-    let name = method_ident.to_string();
+fn build_operation(model: &MethodModel) -> TokenStream {
+    let name = model.method_ident.to_string();
+    let method = model.http_method.to_string();
+    let path = &model.path;
+    let response_type = &model.response_type;
     // spanned to the types, so missing ApiType impl is reported on the trait method
-    let request = request_type.map_or_else(
+    let request = model.request_type.as_ref().map_or_else(
         || quote!(None),
         |ty| quote_spanned! {ty.span()=> Some(<#ty as ::framework::api::ApiType>::type_ref(registry))},
     );
@@ -239,7 +235,8 @@ pub(crate) fn build_operation(
     quote! {
         ::framework::api::OperationDefinition {
             name: #name,
-            endpoint: #endpoint,
+            method: #method,
+            path: #path,
             request: #request,
             response: #response,
         }
@@ -324,19 +321,22 @@ mod tests {
                             operations: vec![
                                 ::framework::api::OperationDefinition {
                                     name: "search",
-                                    endpoint: ::framework::api::Endpoint::Http { method: "GET", path: "/user/search" },
+                                    method: "GET",
+                                    path: "/user/search",
                                     request: Some(<SearchUserRequest as ::framework::api::ApiType>::type_ref(registry)),
                                     response: <Result<SearchUserResponse, Exception> as ::framework::api::ApiResponse>::type_ref(registry),
                                 },
                                 ::framework::api::OperationDefinition {
                                     name: "create",
-                                    endpoint: ::framework::api::Endpoint::Http { method: "POST", path: "/user/create" },
+                                    method: "POST",
+                                    path: "/user/create",
                                     request: Some(<CreateUserRequest as ::framework::api::ApiType>::type_ref(registry)),
                                     response: <Result<CreateUserResponse, Exception> as ::framework::api::ApiResponse>::type_ref(registry),
                                 },
                                 ::framework::api::OperationDefinition {
                                     name: "update",
-                                    endpoint: ::framework::api::Endpoint::Http { method: "PUT", path: "/user/update" },
+                                    method: "PUT",
+                                    path: "/user/update",
                                     request: Some(<UpdateUserRequest as ::framework::api::ApiType>::type_ref(registry)),
                                     response: <Result<UpdateUserResponse, Exception> as ::framework::api::ApiResponse>::type_ref(registry),
                                 }
@@ -432,13 +432,15 @@ mod tests {
                             operations: vec![
                                 ::framework::api::OperationDefinition {
                                     name: "get_all",
-                                    endpoint: ::framework::api::Endpoint::Http { method: "GET", path: "/user/get_all" },
+                                    method: "GET",
+                                    path: "/user/get_all",
                                     request: None,
                                     response: <Result<GetAllUserResponse, Exception> as ::framework::api::ApiResponse>::type_ref(registry),
                                 },
                                 ::framework::api::OperationDefinition {
                                     name: "create",
-                                    endpoint: ::framework::api::Endpoint::Http { method: "POST", path: "/user/create" },
+                                    method: "POST",
+                                    path: "/user/create",
                                     request: Some(<CreateUserRequest as ::framework::api::ApiType>::type_ref(registry)),
                                     response: <Result<(), Exception> as ::framework::api::ApiResponse>::type_ref(registry),
                                 }

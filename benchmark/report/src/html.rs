@@ -159,10 +159,6 @@ fn machines(result: &Value) -> String {
         field("/client/machine/ip"),
         field("/client/machine/cores"),
     );
-    // only the nats benchmark has a broker between client and server
-    if result.get("broker").is_some() {
-        let _ = write!(line, " · nats {} at {}", field("/broker/version"), field("/broker/url"));
-    }
     let _ = write!(line, " · cargo profile {}", field("/run/profile"));
     line
 }

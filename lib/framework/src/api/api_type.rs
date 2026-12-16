@@ -19,7 +19,7 @@ use crate::time::Time;
 /// and by framework for primitives and containers.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not implement `ApiType`",
-    note = "add `#[derive(ApiType)]` to `{Self}`, it's required by `#[api]` / `#[nats_api]` request, response and their fields"
+    note = "add `#[derive(ApiType)]` to `{Self}`, it's required by `#[api]` request, response and their fields"
 )]
 pub trait ApiType {
     fn type_ref(registry: &mut TypeRegistry) -> TypeRef;

@@ -5,7 +5,6 @@ mod api_type;
 mod clickhouse;
 mod integration_test;
 mod model;
-mod nats_api;
 mod postgres;
 mod validate;
 
@@ -49,12 +48,6 @@ pub fn api_type(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
 #[proc_macro_attribute]
 pub fn api(_attr: proc_macro::TokenStream, item: proc_macro::TokenStream) -> proc_macro::TokenStream {
     api::build(item.into()).unwrap_or_else(Error::into_compile_error).into()
-}
-
-/// `#[nats_api]` derives a NATS request/reply service builder and client from a trait, see spec/nats_api.md.
-#[proc_macro_attribute]
-pub fn nats_api(_attr: proc_macro::TokenStream, item: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    nats_api::build(item.into()).unwrap_or_else(Error::into_compile_error).into()
 }
 
 /// `#[integration_test]` runs an e2e test on the multi thread runtime within a log action named after the fn,

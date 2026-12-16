@@ -7,7 +7,7 @@ Plan (2026-12-11), not started. Part 2 of api metadata; part 1, the runtime `GET
 
 One report over a business workspace (all service apps in it) showing how the apps relate:
 
-- which app serves which `#[api]` / `#[nats_api]` service
+- which app serves which `#[api]` service
 - which app calls which operation of which service
 - which app publishes and which consumes each kafka topic / nats subject
 
@@ -44,8 +44,8 @@ are method level, and can be traced to the handler or job which makes the call.
 
 ## Markers
 
-- `#[api]` / `#[nats_api]` traits and clients: recognised from macro expansion data, no marker. Http method, path
-  and subject are read from the attributes at the method's position in source.
+- `#[api]` traits and clients: recognised from macro expansion data, no marker. Http method and path
+  are read from the attributes at the method's position in source.
 - hand written framework functions (`send`, handler registration): matched by path in a lint rule to start with,
   `lint` and `framework` ship from the same repo. If that couples too much, tag them with a tool attribute under
   `#[cfg_attr(probe, ..)]`, which costs nothing in a normal build.

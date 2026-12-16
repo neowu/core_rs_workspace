@@ -1,10 +1,7 @@
 # NATS api overload: deadline, reject, retry
 
-Status: idea, not started.
-
-Code: [`framework_nats/src/service.rs`](../lib/framework_nats/src/service.rs),
-[`framework_nats/src/lib.rs`](../lib/framework_nats/src/lib.rs) (`link_context`).
-Contracts: [`nats.md`](../spec/nats.md), [`nats_api.md`](../spec/nats_api.md).
+Status: shelved, `#[nats_api]` was removed before this started, see
+[`nats_api_design.md`](../nats_api_design.md). Kept for any future request/reply on core NATS.
 
 ## Problem
 

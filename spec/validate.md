@@ -36,7 +36,7 @@ struct with named fields. Checks are generated code, fail fast, and format the e
 
 ## API request
 
-`#[api]` and `#[nats_api]` server handlers call `Validator::validate` on the request before the service method, so
+`#[api]` server handlers call `Validator::validate` on the request before the service method, so
 every request type must implement `Validator`; a type without rules derives `Validate` with no attributes (no-op).
 
 - Required, not opt-in: stable Rust has no specialization, "validate if implemented" needs autoref tricks, and a

@@ -237,7 +237,6 @@ different `H`/`M`/`Fut`; the map forces one concrete return type and `Pin<Box<dy
 | site | boundary |
 |---|---|
 | `framework_nats/src/consumer.rs:100` | `MessageHandler<S>` (`consumer.rs:73`), inside `add_handler`'s closure |
-| `framework_nats/src/service.rs:79` | request handler map, same shape |
 | `framework_kafka/src/consumer.rs:124` | `MessageHandler<S>` (`consumer.rs:51`), inside `add_handler`'s closure |
 | `framework_kafka/src/consumer.rs:141` | same, inside `add_bulk_handler`'s closure |
 

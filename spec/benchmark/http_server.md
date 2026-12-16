@@ -6,8 +6,6 @@ Code: [`benchmark/http_test_server`](../../benchmark/http_test_server),
 [`benchmark/report`](../../benchmark/report) ·
 results: [`report/`](../../report)
 
-The workflow here is shared by every benchmark; the nats one is in [`nats_api_server.md`](nats_api_server.md).
-
 Finds framework bottlenecks and compares designs. **Not micro benchmarks**: the unit is a whole
 request over a real socket, so a run measures the framework path an app pays for (accept, http
 layer, action log, routing, request parsing, controller, serialization).
@@ -117,7 +115,7 @@ CREATE TABLE "benchmark_entity" (
 ## Results and report
 
 - The client always writes one json result (`--output`, default `result.json`): `config`,
-  `result`, `server`, `client` (and `broker` for nats). Console output is progress only.
+  `result`, `server`, `client`. Console output is progress only.
 - A day of one benchmark is a directory `report/<date>_<name>/` holding one result file per run,
   named by time (`HHMMSS.json`, `HHMMSS_profile.json`). The html `report/<date>_<name>.html` is
   derived from every file in it, so regenerating never loses anything.
@@ -131,7 +129,7 @@ CREATE TABLE "benchmark_entity" (
 
 ## Remote workflow
 
-`benchmark/remote.sh <run|profile> <http|nats_api> [client options]` with `SERVER` and `CLIENT` ssh
+`benchmark/remote.sh <run|profile> <http> [client options]` with `SERVER` and `CLIENT` ssh
 hosts (which hosts and what runs on them: [`server.md`](server.md)):
 
 1. rsync the working tree to `/opt/build/src` on the server host and build both binaries there

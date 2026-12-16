@@ -10,18 +10,15 @@ use framework::system;
 pub mod appender;
 pub mod consumer;
 pub mod producer;
-pub mod service;
 
 // callers use these through framework_nats, without depending on async-nats directly
 pub use async_nats::Client;
 pub use async_nats::jetstream;
 
-pub mod error_code {
+mod error_code {
     use framework::exception::ErrorCode;
 
     pub(crate) const NATS_INVALID_MESSAGE: ErrorCode = ErrorCode::new("NATS_INVALID_MESSAGE");
-    pub const NATS_NO_RESPONDERS: ErrorCode = ErrorCode::new("NATS_NO_RESPONDERS");
-    pub const NATS_TIMEOUT: ErrorCode = ErrorCode::new("NATS_TIMEOUT");
     pub(crate) const NATS_ACK_FAILED: ErrorCode = ErrorCode::new("NATS_ACK_FAILED");
 }
 
@@ -39,9 +36,8 @@ impl<T> Subject<T> {
 // HeaderName, not &str: a &str key is validated and copied into a new HeaderName on every lookup
 const REF_ID: HeaderName = HeaderName::from_static("ref_id");
 const CLIENT: HeaderName = HeaderName::from_static("client");
-const MESSAGE_TYPE: HeaderName = HeaderName::from_static("msg_type");
 
-// one connection can be shared by services, service clients and producers within a process
+// one connection can be shared by consumers and producers within a process
 pub async fn connect(url: &str) -> Client {
     console!("connect to nats, url={url}");
     let mut options = ConnectOptions::new();
