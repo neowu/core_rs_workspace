@@ -116,13 +116,11 @@ impl Written {
     }
 }
 
-type SseFuture = Pin<Box<dyn Future<Output = Result<(), Exception>> + Send>>;
-
-struct SseTask {
-    handler: Box<dyn FnOnce(SseChannel) -> SseFuture + Send>,
-    channel: SseChannel,
-    ref_ids: Option<Vec<String>>,
+struct SseContext {
     route: Option<(&'static str, &'static str)>,
+    stream: CancellationToken,
+    shutdown: CancellationToken,
+    counter: Arc<Counter>,
 }
 
 pub(crate) struct SseBody {
@@ -133,7 +131,8 @@ pub(crate) struct SseBody {
     stream: CancellationToken,
     stream_closed: Pin<Box<WaitForCancellationFutureOwned>>,
     closed: bool,
-    task: Option<SseTask>,
+    route: Option<(&'static str, &'static str)>,
+    spawn: Option<Box<dyn FnOnce(SseContext) + Send>>,
 }
 
 impl SseBody {
@@ -146,13 +145,12 @@ impl SseBody {
         let mut keepalive = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let stream = CancellationToken::new();
-        let task = SseTask {
-            handler: Box::new(move |channel| Box::pin(handler(channel))),
-            channel: SseChannel { sender, written: Arc::default() },
-            // created inside the controller, refers to the http action
-            ref_ids: log::current_action_id().map(|id| vec![id]),
-            route: None,
-        };
+        let channel = SseChannel { sender, written: Arc::default() };
+        // Capture the http action id now, spawn only after the server accepts the body.
+        let ref_ids = log::current_action_id().map(|id| vec![id]);
+        let spawn = Box::new(move |context| {
+            tokio::spawn(log::action("sse", ref_ids, run(context, channel, handler)));
+        });
         SseBody {
             receiver,
             keepalive,
@@ -160,44 +158,25 @@ impl SseBody {
             stream_closed: Box::pin(stream.clone().cancelled_owned()),
             stream,
             closed: false,
-            task: Some(task),
+            route: None,
+            spawn: Some(spawn),
         }
     }
 
     pub(crate) const fn route(&mut self, path: &'static str, name: &'static str) {
-        if let Some(task) = &mut self.task {
-            task.route = Some((path, name));
-        }
+        self.route = Some((path, name));
     }
 
     /// Spawns the handler as the `sse` action, it is dropped once the stream closes.
     pub(crate) fn start(&mut self, shutdown: &CancellationToken, counter: &Arc<Counter>) {
+        let Some(spawn) = self.spawn.take() else { return };
         self.shutdown = Some(Box::pin(shutdown.clone().cancelled_owned()));
-        let Some(task) = self.task.take() else { return };
-        let stream = self.stream.clone();
-        let shutdown = shutdown.clone();
-        let counter = Arc::clone(counter);
-        tokio::spawn(log::action("sse", task.ref_ids, async move {
-            if let Some((path, name)) = task.route {
-                context!(path = path, fn = name);
-            }
-            let _active = counter.increase();
-            let written = Arc::clone(&task.channel.written);
-            let handler = catch_panic((task.handler)(task.channel));
-            let result = tokio::select! {
-                biased;
-                result = handler => result,
-                () = stream.cancelled() => Ok(()),
-                // also when hyper stops polling the body, e.g. a client not reading on h2 flow control
-                () = shutdown.cancelled() => Ok(()),
-            };
-            stream.cancel();
-            stats!(
-                sse_write_events = written.events.load(Ordering::Relaxed),
-                sse_write_bytes = written.bytes.load(Ordering::Relaxed)
-            );
-            result
-        }));
+        spawn(SseContext {
+            route: self.route,
+            stream: self.stream.clone(),
+            shutdown: shutdown.clone(),
+            counter: Arc::clone(counter),
+        });
     }
 
     pub(crate) fn poll_frame(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, io::Error>>> {
@@ -244,6 +223,31 @@ impl Drop for SseBody {
     fn drop(&mut self) {
         self.stream.cancel();
     }
+}
+
+async fn run<F, Fut>(context: SseContext, channel: SseChannel, handler: F) -> Result<(), Exception>
+where
+    F: FnOnce(SseChannel) -> Fut,
+    Fut: Future<Output = Result<(), Exception>>,
+{
+    if let Some((path, name)) = context.route {
+        context!(path = path, fn = name);
+    }
+    let _active = context.counter.increase();
+    let written = Arc::clone(&channel.written);
+    let result = tokio::select! {
+        biased;
+        result = catch_panic(handler(channel)) => result,
+        () = context.stream.cancelled() => Ok(()),
+        // also when hyper stops polling the body, e.g. a client not reading on h2 flow control
+        () = context.shutdown.cancelled() => Ok(()),
+    };
+    context.stream.cancel();
+    stats!(
+        sse_write_events = written.events.load(Ordering::Relaxed),
+        sse_write_bytes = written.bytes.load(Ordering::Relaxed)
+    );
+    result
 }
 
 #[cfg(test)]
@@ -336,8 +340,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handler_starts_in_sse_action() {
+        let (sender, receiver) = oneshot::channel();
+        let mut body = SseBody::new(move |_channel| {
+            let action = log::current_action_id();
+            async move {
+                sender.send((action, log::current_action_id())).unwrap();
+                Ok(())
+            }
+        });
+        body.start(&CancellationToken::new(), &Arc::new(Counter::default()));
+        let (created, polled) = receiver.await.unwrap();
+        assert!(created.is_some());
+        assert_eq!(created, polled);
+    }
+
+    #[tokio::test]
     async fn not_started() {
-        // e.g. HEAD drops the body before start, the handler never runs
-        let _body = SseBody::new(|_channel| async { panic!("must not run") });
+        // HEAD drops the body before start, even constructing the handler future would be too early.
+        let (sender, receiver) = oneshot::channel();
+        let body = SseBody::new(move |_channel| {
+            sender.send(()).unwrap();
+            async { Ok(()) }
+        });
+        drop(body);
+        assert!(receiver.await.is_err());
     }
 }

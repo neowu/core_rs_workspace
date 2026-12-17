@@ -95,7 +95,7 @@ impl Response {
         let mut headers = HeaderMap::with_capacity(2);
         headers.insert(header::CONTENT_TYPE, TEXT_EVENT_STREAM);
         headers.insert(header::CACHE_CONTROL, NO_CACHE);
-        Response { status: StatusCode::OK, headers, body: Body::Sse(SseBody::new(handler)) }
+        Response { status: StatusCode::OK, headers, body: Body::Sse(Box::new(SseBody::new(handler))) }
     }
 
     #[must_use]
@@ -123,7 +123,11 @@ impl Response {
     pub(crate) fn file(file: fs::File, length: u64) -> Response {
         // limit to the stat length, a growing file must not exceed content-length
         let stream = ReaderStream::with_capacity(File::from_std(file).take(length), 64 * 1024);
-        Response { status: StatusCode::OK, headers: HeaderMap::new(), body: Body::File { stream, remaining: length } }
+        Response {
+            status: StatusCode::OK,
+            headers: HeaderMap::new(),
+            body: Body::File { stream: Box::new(stream), remaining: length },
+        }
     }
 
     // json body without logging, the exception is already logged with the action
@@ -175,12 +179,12 @@ impl Response {
     }
 }
 
-// own body type instead of BoxBody, saves one allocation and dynamic dispatch per response
+// Box the large streams so empty and full responses stay small and need no body allocation.
 pub(crate) enum Body {
     Empty,
     Full(Bytes),
-    File { stream: ReaderStream<Take<File>>, remaining: u64 },
-    Sse(SseBody),
+    File { stream: Box<ReaderStream<Take<File>>>, remaining: u64 },
+    Sse(Box<SseBody>),
     // pulled synchronously, for diagnostic dumps too large to build in memory
     Chunks(Box<dyn Iterator<Item = Bytes> + Send>),
 }

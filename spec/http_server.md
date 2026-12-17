@@ -158,20 +158,20 @@ extractors, per request handler clones and a tower middleware stack the framewor
   and start method: one `Router` / `HttpServer::start` api, and apps add their own routes to the sys server.
 - `Response` constructors: `empty()` (204), `json(&T)` (logs body and `response_content_length`), `text`,
   `html`, `bytes(body, content_type)`, with `status(..)` / `header(..)` builders.
-- The response body is an own enum (`Empty` / `Full(Bytes)` / `File` / `Sse` / `Chunks`, the last one internal,
-  for diagnostic dumps) implementing `http_body::Body`,
-  not `BoxBody`, avoiding an allocation and dynamic dispatch per response; sizes are exact so hyper sets
-  `content-length`.
+- The response body enum implements `http_body::Body`. `Empty` and `Full(Bytes)` need no additional box.
+  File streams and SSE bodies each use a box to keep ordinary responses small. Diagnostic dumps use
+  an internal chunk iterator. Empty, full and file bodies report exact sizes so hyper sets `content-length`.
 
 ## SSE
 
 A regular controller returns `Response::sse(|channel| async move { .. })`, the closure streams events.
 
-- Two actions: the controller is a normal `http` action (`200`, `text/event-stream`, `cache-control: no-cache`,
+- The controller runs in the `http` action (`200`, `text/event-stream`, `cache-control: no-cache`,
   no `content-length`, chunked on HTTP/1.1), then the closure runs in a spawned task as the `sse` action with
-  `ref_id` of the `http` action, the same `path` / `fn` context, its own logs, and `sse_write_entries` /
-  `sse_write_bytes` (queued events); `elapsed` is the stream duration. Keeps `handle` / `process` and routing
-  unchanged, simpler than one action that has to return headers to hyper and keep running.
+  `ref_id` of the `http` action, the same `path` / `fn` context, its own logs, and `sse_write_events` /
+  `sse_write_bytes` (queued events). Its `elapsed` is the stream duration.
+- The body stores a one-shot callback to spawn the task. The task creates and polls the concrete handler
+  future inside the `sse` action, avoiding a separate future box and dynamic dispatch on each poll.
 - Rejecting a request (auth, validation) is the controller returning `Err` before `Response::sse`, a normal
   error response, which also stops `EventSource` reconnecting; `Response::empty()` (`204`) as well. Headers are
   sent right away, after that an `Err` / panic in the closure only ends the stream (logged with the `sse` action,
