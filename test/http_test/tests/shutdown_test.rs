@@ -24,11 +24,11 @@ use tokio::sync::Semaphore;
 use tokio::time::sleep;
 use tokio::time::timeout;
 
-async fn hello(_started: Arc<Semaphore>, _request: Request) -> Result<Response, Exception> {
+async fn hello(_started: &Semaphore, _request: Request) -> Result<Response, Exception> {
     Ok(Response::text("hello"))
 }
 
-async fn slow(started: Arc<Semaphore>, _request: Request) -> Result<Response, Exception> {
+async fn slow(started: &Semaphore, _request: Request) -> Result<Response, Exception> {
     started.add_permits(1);
     sleep(Duration::from_millis(300)).await;
     Ok(Response::text("slow"))
@@ -45,6 +45,7 @@ async fn shutdown_delay() -> Result<(), Exception> {
     let router =
         Router::state(Arc::clone(&started)).route(Method::POST, "/hello", hello).route(Method::GET, "/slow", slow);
     let mut server = TestServer::start_with_shutdown_delay(router, Duration::from_secs(1)).await;
+    let state_owners = Arc::strong_count(&started);
     let clients = [http_client(false), http_client(true)];
 
     // pooled connections are open before shutdown
@@ -62,6 +63,7 @@ async fn shutdown_delay() -> Result<(), Exception> {
         tokio::spawn(async move { execute(&client, Method::GET, url).await })
     });
     started.acquire_many(2).await.expect("semaphore closed").forget();
+    assert_eq!(Arc::strong_count(&started), state_owners, "both in-flight requests borrow router state");
 
     server.begin_shutdown();
     // served as usual during the delay, connections stay open

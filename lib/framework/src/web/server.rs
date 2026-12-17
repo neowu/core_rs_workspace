@@ -245,7 +245,7 @@ async fn dispatch(shared: &Shared, parts: Parts, body: Incoming, peer_addr: IpAd
     };
     context!(path = path, fn = route.name);
 
-    let mut response = catch_panic((route.handler)(request)).await?;
+    let mut response = catch_panic(route.call(request)).await?;
     if let Some(sse) = response.sse_body() {
         sse.route(path, route.name);
     }
@@ -311,7 +311,7 @@ mod tests {
 
     use super::*;
 
-    async fn sys(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+    async fn sys(_state: &(), _request: Request) -> Result<Response, Exception> {
         Ok(Response::empty())
     }
 

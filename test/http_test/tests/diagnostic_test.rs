@@ -22,7 +22,7 @@ struct AppState {
     release: Notify,
 }
 
-async fn slow(state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn slow(state: &AppState, _request: Request) -> Result<Response, Exception> {
     log!(r#"waiting, body={{"password":"secret"}}"#);
     state.started.notify_one();
     state.release.notified().await;

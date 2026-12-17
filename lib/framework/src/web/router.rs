@@ -1,7 +1,6 @@
 use std::any::type_name_of_val;
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -15,28 +14,87 @@ use crate::web::file;
 use crate::web::request::Request;
 use crate::web::response::Response;
 
-type HandlerFuture = Pin<Box<dyn Future<Output = Result<Response, Exception>> + Send>>;
-type Handler = Box<dyn Fn(Request) -> HandlerFuture + Send + Sync>;
-type SharedHandler = Arc<dyn Fn(Request) -> HandlerFuture + Send + Sync>;
-type Interceptor<S> = Arc<dyn Fn(Arc<S>, Request, Next) -> HandlerFuture + Send + Sync>;
-// binds the state and interceptors to a handler, the handler type is still known so there is no extra dispatch
-type Bind<S> = Box<dyn FnOnce(&Arc<S>, &[Interceptor<S>]) -> Handler>;
+type HandlerFuture<'a> = Pin<Box<dyn Future<Output = Result<Response, Exception>> + Send + 'a>>;
 
-/// Rest of the chain passed to an interceptor, the following interceptors then the handler.
-pub struct Next {
-    handler: SharedHandler,
+trait Handler: Send + Sync {
+    fn call(&self, request: Request) -> HandlerFuture<'_>;
 }
 
-impl Next {
+struct Bound<S, F> {
+    state: S,
+    handler: F,
+}
+
+impl<S, F> Handler for Bound<S, F>
+where
+    S: Send + Sync,
+    F: Fn(&S, Request) -> HandlerFuture<'_> + Send + Sync,
+{
+    fn call(&self, request: Request) -> HandlerFuture<'_> {
+        (self.handler)(&self.state, request)
+    }
+}
+
+fn bind<S, F>(state: S, handler: F) -> Box<dyn Handler>
+where
+    S: Send + Sync + 'static,
+    F: Fn(&S, Request) -> HandlerFuture<'_> + Send + Sync + 'static,
+{
+    Box::new(Bound { state, handler })
+}
+
+// Each borrow lifetime has its own future type. A single Fut bound would require an owned future.
+#[doc(hidden)]
+pub trait Controller<'a, S>: Send + Sync + 'static {
+    fn call(&self, state: &'a S, request: Request) -> HandlerFuture<'a>;
+}
+
+impl<'a, S: 'a, F, Fut> Controller<'a, S> for F
+where
+    F: Fn(&'a S, Request) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<Response, Exception>> + Send + 'a,
+{
+    fn call(&self, state: &'a S, request: Request) -> HandlerFuture<'a> {
+        Box::pin(self(state, request))
+    }
+}
+
+#[doc(hidden)]
+pub trait Interceptor<'a, S>: Send + Sync + 'static {
+    fn intercept(&self, state: &'a S, request: Request, next: Next<'a>) -> HandlerFuture<'a>;
+}
+
+impl<'a, S: 'a, F, Fut> Interceptor<'a, S> for F
+where
+    F: Fn(&'a S, Request, Next<'a>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<Response, Exception>> + Send + 'a,
+{
+    fn intercept(&self, state: &'a S, request: Request, next: Next<'a>) -> HandlerFuture<'a> {
+        Box::pin(self(state, request, next))
+    }
+}
+
+/// Rest of the chain passed to an interceptor, the following interceptors then the handler.
+pub struct Next<'a> {
+    handler: &'a dyn Handler,
+}
+
+impl<'a> Next<'a> {
     // lint: expect(unused_pub) api for other workspaces
-    pub fn run(self, request: Request) -> impl Future<Output = Result<Response, Exception>> + Send {
-        (self.handler)(request)
+    pub fn run(self, request: Request) -> impl Future<Output = Result<Response, Exception>> + Send + 'a {
+        self.handler.call(request)
     }
 }
 
 pub(crate) struct Route {
     pub(crate) name: &'static str,
-    pub(crate) handler: Handler,
+    handler: Box<dyn Handler>,
+}
+
+impl Route {
+    pub(crate) fn call(&self, request: Request) -> HandlerFuture<'_> {
+        self.handler.call(request)
+    }
 }
 
 pub(crate) enum Matched<'a> {
@@ -111,7 +169,7 @@ impl Router {
         Router::default()
     }
 
-    /// Handlers registered on the returned router take `state` as first argument,
+    /// Handlers registered on the returned router borrow `&S` as first argument,
     /// one state per router, `merge` it with other routers.
     #[must_use]
     pub fn state<S>(state: Arc<S>) -> StateRouter<S>
@@ -125,8 +183,7 @@ impl Router {
     /// `prefix` must start and end with `/`, a path ending with `/` serves `index.html`.
     #[must_use]
     pub fn dir(mut self, prefix: &'static str, root: impl Into<PathBuf>) -> Router {
-        let root: Arc<Path> = Arc::from(root.into());
-        let handler: Handler = Box::new(move |request| Box::pin(file::serve_dir(prefix, Arc::clone(&root), request)));
+        let handler = bind(root.into(), move |root, request| Box::pin(file::serve_dir(prefix, root, request)));
         self.routes.add_prefix(Method::GET, prefix, Route { name: "framework::web::file::serve_dir", handler });
         self
     }
@@ -134,8 +191,7 @@ impl Router {
     /// Serves one file for GET / HEAD requests on `path`.
     #[must_use]
     pub fn file(mut self, path: &'static str, file: impl Into<PathBuf>) -> Router {
-        let file: Arc<Path> = Arc::from(file.into());
-        let handler: Handler = Box::new(move |request| Box::pin(file::serve_file(Arc::clone(&file), request)));
+        let handler = bind(file.into(), |file, request| Box::pin(file::serve_file(file, request)));
         self.routes.add(Method::GET, path, Route { name: "framework::web::file::serve_file", handler });
         self
     }
@@ -173,25 +229,30 @@ impl Router {
 /// Registers handlers sharing one state, see `Router::state`.
 pub struct StateRouter<S> {
     state: Arc<S>,
-    routes: Vec<StateRoute<S>>,
-    interceptors: Vec<Interceptor<S>>,
+    routes: Vec<StateRoute>,
+    interceptors: Vec<Arc<dyn for<'a> Interceptor<'a, S>>>,
     services: Vec<ServiceDefinitionFn>,
 }
 
-struct StateRoute<S> {
+struct StateRoute {
     method: Method,
     path: &'static str,
     prefix: bool,
-    name: &'static str,
-    bind: Bind<S>,
+    route: Route,
 }
 
-/// Handlers are bound here, so interceptors apply to all routes whatever the registration order.
-impl<S> From<StateRouter<S>> for Router {
+/// Wrap routes here so interceptors apply regardless of registration order.
+impl<S: Send + Sync + 'static> From<StateRouter<S>> for Router {
     fn from(router: StateRouter<S>) -> Router {
         let mut routes = Routes::default();
-        for StateRoute { method, path, prefix, name, bind } in router.routes {
-            let route = Route { name, handler: bind(&router.state, &router.interceptors) };
+        for StateRoute { method, path, prefix, mut route } in router.routes {
+            for interceptor in router.interceptors.iter().rev() {
+                let interceptor = Arc::clone(interceptor);
+                let state = Arc::clone(&router.state);
+                route.handler = bind((state, route.handler), move |(state, inner), request| {
+                    interceptor.intercept(state, request, Next { handler: inner.as_ref() })
+                });
+            }
             if prefix {
                 routes.add_prefix(method, path, route);
             } else {
@@ -207,24 +268,17 @@ where
     S: Send + Sync + 'static,
 {
     /// Wraps all handlers registered on this router, before or after this call, in registration order:
-    /// `async fn(state, request, next) -> Result<Response, Exception>`, calling `next.run(request)` to proceed.
+    /// `async fn(&S, Request, Next<'_>) -> Result<Response, Exception>`, calling `next.run(request)` to proceed.
     #[must_use]
     // lint: expect(unused_pub) api for other workspaces
-    pub fn intercept<F, Fut>(mut self, interceptor: F) -> StateRouter<S>
-    where
-        F: Fn(Arc<S>, Request, Next) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Response, Exception>> + Send + 'static,
-    {
-        self.interceptors.push(Arc::new(move |state, request, next| Box::pin(interceptor(state, request, next))));
+    pub fn intercept(mut self, interceptor: impl for<'a> Interceptor<'a, S>) -> StateRouter<S> {
+        self.interceptors.push(Arc::new(interceptor));
         self
     }
 
+    /// Registers an `async fn(&S, Request) -> Result<Response, Exception>` for an exact path.
     #[must_use]
-    pub fn route<F, Fut>(self, method: Method, path: &'static str, handler: F) -> StateRouter<S>
-    where
-        F: Fn(Arc<S>, Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Response, Exception>> + Send + 'static,
-    {
+    pub fn route(self, method: Method, path: &'static str, handler: impl for<'a> Controller<'a, S>) -> StateRouter<S> {
         let name = type_name_of_val(&handler);
         self.__route(method, path, name, handler)
     }
@@ -240,19 +294,15 @@ where
     // used by #[api], the handler is a closure, its type name is not meaningful as `fn` context
     #[doc(hidden)]
     #[must_use]
-    pub fn __route<F, Fut>(
+    pub fn __route(
         mut self,
         method: Method,
         path: &'static str,
         name: &'static str,
-        handler: F,
-    ) -> StateRouter<S>
-    where
-        F: Fn(Arc<S>, Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Response, Exception>> + Send + 'static,
-    {
-        let bind: Bind<S> = Box::new(move |state, interceptors| bind(state, interceptors, handler));
-        self.routes.push(StateRoute { method, path, prefix: false, name, bind });
+        handler: impl for<'a> Controller<'a, S>,
+    ) -> StateRouter<S> {
+        let handler = bind(Arc::clone(&self.state), move |state, request| handler.call(state, request));
+        self.routes.push(StateRoute { method, path, prefix: false, route: Route { name, handler } });
         self
     }
 
@@ -260,44 +310,24 @@ where
     /// `prefix` must start and end with `/`, the handler reads the tail from `request.path()`.
     #[must_use]
     // lint: expect(unused_pub) api for other workspaces
-    pub fn prefix<F, Fut>(mut self, method: Method, prefix: &'static str, handler: F) -> StateRouter<S>
-    where
-        F: Fn(Arc<S>, Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Response, Exception>> + Send + 'static,
-    {
+    pub fn prefix(
+        mut self,
+        method: Method,
+        prefix: &'static str,
+        handler: impl for<'a> Controller<'a, S>,
+    ) -> StateRouter<S> {
         let name = type_name_of_val(&handler);
-        let bind: Bind<S> = Box::new(move |state, interceptors| bind(state, interceptors, handler));
-        self.routes.push(StateRoute { method, path: prefix, prefix: true, name, bind });
+        let handler = bind(Arc::clone(&self.state), move |state, request| handler.call(state, request));
+        self.routes.push(StateRoute { method, path: prefix, prefix: true, route: Route { name, handler } });
         self
     }
-}
-
-fn bind<S, F, Fut>(state: &Arc<S>, interceptors: &[Interceptor<S>], handler: F) -> Handler
-where
-    S: Send + Sync + 'static,
-    F: Fn(Arc<S>, Request) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<Response, Exception>> + Send + 'static,
-{
-    let handler_state = Arc::clone(state);
-    if interceptors.is_empty() {
-        return Box::new(move |request| Box::pin(handler(Arc::clone(&handler_state), request)));
-    }
-    // chain is built once, a request costs one boxed future per interceptor
-    let mut next: SharedHandler = Arc::new(move |request| Box::pin(handler(Arc::clone(&handler_state), request)));
-    for interceptor in interceptors.iter().rev() {
-        let interceptor = Arc::clone(interceptor);
-        let state = Arc::clone(state);
-        let inner = next;
-        next = Arc::new(move |request| interceptor(Arc::clone(&state), request, Next { handler: Arc::clone(&inner) }));
-    }
-    Box::new(move |request| next(request))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    async fn hello(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+    async fn hello(_state: &(), _request: Request) -> Result<Response, Exception> {
         Ok(Response::text("hello"))
     }
 

@@ -56,7 +56,8 @@ any other route:
 - formatting per request cost a `format!` plus a realloc (empty first piece → zero initial
   capacity).
 - the leak is bounded — one small string per route per `route()` call, normally once at startup.
-- the handler closure captures nothing, the service comes in as the bound state `Arc<Self>`.
+- the generated handler borrows `&Self` from the registered service across parsing and the method
+  call, avoiding a service `Arc` clone per request.
 
 One allocation per request remains because `ContextValues` stores `String`; removing it means
 changing `ContextValues` to `Cow<'static, str>`, not a macro change.

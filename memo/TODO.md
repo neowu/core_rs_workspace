@@ -13,3 +13,6 @@
 
 # gcloud
 - remove CloudRunEnv
+
+# db
+- support gcloud auth on postgres

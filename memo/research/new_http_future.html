@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>How HTTP handlers borrow state · Framework notes</title>
+<style>
+    :root {
+        --paper: #f8f8f5;
+        --panel: #fff;
+        --ink: #202b33;
+        --muted: #566570;
+        --rule: #d9dfdf;
+        --quiet: #eef1f1;
+        --old: #975012;
+        --old-fill: #fbead5;
+        --new: #03685b;
+        --new-fill: #d7f1e8;
+        --outer: #365a91;
+        --outer-fill: #e3ecfa;
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --paper: #13191d;
+            --panel: #1a2126;
+            --ink: #e6ecee;
+            --muted: #a9b8c3;
+            --rule: #37434c;
+            --quiet: #252f36;
+            --old: #ffc282;
+            --old-fill: #473221;
+            --new: #80e4cb;
+            --new-fill: #163f39;
+            --outer: #a8c8ff;
+            --outer-fill: #233750;
+        }
+    }
+    * { box-sizing: border-box }
+    html { scroll-padding-top: 24px }
+    body { background: var(--paper); color: var(--ink); margin: 0; font: 16px/1.55 var(--sans) }
+    main, header, footer { width: min(1080px, 92%); margin-inline: auto }
+    header, footer, nav, .brand, .row, .pair-head, .chart-head, .counter, .controls {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    header, footer, .pair-head, .chart-head, .row { justify-content: space-between }
+    header { border-bottom: 1px solid var(--rule); padding: 21px 0; font-size: 14px }
+    .brand { gap: 9px; font-weight: 650 }
+    .brand svg { color: var(--new) }
+    .brand span { font-weight: 400; color: var(--muted) }
+    nav { gap: 24px }
+    a { color: var(--new); text-underline-offset: 4px }
+    nav a { color: var(--muted); text-decoration: none }
+    a:hover { text-decoration: underline }
+    h1, h2, h3, p, pre, figure { margin: 0 }
+    h1, h2, h3 { line-height: 1.16; letter-spacing: -.035em; text-wrap: balance }
+    h1 { font-size: clamp(2.2rem, 5vw, 3.65rem); font-weight: 690; letter-spacing: -.052em }
+    h1 em { font: inherit; color: var(--new) }
+    h2 { font-size: clamp(1.65rem, 3.2vw, 2.18rem); font-weight: 650 }
+    h3 { font-size: 1.12rem; letter-spacing: -.02em }
+    code, pre, .mono, output { font-family: var(--mono); font-variant-ligatures: none }
+    code { font-size: .9em; overflow-wrap: anywhere }
+    p code, li code, summary code { background: var(--quiet); padding: .08em .26em; border-radius: 4px }
+    .intro { margin: 42px 0 26px }
+    .intro p { max-width: 830px; font-size: 18px; color: var(--muted); margin-top: 14px }
+    .section-copy { max-width: 820px; margin: 12px 0 23px; color: var(--muted) }
+    section + section { margin-top: 56px; padding-top: 36px; border-top: 1px solid var(--rule) }
+    .surface { background: var(--panel); border: 1px solid var(--rule); border-radius: 15px; overflow: hidden }
+    .pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .before { --accent: var(--old); --tint: var(--old-fill) }
+    .after { --accent: var(--new); --tint: var(--new-fill) }
+    .pairs > * { min-width: 0; padding: 21px 25px }
+    .pairs > * + * { border-left: 1px solid var(--rule) }
+    .pair-head { gap: 8px; margin-bottom: 14px }
+    .pair-head h3, .label { color: var(--accent); font-weight: 650 }
+    .label, .eyebrow { font: 650 12px/1.4 var(--mono); letter-spacing: .065em; text-transform: uppercase }
+    .eyebrow, .subtle { color: var(--muted) }
+    .pair-head code { color: var(--accent); font-size: 13px }
+    pre { line-height: 1.68; font-size: clamp(12px, 1.3vw, 14px); white-space: pre-wrap; overflow-wrap: anywhere }
+    pre code { font-size: inherit }
+    mark { background: var(--tint); color: var(--accent); font-weight: 650; border-radius: 4px; padding: 2px 3px }
+    .kw { color: var(--outer) }
+    .pairs p, .caption, .note, footer { color: var(--muted); font-size: 14px }
+    .pairs p { margin-top: 13px }
+    .timeline { padding: 24px 25px 20px; border-top: 1px solid var(--rule) }
+    .chart-head { margin-bottom: 21px }
+    .chart-head span { font-size: 13px; color: var(--muted) }
+    .chart { --gutter: 176px; display: grid; grid-template-columns: var(--gutter) repeat(4, minmax(0, 1fr)); row-gap: 9px; position: relative; isolation: isolate }
+    .chart::before {
+        content: ""; position: absolute; z-index: -1; inset: 0 0 0 var(--gutter);
+        background: linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / 25% 100%;
+        border-right: 1px solid var(--rule);
+    }
+    .window { grid-row: 1 / 5; grid-column: 4; background: color-mix(in srgb, var(--outer-fill) 50%, transparent); z-index: -1 }
+    .stage-label, .lane { grid-column: 1; align-self: center; padding-right: 8px; color: var(--muted) }
+    .lane { font-size: 14px; font-weight: 530 }
+    button { font: inherit; cursor: pointer; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 7px }
+    button:hover:not(:disabled) { background: var(--quiet) }
+    button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--outer); outline-offset: 3px }
+    button:disabled { opacity: .4; cursor: default }
+    .stage { grid-row: 1; border: 0; padding: 9px 2px; font-size: 14px; font-weight: 550; color: var(--muted); background: transparent; border-radius: 0 }
+    .stage[aria-pressed="true"], .stage[aria-pressed="true"]:hover { color: var(--panel); background: var(--ink); border-radius: 6px }
+    .bar { align-self: center; padding: 7px 12px; font: 550 13px/1.5 var(--mono); position: relative; border-radius: 5px; text-align: center; overflow-wrap: anywhere }
+    .outer { color: var(--outer); background: var(--outer-fill); grid-column: 2 / 6; grid-row: 2; margin-inline: 3% }
+    .bar.before, .bar.after { color: var(--accent); background: var(--tint); grid-column: 3 / 5 }
+    .bar.after { border: 1px dashed var(--new); grid-row: 4 }
+    .bar.before { grid-row: 3 }
+    .bar.inactive { background: var(--quiet); color: var(--muted); border-color: var(--rule) }
+    .explain { margin-top: 21px; display: grid; grid-template-columns: var(--gutter, 176px) 1fr; align-items: baseline; border-top: 1px solid var(--rule); padding-top: 16px; font-size: 15px }
+    .explain strong { color: var(--outer); padding-right: 10px }
+    .explain p { max-width: 760px }
+    .caption { margin: 12px 0 0; line-height: 1.55 }
+    .controls { padding: 17px 24px; justify-content: space-between; border-bottom: 1px solid var(--rule); font-size: 15px }
+    .counter { gap: 8px }
+    .counter button { width: 36px; height: 36px; font-size: 22px; line-height: 1 }
+    .counter output { min-width: 2ch; text-align: center; font-weight: 650 }
+    .counter label { margin-right: 7px; font-weight: 600 }
+    .check { display: inline-flex; gap: 8px; align-items: center; cursor: pointer }
+    input { width: 17px; height: 17px; accent-color: var(--new); margin: 0 }
+    .check:has(:disabled) { opacity: .55; cursor: default }
+    .totals { font-size: 14px; color: var(--accent); font-weight: 550 }
+    .totals b { font: 620 30px/1 var(--mono); vertical-align: -2px }
+    .chain { list-style: none; margin: 0; padding: 0; font-size: 14px }
+    .chain li { position: relative; display: grid; grid-template-columns: 1fr auto auto; align-items: center; padding: 12px 0 12px 24px; gap: 8px }
+    .chain li::before { content: ""; width: 2px; position: absolute; background: var(--rule); top: 0; bottom: 0; left: 5px }
+    .chain li:first-child::before { top: 50% }
+    .chain li:last-child::before { bottom: 50% }
+    .chain li::after { content: ""; position: absolute; left: 0; top: calc(50% - 6px); width: 8px; height: 8px; border: 2px solid var(--accent); border-radius: 50%; background: var(--panel) }
+    .chain li:last-child::after { border-radius: 2px; background: var(--accent) }
+    .chain code { font-size: 13px; color: var(--accent); background: var(--tint); padding: 3px 6px; white-space: nowrap }
+    .chain .skipped { color: var(--muted); --accent: var(--rule) }
+    .chain .skipped span:last-child { grid-column: 2 / 4; font-style: italic; font-size: 13px }
+    .summary { background: var(--quiet); padding: 14px 24px; font-size: 15px }
+    .details { margin: 26px 0 }
+    .details > div { border-top: 1px solid var(--rule); display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 25px; padding: 19px 0 }
+    .details dt { font-weight: 650 }
+    .details dd { margin: 0; max-width: 760px }
+    details { margin-top: 18px; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 16px 21px }
+    summary { font-weight: 600; cursor: pointer }
+    details p { margin-top: 14px; max-width: 850px }
+    details pre { background: var(--quiet); border-radius: 8px; padding: 14px 16px; margin-top: 14px }
+    footer { border-top: 1px solid var(--rule); margin-top: 46px; gap: 14px 22px; padding: 24px 0 42px; justify-content: flex-start }
+    @media (max-width: 830px) {
+        .pairs > * { padding: 17px }
+        .chart { --gutter: 126px }
+        .explain { grid-template-columns: 126px 1fr }
+        .timeline { padding: 18px 17px }
+        .bar, .stage { font-size: 12px }
+        .chain li { padding-left: 20px; gap: 5px; font-size: 13px }
+        .chain code { font-size: 12px }
+    }
+    @media (max-width: 690px) {
+        main, header, footer { width: 93% }
+        nav { gap: 16px; font-size: 13px }
+        .intro { margin-top: 28px }
+        .intro p { font-size: 16px }
+        .pairs, .details > div, .explain { grid-template-columns: 1fr }
+        .pairs > * + * { border-left: 0; border-top: 1px solid var(--rule) }
+        .chart { --gutter: 0px; grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 6px }
+        .stage-label, .lane { display: none }
+        .outer { grid-column: 1 / 5 }
+        .stage { min-height: 44px; font-size: 12px; letter-spacing: -.02em }
+        .bar { padding: 8px 2px; font-size: 11px }
+        .bar.before, .bar.after { grid-column: 2 / 4 }
+        .bar::before { content: attr(data-label); display: block; font: 600 12px/1.5 var(--sans) }
+        .explain, .details > div { gap: 6px }
+        .controls { padding: 16px; gap: 10px }
+        .counter button { width: 44px; height: 44px }
+        .summary { padding: 14px 16px }
+        .check { min-height: 38px }
+        section + section { margin-top: 35px; padding-top: 28px }
+        .chart-head { margin-bottom: 14px }
+        .pair-head { margin-bottom: 10px }
+        .chain code { font-size: 12px }
+        pre { font-size: clamp(11px, 3.22vw, 14px) }
+    }
+    @media print {
+        :root { color-scheme: light }
+        body { background: white; color: black }
+        main, header, footer { width: 100% }
+        nav, .controls { display: none }
+        .surface, .details > div, details { break-inside: avoid }
+        * { print-color-adjust: exact }
+    }
+</style>
+</head>
+<body>
+<header>
+    <div class="brand">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <rect x="2" y="3" width="10" height="6" rx="2"/><rect x="14" y="17" width="10" height="6" rx="2"/>
+            <path d="M7 9v7q0 4 4 4h3M12 6h3q4 0 4 4v7"/>
+        </svg>
+        core_rs <span>/ Framework notes</span>
+    </div>
+    <nav aria-label="Sections"><a href="#lifetime">Lifetime</a><a href="#cost">Arc clones</a><a href="#rust">Rust types</a></nav>
+</header>
+<main>
+    <section id="lifetime">
+        <div class="intro">
+            <h1>How HTTP handlers <em>borrow state</em></h1>
+            <p>Both handlers can borrow a repository across <code>.await</code>. The change is one level up.
+                The router now lends the handler its state for the duration of the call.</p>
+        </div>
+        <div class="surface">
+            <div class="pairs">
+                <article class="before">
+                    <div class="pair-head"><h3 class="label">Before · Owned handle</h3><code>Send + 'static</code></div>
+                    <pre><code><span class="kw">async fn</span> get(state: <mark>Arc&lt;AppState&gt;</mark>, req: Request) {
+    <span class="kw">let</span> repo = &amp;state.repository;
+    repo.find(req.path()).<span class="kw">await</span>;
+}</code></pre>
+                    <p>The future owns a cloned <code>Arc</code>. It borrows the repository through that handle.</p>
+                </article>
+                <article class="after">
+                    <div class="pair-head"><h3 class="label">After · Borrowed state</h3><code>Send + 'a</code></div>
+                    <pre><code><span class="kw">async fn</span> get(state: <mark>&amp;AppState</mark>, req: Request) {
+    <span class="kw">let</span> repo = &amp;state.repository;
+    repo.find(req.path()).<span class="kw">await</span>;
+}</code></pre>
+                    <p>The future holds a reference to the registered state. The route keeps the owning <code>Arc</code>.</p>
+                </article>
+            </div>
+            <figure class="timeline" aria-labelledby="chart-title">
+                <div class="chart-head"><h3 id="chart-title">One HTTP/2 request</h3><span>Select a phase to inspect the borrow</span></div>
+                <div class="chart" id="chart">
+                    <div class="window" aria-hidden="true"></div>
+                    <span class="stage-label eyebrow" style="grid-row:1">Phase</span>
+                    <button class="stage" aria-pressed="false">Match</button>
+                    <button class="stage" aria-pressed="false">Call</button>
+                    <button class="stage" aria-pressed="true">Await</button>
+                    <button class="stage" aria-pressed="false">Return</button>
+                    <span class="lane" style="grid-row:2">Outer request task</span>
+                    <div class="bar outer" data-label="Outer request task">Arc&lt;Shared&gt; · Send + 'static</div>
+                    <span class="lane" style="grid-row:3">Handler before</span>
+                    <div class="bar before" data-label="Before">owns Arc&lt;S&gt;</div>
+                    <span class="lane" style="grid-row:4">Handler after</span>
+                    <div class="bar after" data-label="After">borrows &amp;'a S</div>
+                </div>
+                <figcaption class="explain" aria-live="polite">
+                    <strong id="phase-title">Waiting for I/O</strong>
+                    <p id="phase-detail">The handler pauses with a reference to the repository. Tokio can resume the outer task on another worker. Its Arc&lt;Shared&gt; keeps the route and state alive throughout the wait.</p>
+                </figcaption>
+            </figure>
+        </div>
+        <p class="caption">The bars show lifetime nesting, with time running left to right. The examples omit response construction. A <code>'static</code> future can finish immediately. Its type promises that it needs no short-lived borrow from its caller.</p>
+    </section>
+
+    <section id="cost">
+        <h2>Where the clones went</h2>
+        <p class="section-copy">Follow an example request through the interceptor chain. Each <code>Arc::clone</code> adds a strong reference to an existing allocation. Dropping the handle decrements the count.</p>
+        <div class="surface">
+            <div class="controls">
+                <div class="counter">
+                    <label for="layers">Interceptors</label>
+                    <button id="less" aria-label="Remove an interceptor">−</button>
+                    <output id="layers">2</output>
+                    <button id="more" aria-label="Add an interceptor">+</button>
+                </div>
+                <label class="check"><input id="reject" type="checkbox">Reject at the last interceptor</label>
+            </div>
+            <div class="pairs">
+                <article class="before">
+                    <div class="pair-head"><h3 class="label">Before</h3><span class="totals" id="old-total"></span></div>
+                    <ol class="chain" id="old-chain" aria-label="Handles cloned on entry"></ol>
+                </article>
+                <article class="after">
+                    <div class="pair-head"><h3 class="label">After</h3><span class="totals"><b>0</b> Arc clones</span></div>
+                    <ol class="chain" id="new-chain" aria-label="References borrowed on entry"></ol>
+                </article>
+            </div>
+            <div class="summary" id="breakdown" aria-live="polite"></div>
+        </div>
+        <p class="caption">Counts cover router dispatch only. Both versions clone <code>Arc&lt;Shared&gt;</code> once per request in <a href="../../lib/framework/src/web/server.rs">server.rs</a>. Both also box one future per invoked controller or interceptor. Measuring the latency impact requires a benchmark.</p>
+        <noscript><p>With two interceptors and a controller, the router previously cloned three state handles and two chain handles. It now borrows all five.</p></noscript>
+        <details>
+            <summary>Why is <code>Arc::clone</code> still in <code>router.rs</code>?</summary>
+            <p>Look at which side of the closure boundary the clone sits on. Previously, the route held its own handle and made another copy every time the closure ran.</p>
+            <pre class="before"><code>move |request| Box::pin(handler(<mark>Arc::clone(&amp;handler_state)</mark>, request))</code></pre>
+            <p>Now the clone happens once when registering the route. Later, the closure receives a reference to the stored handle. Rust dereferences it to <code>&amp;S</code> for the controller.</p>
+            <pre class="after"><code>bind(<mark>Arc::clone(&amp;self.state)</mark>, move |state, request| handler.call(state, request))</code></pre>
+        </details>
+    </section>
+
+    <section id="rust">
+        <h2>How the router expresses the lifetime</h2>
+        <p class="section-copy">At registration, <code>Router::state(Arc::new(app))</code> gives the router shared ownership. At dispatch, the lifetime of the borrow comes from the matched route.</p>
+        <div class="surface pairs">
+            <article class="before">
+                <div class="pair-head"><h3 class="label">Before · One future type</h3></div>
+                <pre><code><span class="kw">type</span> HandlerFuture = Pin&lt;Box&lt;
+    dyn Future&lt;Output = Result&lt;Response, Exception&gt;&gt;
+        + Send <mark>+ 'static</mark>
+&gt;&gt;;
+
+<span class="kw">struct</span> Next {
+    handler: <mark>SharedHandler</mark>,
+}</code></pre>
+                <p>The old boxed trait object implied <code>'static</code>, shown explicitly here. <code>SharedHandler</code> was an <code>Arc</code> to the rest of the chain.</p>
+            </article>
+            <article class="after">
+                <div class="pair-head"><h3 class="label">After · One lifetime per call</h3></div>
+                <pre><code><span class="kw">type</span> HandlerFuture&lt;'a&gt; = Pin&lt;Box&lt;
+    dyn Future&lt;Output = Result&lt;Response, Exception&gt;&gt;
+        + Send <mark>+ 'a</mark>
+&gt;&gt;;
+
+<span class="kw">struct</span> Next&lt;'a&gt; {
+    handler: <mark>&amp;'a dyn Handler</mark>,
+}</code></pre>
+                <p>The route lends out both state and the next handler. Calling <code>next.run(request)</code> consumes the borrowed continuation.</p>
+            </article>
+        </div>
+        <details open>
+            <summary>Why does <code>for&lt;'a&gt; Controller&lt;'a, S&gt;</code> appear in the router?</summary>
+            <p>Each request can borrow a route for a different duration. The controller must work for every such lifetime. The adapter lets the concrete future depend on that lifetime and checks that each future is <code>Send</code>.</p>
+            <pre><code><span class="kw">fn</span> call(&amp;self, state: &amp;'a S, request: Request) -&gt; HandlerFuture&lt;'a&gt; {
+    Box::pin(self(state, request))
+}</code></pre>
+            <p>The outer request already owns the routes through <code>Arc&lt;Shared&gt;</code>. Dispatch directly awaits the call, so the inner future stays inside the owner's lifetime. If the request is cancelled, dropping the outer future also drops the inner one.</p>
+            <pre><code><span class="kw">let mut</span> response = catch_panic(route.call(request)).<span class="kw">await</span>?;</code></pre>
+        </details>
+        <dl class="details">
+            <div>
+                <dt>Plain controllers</dt>
+                <dd>Use <code>state: &amp;AppState</code>. Keep <code>request: Request</code> by value. Interceptors also take <code>next: Next&lt;'_&gt;</code>. Read the <a href="../../test/http_test/tests/interceptor_test.rs">trace and login example</a>.</dd>
+            </div>
+            <div>
+                <dt>Generated APIs</dt>
+                <dd>Service methods already receive <code>&amp;self</code>. The <a href="../../lib/framework_macro/src/api.rs">#[api] wrapper</a> now borrows the service while it parses, validates and awaits the method. Registration still takes <code>Arc&lt;Self&gt;</code>.</dd>
+            </div>
+            <div>
+                <dt>SSE and spawned tasks</dt>
+                <dd>A producer may run after the controller returns. Clone the field it needs before moving it into the producer, as in <a href="../../test/http_test/tests/sse_test.rs">the SSE tests</a>.
+                    <pre style="margin-top:12px"><code><span class="kw">let</span> signal = state.signal.clone();
+<span class="kw">let</span> response = Response::sse(move |channel| async move {
+    <span class="kw">let</span> _finished = Finished(signal, "ticks");
+    <span class="kw">while</span> channel.send(&amp;Event::new("tick".to_owned())).await {
+        sleep(Duration::from_millis(10)).await;
+    }
+    Ok(())
+});</code></pre>
+                </dd>
+            </div>
+            <div>
+                <dt>Tokio and HTTP/2</dt>
+                <dd>Hyper can still schedule streams from one connection across workers. Shared state requires <code>Send + Sync + 'static</code>. A handler future still requires <code>Send</code>, so an <code>Rc</code> held across an await remains incompatible.</dd>
+            </div>
+        </dl>
+    </section>
+</main>
+<footer>
+    <span class="eyebrow">Read alongside</span>
+    <a href="../../lib/framework/src/web/router.rs">router.rs</a>
+    <a href="../../spec/http_server.md">HTTP server spec</a>
+    <a href="../../test/http_test/tests/shutdown_test.rs">In-flight Arc count test</a>
+    <a href="thread_per_core.md">Thread per core memo</a>
+</footer>
+<script>
+    const stages = [...document.querySelectorAll('.stage')];
+    const descriptions = [
+        ['Route matched', 'The service gives the request an Arc<Shared>. Dispatch looks up the route by method and path. The registered state already belongs to that route.'],
+        ['Handler called', 'Before, the router cloned the state handle into the future. Now route.call(request) returns a future that can borrow directly from the route. Both versions move the Request into the handler.'],
+        ['Waiting for I/O', 'The handler pauses with a reference to the repository. Tokio can resume the outer task on another worker. Its Arc<Shared> keeps the route and state alive throughout the wait.'],
+        ['Response returned', 'The handler future has finished. Its cloned handle has been dropped or its borrow has ended. The outer task can still process the response and start an independently owned SSE producer.']
+    ];
+    const narrow = matchMedia('(max-width: 690px)');
+    let phase = 2;
+
+    function showPhase(index) {
+        phase = index;
+        const firstColumn = narrow.matches ? 1 : 2;
+        stages.forEach((stage, position) => {
+            stage.style.gridColumn = firstColumn + position;
+            stage.setAttribute('aria-pressed', String(position === phase));
+        });
+        document.querySelector('.window').style.gridColumn = firstColumn + phase;
+        document.querySelectorAll('.bar:not(.outer)').forEach(bar => {
+            bar.classList.toggle('inactive', phase === 0 || phase === 3);
+        });
+        document.getElementById('phase-title').textContent = descriptions[phase][0];
+        document.getElementById('phase-detail').textContent = descriptions[phase][1];
+    }
+    stages.forEach((stage, index) => stage.addEventListener('click', () => showPhase(index)));
+    narrow.addEventListener('change', () => showPhase(phase));
+    showPhase(phase);
+
+    const less = document.getElementById('less');
+    const more = document.getElementById('more');
+    const reject = document.getElementById('reject');
+    const names = ['trace', 'login', 'authorize', 'audit'];
+    let count = 2;
+
+    function renderChain(id, borrowed) {
+        const chain = document.getElementById(id);
+        chain.replaceChildren();
+        for (let index = 0; index <= count; index++) {
+            const controller = index === count;
+            const row = document.createElement('li');
+            const name = document.createElement('span');
+            name.textContent = controller ? 'controller' : names[index];
+            row.append(name);
+            if (controller && reject.checked) {
+                row.className = 'skipped';
+                const skipped = document.createElement('span');
+                skipped.textContent = 'skipped';
+                row.append(skipped);
+            } else {
+                const state = document.createElement('code');
+                state.textContent = borrowed ? '&S' : 'Arc<S>';
+                row.append(state);
+                if (!controller) {
+                    const next = document.createElement('code');
+                    next.textContent = borrowed ? "Next<'_>" : 'Arc<handler>';
+                    row.append(next);
+                } else {
+                    state.style.gridColumn = '2 / 4';
+                }
+            }
+            chain.append(row);
+        }
+    }
+
+    function updateClones() {
+        less.disabled = count === 0;
+        more.disabled = count === names.length;
+        reject.disabled = count === 0;
+        if (!count) reject.checked = false;
+        document.getElementById('layers').value = count;
+        const states = count + (reject.checked ? 0 : 1);
+        const total = states + count;
+        document.getElementById('old-total').innerHTML = '<b>' + total + '</b> Arc clone' + (total === 1 ? '' : 's');
+        renderChain('old-chain', false);
+        renderChain('new-chain', true);
+        const text = states + ' state ' + (states === 1 ? 'clone' : 'clones') + ' + ' +
+            count + ' chain ' + (count === 1 ? 'clone' : 'clones') + ' = ' + total +
+            (total === 1 ? ' clone avoided.' : ' clones avoided.');
+        document.getElementById('breakdown').textContent = text + (reject.checked
+            ? ' The last interceptor receives Next even when it returns early.'
+            : ' Each interceptor used to clone both state and the next handler. The controller cloned state once.');
+    }
+    less.addEventListener('click', () => { count--; updateClones(); });
+    more.addEventListener('click', () => { count++; updateClones(); });
+    reject.addEventListener('change', updateClones);
+    updateClones();
+</script>
+</body>
+</html>

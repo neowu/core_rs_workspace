@@ -36,16 +36,16 @@ pub(super) fn routes(state: Arc<AppState>) -> Router {
         .into()
 }
 
-async fn robots_txt(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn robots_txt(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     Ok(Response::text("User-agent: *\nDisallow: /")
         .header(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=2592000"))) // 30 days
 }
 
-async fn png_1x1(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn png_1x1(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     Ok(Response::bytes(&include_bytes!("../assets/1x1.png")[..], HeaderValue::from_static("image/png")))
 }
 
-async fn event_submit_options(_state: Arc<AppState>, request: Request) -> Result<Response, Exception> {
+async fn event_submit_options(_state: &AppState, request: Request) -> Result<Response, Exception> {
     let origin = request
         .headers()
         .get(header::ORIGIN)
@@ -61,10 +61,10 @@ async fn event_submit_options(_state: Arc<AppState>, request: Request) -> Result
 
 // event is sent via ajax or navigator.sendBeacon(),
 // see https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon
-async fn event_submit(state: Arc<AppState>, mut request: Request) -> Result<Response, Exception> {
+async fn event_submit(state: &AppState, mut request: Request) -> Result<Response, Exception> {
     let body = request.text().await?;
     let event_request = parse_body(&body)?;
-    process_events(&state, &event_request.app, event_request.events, &request).await?;
+    process_events(state, &event_request.app, event_request.events, &request).await?;
     Ok(event_response(&request))
 }
 

@@ -30,7 +30,7 @@ struct TriggerJobRequest {
     job: String,
 }
 
-async fn trigger_job<S>(state: Arc<JobState<S>>, mut request: Request) -> Result<Response, Exception>
+async fn trigger_job<S>(state: &JobState<S>, mut request: Request) -> Result<Response, Exception>
 where
     S: Clone,
 {

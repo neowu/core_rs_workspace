@@ -62,12 +62,12 @@ async fn main() {
 static MACHINE: LazyLock<MachineInfo> = LazyLock::new(MachineInfo::collect);
 
 // controllers do no work on purpose, what is measured is everything around them
-async fn get_benchmark(_state: Arc<()>, request: Request) -> Result<Response, Exception> {
+async fn get_benchmark(_state: &(), request: Request) -> Result<Response, Exception> {
     let request: GetRequest = request.query()?;
     Response::json(&GetResponse::new(&request))
 }
 
-async fn post_benchmark(_state: Arc<()>, mut request: Request) -> Result<Response, Exception> {
+async fn post_benchmark(_state: &(), mut request: Request) -> Result<Response, Exception> {
     let request: PostRequest = request.json().await?;
     Response::json(&PostResponse::new(&request))
 }

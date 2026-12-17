@@ -3,7 +3,6 @@ use std::io;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use http::HeaderValue;
 use http::header;
@@ -16,15 +15,15 @@ use crate::web::error_code::NOT_FOUND;
 use crate::web::request::Request;
 use crate::web::response::Response;
 
-pub(crate) async fn serve_dir(prefix: &'static str, root: Arc<Path>, request: Request) -> Result<Response, Exception> {
+pub(crate) async fn serve_dir(prefix: &'static str, root: &Path, request: Request) -> Result<Response, Exception> {
     let relative = request.path().strip_prefix(prefix).unwrap_or_default();
-    let Some(path) = resolve(&root, relative) else {
+    let Some(path) = resolve(root, relative) else {
         return Err(not_found(request.path()));
     };
     serve(path, &request).await
 }
 
-pub(crate) async fn serve_file(file: Arc<Path>, request: Request) -> Result<Response, Exception> {
+pub(crate) async fn serve_file(file: &Path, request: Request) -> Result<Response, Exception> {
     serve(file.to_path_buf(), &request).await
 }
 

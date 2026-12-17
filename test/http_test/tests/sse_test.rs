@@ -33,7 +33,7 @@ use tokio::time::timeout;
 
 struct AppState {
     signal: UnboundedSender<&'static str>,
-    subscribers: Mutex<Vec<SseChannel>>,
+    subscribers: Arc<Mutex<Vec<SseChannel>>>,
 }
 
 // signals when the sse handler returns or is dropped
@@ -45,7 +45,7 @@ impl Drop for Finished {
     }
 }
 
-async fn events(_state: Arc<AppState>, request: Request) -> Result<Response, Exception> {
+async fn events(_state: &AppState, request: Request) -> Result<Response, Exception> {
     let last_event_id = request.header("last-event-id").unwrap_or_default().to_owned();
     Ok(Response::sse(move |channel| async move {
         let event = Event { id: Some("1".to_owned()), event_type: None, data: format!("a\nb{last_event_id}") };
@@ -57,20 +57,21 @@ async fn events(_state: Arc<AppState>, request: Request) -> Result<Response, Exc
     }))
 }
 
-async fn forbidden(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn forbidden(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     Err(exception!(severity = Warn, code = FORBIDDEN, "not allowed"))
 }
 
-async fn fail(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn fail(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     Ok(Response::sse(|channel| async move {
         channel.send(&Event::new("before".to_owned())).await;
         Err(exception!("handler failed"))
     }))
 }
 
-async fn ticks(state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn ticks(state: &AppState, _request: Request) -> Result<Response, Exception> {
+    let signal = state.signal.clone();
     Ok(Response::sse(move |channel| async move {
-        let _finished = Finished(state.signal.clone(), "ticks");
+        let _finished = Finished(signal, "ticks");
         while channel.send(&Event::new("tick".to_owned())).await {
             sleep(Duration::from_millis(10)).await;
         }
@@ -78,18 +79,20 @@ async fn ticks(state: Arc<AppState>, _request: Request) -> Result<Response, Exce
     }))
 }
 
-async fn hold(state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn hold(state: &AppState, _request: Request) -> Result<Response, Exception> {
+    let signal = state.signal.clone();
     Ok(Response::sse(move |channel| async move {
-        let _finished = Finished(state.signal.clone(), "hold");
+        let _finished = Finished(signal, "hold");
         channel.send(&Event::new("hello".to_owned())).await;
         pending::<()>().await;
         Ok(())
     }))
 }
 
-async fn silent(state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn silent(state: &AppState, _request: Request) -> Result<Response, Exception> {
+    let signal = state.signal.clone();
     Ok(Response::sse(move |channel| async move {
-        let _finished = Finished(state.signal.clone(), "silent");
+        let _finished = Finished(signal, "silent");
         // the stream ends once every channel is dropped
         let _channel = channel;
         pending::<()>().await;
@@ -98,12 +101,13 @@ async fn silent(state: Arc<AppState>, _request: Request) -> Result<Response, Exc
 }
 
 // keeps a channel clone to broadcast, the stream stays open until the client leaves
-async fn subscribe(state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn subscribe(state: &AppState, _request: Request) -> Result<Response, Exception> {
+    let signal = state.signal.clone();
+    let subscribers = Arc::clone(&state.subscribers);
     Ok(Response::sse(move |channel| async move {
-        state.subscribers.lock().expect("lock poisoned").push(channel.clone());
+        subscribers.lock().expect("lock poisoned").push(channel.clone());
         channel.send(&Event::new("subscribed".to_owned())).await;
         let watcher = channel.clone();
-        let signal = state.signal.clone();
         tokio::spawn(async move {
             watcher.closed().await;
             let _sent = signal.send("unsubscribed");
@@ -114,7 +118,7 @@ async fn subscribe(state: Arc<AppState>, _request: Request) -> Result<Response, 
 }
 
 // broadcasts without waiting on slow clients, drops closed subscribers
-async fn publish(state: Arc<AppState>, mut request: Request) -> Result<Response, Exception> {
+async fn publish(state: &AppState, mut request: Request) -> Result<Response, Exception> {
     let event = Event::new(request.text().await?);
     let mut subscribers = state.subscribers.lock().expect("lock poisoned");
     subscribers.retain(|channel| channel.try_send(&event));
@@ -140,7 +144,7 @@ async fn assert_retry(mut source: EventSource, expected: &[&str]) -> Result<(), 
 #[e2e_test]
 async fn sse() -> Result<(), Exception> {
     let (signal, mut signals) = mpsc::unbounded_channel();
-    let state = Arc::new(AppState { signal, subscribers: Mutex::default() });
+    let state = Arc::new(AppState { signal, subscribers: Arc::default() });
     let router = Router::state(Arc::clone(&state))
         .route(Method::GET, "/events", events)
         .route(Method::GET, "/forbidden", forbidden)

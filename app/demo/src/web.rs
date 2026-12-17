@@ -25,17 +25,17 @@ pub(crate) fn routes() -> Router {
     )
 }
 
-async fn http_503(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+async fn http_503(_state: &(), _request: Request) -> Result<Response, Exception> {
     trace();
     Ok(Response::empty().status(StatusCode::SERVICE_UNAVAILABLE))
 }
 
-async fn long(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+async fn long(_state: &(), _request: Request) -> Result<Response, Exception> {
     sleep(Duration::from_secs(20)).await;
     Ok(Response::empty().status(StatusCode::OK))
 }
 
-async fn spin(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+async fn spin(_state: &(), _request: Request) -> Result<Response, Exception> {
     let spin = || {
         log!("start block");
         let start = Instant::now();

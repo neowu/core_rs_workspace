@@ -34,21 +34,21 @@ struct AppState {
     prefix: &'static str,
 }
 
-async fn greet_query(state: Arc<AppState>, request: Request) -> Result<Response, Exception> {
+async fn greet_query(state: &AppState, request: Request) -> Result<Response, Exception> {
     let request: GreetRequest = request.query()?;
     Response::json(&GreetResponse { greeting: format!("{}, {}", state.prefix, request.name) })
 }
 
-async fn greet_json(state: Arc<AppState>, mut request: Request) -> Result<Response, Exception> {
+async fn greet_json(state: &AppState, mut request: Request) -> Result<Response, Exception> {
     let request: GreetRequest = request.json().await?;
     Response::json(&GreetResponse { greeting: format!("{}, {}", state.prefix, request.name) })
 }
 
-async fn echo(_state: Arc<AppState>, mut request: Request) -> Result<Response, Exception> {
+async fn echo(_state: &AppState, mut request: Request) -> Result<Response, Exception> {
     Ok(Response::text(request.text().await?))
 }
 
-async fn whoami(_state: Arc<AppState>, request: Request) -> Result<Response, Exception> {
+async fn whoami(_state: &AppState, request: Request) -> Result<Response, Exception> {
     let session = request.cookie("session").unwrap_or_default();
     let agent = request.user_agent().unwrap_or_default();
     let query = request.query_string().unwrap_or_default();
@@ -60,25 +60,25 @@ async fn whoami(_state: Arc<AppState>, request: Request) -> Result<Response, Exc
 }
 
 // the request line and the raw body, for handlers that parse the body themselves
-async fn inspect(_state: Arc<AppState>, mut request: Request) -> Result<Response, Exception> {
+async fn inspect(_state: &AppState, mut request: Request) -> Result<Response, Exception> {
     let line = format!("{} {} {}", request.method(), request.path(), request.uri());
     let body = request.body().await?;
     Ok(Response::html(format!("<p>{line} {}</p>", body.len())))
 }
 
-async fn fail(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn fail(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     Err(exception!(severity = Warn, code = TEST_FAILURE, "expected failure"))
 }
 
-async fn panic(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn panic(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     panic!("expected panic")
 }
 
-async fn ping(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn ping(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     Ok(Response::empty())
 }
 
-async fn no_content(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn no_content(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     Ok(Response::text("ignored").status(StatusCode::NO_CONTENT))
 }
 

@@ -128,7 +128,7 @@ async fn api() -> Result<(), Exception> {
     retry().await
 }
 
-async fn unavailable_twice(attempts: Arc<AtomicU32>, mut request: Request) -> Result<Response, Exception> {
+async fn unavailable_twice(attempts: &AtomicU32, mut request: Request) -> Result<Response, Exception> {
     if attempts.fetch_add(1, Ordering::Relaxed) < 2 {
         return Ok(Response::empty().status(StatusCode::SERVICE_UNAVAILABLE));
     }

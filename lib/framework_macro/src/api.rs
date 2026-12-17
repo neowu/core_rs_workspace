@@ -50,8 +50,6 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
         where
             Self: Sized + Send + Sync + 'static,
         {
-            use std::sync::Arc;
-
             use framework::http::Method;
             use framework::web::api::__into_response;
             use framework::web::request::Request;
@@ -167,7 +165,7 @@ fn build_route_statement(model: &MethodModel) -> TokenStream {
         // spanned to request type, so missing Validator impl is reported on the trait method
         let validate = quote_spanned! {request_type.span()=> framework::validate::Validator::validate(&req)};
         quote! {
-            |service: Arc<Self>, #request_binding: Request| async move {
+            async |service: &Self, #request_binding: Request| {
                 let req: #request_type = #parse_request;
                 #validate?;
                 __into_response(service.#method_ident(req).await)
@@ -175,7 +173,7 @@ fn build_route_statement(model: &MethodModel) -> TokenStream {
         }
     } else {
         quote! {
-            |service: Arc<Self>, _request: Request| async move {
+            async |service: &Self, _request: Request| {
                 __into_response(service.#method_ident().await)
             }
         }
@@ -284,27 +282,25 @@ mod tests {
                     where
                         Self: Sized + Send + Sync + 'static,
                     {
-                        use std::sync::Arc;
-
                         use framework::http::Method;
                         use framework::web::api::__into_response;
                         use framework::web::request::Request;
 
                         let router = ::framework::web::router::Router::state(service).__service(Self::service_definition);
                         let fn_name: &'static str = format!("{}::search", std::any::type_name::<Self>()).leak();
-                        let router = router.__route(Method::GET, "/user/search", fn_name, |service: Arc<Self>, request: Request| async move {
+                        let router = router.__route(Method::GET, "/user/search", fn_name, async |service: &Self, request: Request| {
                             let req: SearchUserRequest = request.query()?;
                             framework::validate::Validator::validate(&req)?;
                             __into_response(service.search(req).await)
                         });
                         let fn_name: &'static str = format!("{}::create", std::any::type_name::<Self>()).leak();
-                        let router = router.__route(Method::POST, "/user/create", fn_name, |service: Arc<Self>, mut request: Request| async move {
+                        let router = router.__route(Method::POST, "/user/create", fn_name, async |service: &Self, mut request: Request| {
                             let req: CreateUserRequest = request.json().await?;
                             framework::validate::Validator::validate(&req)?;
                             __into_response(service.create(req).await)
                         });
                         let fn_name: &'static str = format!("{}::update", std::any::type_name::<Self>()).leak();
-                        let router = router.__route(Method::PUT, "/user/update", fn_name, |service: Arc<Self>, mut request: Request| async move {
+                        let router = router.__route(Method::PUT, "/user/update", fn_name, async |service: &Self, mut request: Request| {
                             let req: UpdateUserRequest = request.json().await?;
                             framework::validate::Validator::validate(&req)?;
                             __into_response(service.update(req).await)
@@ -403,19 +399,17 @@ mod tests {
                     where
                         Self: Sized + Send + Sync + 'static,
                     {
-                        use std::sync::Arc;
-
                         use framework::http::Method;
                         use framework::web::api::__into_response;
                         use framework::web::request::Request;
 
                         let router = ::framework::web::router::Router::state(service).__service(Self::service_definition);
                         let fn_name: &'static str = format!("{}::get_all", std::any::type_name::<Self>()).leak();
-                        let router = router.__route(Method::GET, "/user/get_all", fn_name, |service: Arc<Self>, _request: Request| async move {
+                        let router = router.__route(Method::GET, "/user/get_all", fn_name, async |service: &Self, _request: Request| {
                             __into_response(service.get_all().await)
                         });
                         let fn_name: &'static str = format!("{}::create", std::any::type_name::<Self>()).leak();
-                        let router = router.__route(Method::POST, "/user/create", fn_name, |service: Arc<Self>, mut request: Request| async move {
+                        let router = router.__route(Method::POST, "/user/create", fn_name, async |service: &Self, mut request: Request| {
                             let req: CreateUserRequest = request.json().await?;
                             framework::validate::Validator::validate(&req)?;
                             __into_response(service.create(req).await)

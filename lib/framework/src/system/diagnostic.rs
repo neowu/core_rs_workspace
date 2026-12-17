@@ -16,24 +16,24 @@ use crate::web::request::Request;
 use crate::web::response::Response;
 use crate::web::router::Router;
 
-async fn action(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+async fn action(_state: &(), _request: Request) -> Result<Response, Exception> {
     Ok(Response::chunks(inflight::dump().map(Bytes::from), TEXT_PLAIN))
 }
 
 // not spawn_blocking, the dump has to work when the blocking pool is stuck
-async fn thread(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+async fn thread(_state: &(), _request: Request) -> Result<Response, Exception> {
     Ok(Response::text(runtime::thread::dump()))
 }
 
-async fn stats(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+async fn stats(_state: &(), _request: Request) -> Result<Response, Exception> {
     Ok(Response::text(metrics::dump()))
 }
 
-async fn runtime(_state: Arc<()>, _request: Request) -> Result<Response, Exception> {
+async fn runtime(_state: &(), _request: Request) -> Result<Response, Exception> {
     Ok(Response::text(runtime::dump().await))
 }
 
-async fn api(definition: Arc<Mutex<ApiDefinition>>, _request: Request) -> Result<Response, Exception> {
+async fn api(definition: &Mutex<ApiDefinition>, _request: Request) -> Result<Response, Exception> {
     let json = json::to_json(&*definition.lock().expect("api definition lock must not be poisoned"))?;
     Ok(Response::bytes(Bytes::from(json), APPLICATION_JSON))
 }

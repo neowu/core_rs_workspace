@@ -76,17 +76,19 @@ extractors, per request handler clones and a tower middleware stack the framewor
 
 ## Controller
 
-`async fn(state: Arc<S>, request: Request) -> Result<Response, Exception>`
+`async fn(state: &S, request: Request) -> Result<Response, Exception>`
 
 - One fixed signature instead of dynamic extractors: easier to read, no per-request handler
   clone. `Result` allows `?` on request parsing.
 - `Router` has no state type: `Router::state(Arc<S>)` returns an empty `StateRouter<S>`,
   handlers registered on it (`.route(Method::GET, ..)`, no per-method shortcuts so routes line up for review) are bound to that state, `into()` converts back to `Router`. Plain
-  builder calls instead of a closure, easier to read at the call site. Each handler is type erased into
-  `Box<dyn Fn(Request) -> Pin<Box<Future>>>` capturing a state clone. Routers built with different states
+  builder calls instead of a closure, easier to read at the call site. Routers built with different states
   are `merge`d into one (`merge` takes `impl Into<Router>`), the server and module fns only deal with `Router`;
   `dir` / `file` need no state, they are on `Router`. One state per `StateRouter` and `merge` as the only way to
   combine, so a router never holds routes outside its own state and interceptors.
+- The request task owns the shared routes. Controller and interceptor futures are `Send` and borrow
+  state for the duration of dispatch, including across awaits. State is shared across workers
+  (`S: Send + Sync + 'static`). SSE producers and spawned tasks own the fields they need after dispatch.
 - `Err` is logged with the action and mapped to `ErrorResponse` JSON
   (`BAD_REQUEST` / `VALIDATION_ERROR` 400, `NOT_FOUND` 404, `FORBIDDEN` 403, else 500).
 - A panic in a controller is caught, logged as `handler panicked` error and returned as 500, so the
@@ -98,7 +100,7 @@ extractors, per request handler clones and a tower middleware stack the framewor
 
 ## Interceptor
 
-`async fn(state: Arc<S>, request: Request, next: Next) -> Result<Response, Exception>`, registered with
+`async fn(state: &S, request: Request, next: Next<'_>) -> Result<Response, Exception>`, registered with
 `StateRouter::intercept`, for cross cutting concerns of a group of routes (login, session).
 
 - Scoped to one `StateRouter`: it needs the same state as the handlers, and without annotations there is no
@@ -108,10 +110,10 @@ extractors, per request handler clones and a tower middleware stack the framewor
   handler, returning without it short circuits, code after it sees the response. An `Err` propagates like a
   handler error.
 - Applies to every route registered on the `StateRouter`, before or after `intercept`, so ordering can't
-  leave a route unprotected and `#[api]` `route(service).intercept(..)` chains. Handlers are bound when the
+  leave a route unprotected and `#[api]` `route(service).intercept(..)` chains. Interceptors are bound when the
   `StateRouter` converts to `Router`, so duplicate routes of one `StateRouter` panic there.
-- The chain is composed into the route handler once, dispatch is unchanged and routers without
-  interceptors pay nothing; a request costs one boxed future per interceptor.
+- `Next` borrows the rest of the chain and is consumed by `run`. Each interceptor entered costs
+  one boxed future. Dispatch borrows both the chain and state without cloning their handles.
 - An interceptor passes data to the handler by scoping an app defined `tokio::task_local!` around
   `next.run(request)`, the only way for both plain handlers and `#[api]` methods; `Request` has no extensions.
   Post processing that reads the value back (a session writing `Set-Cookie`) goes inside the scope.

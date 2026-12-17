@@ -30,7 +30,7 @@ task_local! {
     static USER: User;
 }
 
-async fn trace(_state: Arc<AppState>, request: Request, next: Next) -> Result<Response, Exception> {
+async fn trace(_state: &AppState, request: Request, next: Next<'_>) -> Result<Response, Exception> {
     let response = next.run(request).await?;
     let content_type = response.headers().get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok());
     let value = format!("traced {} {}", response.status_code().as_u16(), content_type.unwrap_or_default());
@@ -38,19 +38,19 @@ async fn trace(_state: Arc<AppState>, request: Request, next: Next) -> Result<Re
     Ok(response.header(TRACE, value))
 }
 
-async fn login(state: Arc<AppState>, request: Request, next: Next) -> Result<Response, Exception> {
+async fn login(state: &AppState, request: Request, next: Next<'_>) -> Result<Response, Exception> {
     if request.header("token") != Some(state.token) {
         return Err(exception!(severity = Warn, code = FORBIDDEN, "login required"));
     }
     USER.scope(User("neo".to_owned()), next.run(request)).await
 }
 
-async fn account(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn account(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     let name = USER.try_with(|user| user.0.clone()).map_err(|_err| exception!("user not found"))?;
     Ok(Response::text(name))
 }
 
-async fn public(_state: Arc<AppState>, _request: Request) -> Result<Response, Exception> {
+async fn public(_state: &AppState, _request: Request) -> Result<Response, Exception> {
     Ok(Response::text(USER.try_with(|_user| ()).is_ok().to_string()))
 }
 

@@ -16,12 +16,12 @@ use http_test::TestServer;
 use http_test::execute;
 use http_test::http_client;
 
-async fn greet(_state: Arc<()>, mut request: Request) -> Result<Response, Exception> {
+async fn greet(_state: &(), mut request: Request) -> Result<Response, Exception> {
     let request: GreetRequest = request.json().await?;
     Response::json(&GreetResponse { greeting: format!("hello, {}", request.name) })
 }
 
-async fn version(_state: Arc<()>, request: Request) -> Result<Response, Exception> {
+async fn version(_state: &(), request: Request) -> Result<Response, Exception> {
     Ok(Response::text(format!("{:?}", request.version())))
 }
 
