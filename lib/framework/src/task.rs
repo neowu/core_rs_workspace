@@ -56,19 +56,18 @@ where
 #[derive(Default)]
 pub(crate) struct Executor {
     executor: TaskExecutor,
-    counter: Arc<Counter>,
+    counter: Counter,
 }
 
 impl Executor {
-    fn spawn<T>(&self, name: &'static str, location: &'static str, task_name: &'static str, task: T)
+    fn spawn<T>(&'static self, name: &'static str, location: &'static str, task_name: &'static str, task: T)
     where
         T: Future<Output = Result<(), Exception>> + Send + 'static,
     {
         let ref_ids = log::current_action_id().map(|id| vec![id]);
 
-        let counter = Arc::clone(&self.counter);
         let spawned = self.executor.spawn(task_name, async move {
-            let _counter = counter.increase();
+            let _counter = self.counter.increase();
             let _result = log::action("task", ref_ids, async {
                 context!(task = name, location = location);
                 task.await
@@ -80,10 +79,9 @@ impl Executor {
         }
     }
 
-    pub(crate) fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
-        let counter = Arc::clone(&self.counter);
+    pub(crate) fn metrics(&'static self) -> impl Fn(&mut Metrics) + Send + 'static {
         move |metrics| {
-            metrics.add_stat("active_tasks", counter.max() as u64);
+            metrics.add_stat("active_tasks", self.counter.max() as u64);
         }
     }
 
@@ -100,7 +98,7 @@ impl Executor {
 pub struct TaskExecutor {
     tracker: TaskTracker,
     tasks: Arc<Mutex<HashMap<u64, &'static str>>>,
-    next_id: Arc<AtomicU64>,
+    next_id: AtomicU64,
 }
 
 struct TaskGuard {

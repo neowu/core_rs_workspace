@@ -2,7 +2,6 @@ use std::any::type_name;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::pin::Pin;
 use std::str::from_utf8;
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,6 +38,7 @@ use futures::FutureExt as _;
 use futures::future::join_all;
 use serde::de::DeserializeOwned;
 use tokio::sync::Semaphore;
+use tokio::task::JoinHandle;
 use tokio::task::JoinSet;
 use tokio::time;
 use tokio::time::Instant;
@@ -59,7 +59,7 @@ pub struct Message<T> {
 }
 
 type Record = ConsumerRecord<Bytes, Bytes>;
-type TopicHandler<S> = Box<dyn Fn(Arc<S>, Vec<Record>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+type TopicHandler<S> = Box<dyn Fn(Arc<S>, Vec<Record>) -> JoinHandle<()> + Send + Sync>;
 
 pub struct ConsumerConfig {
     // max in-flight handlers (semaphore size) across topics: each add_handler key group and each
@@ -151,7 +151,7 @@ where
         let counter = Arc::clone(&self.counter);
         let semaphore = Arc::clone(&self.semaphore);
         let wrapper: TopicHandler<S> = Box::new(move |state: Arc<S>, messages: Vec<Record>| {
-            Box::pin(handle_messages(topic, handler, state, messages, Arc::clone(&counter), Arc::clone(&semaphore)))
+            tokio::spawn(handle_messages(topic, handler, state, messages, Arc::clone(&counter), Arc::clone(&semaphore)))
         });
 
         self.handlers.insert(topic, wrapper);
@@ -168,7 +168,7 @@ where
         let counter = Arc::clone(&self.counter);
         let semaphore = Arc::clone(&self.semaphore);
         let wrapper: TopicHandler<S> = Box::new(move |state: Arc<S>, messages: Vec<Record>| {
-            Box::pin(handle_bulk_messages(
+            tokio::spawn(handle_bulk_messages(
                 topic,
                 handler,
                 state,
@@ -246,9 +246,7 @@ async fn dispatch<S>(
     let mut handles = Vec::with_capacity(topic_messages.len());
     for (topic, messages) in topic_messages {
         if let Some(handler) = handlers.get(topic.as_str()) {
-            handles.push(
-                tokio::spawn(handler(Arc::clone(state), messages)).map(move |handle_result| (topic, handle_result)),
-            );
+            handles.push(handler(Arc::clone(state), messages).map(move |handle_result| (topic, handle_result)));
         }
     }
     for (topic, handle_result) in join_all(handles).await {

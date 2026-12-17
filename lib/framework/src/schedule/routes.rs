@@ -37,7 +37,7 @@ async fn trigger_job<S>(state: &JobState<S>, mut request: Request) -> Result<Res
         .get(job.as_str())
         .ok_or_else(|| exception!(severity = Warn, code = NOT_FOUND, "job not found, name={job}"))?;
     let context = JobContext { name: schedule.name, scheduled_time: DateTime::now().with_timezone(state.timezone) };
-    if !state.executor.spawn(schedule.name, (schedule.job)(Arc::clone(&state.state), context)) {
+    if !(schedule.job)(&state.executor, Arc::clone(&state.state), context) {
         return Err(exception!(severity = Warn, "scheduler is shut down, job={job}"));
     }
     Ok(Response::empty().status(StatusCode::ACCEPTED))

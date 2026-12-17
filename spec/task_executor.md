@@ -13,7 +13,11 @@ Two layers with different jobs:
 | `TaskExecutor` | lifecycle only — spawn, track, drain on shutdown, name what did not finish |
 | `Executor` | the process-wide one behind `spawn_action!`; wraps `TaskExecutor` and adds the action |
 
-`Executor` is owned by `System`, an app has nothing to start or stop: it always exists, so
+The process-wide `Executor` lives for the entire program. Tasks and metrics borrow its counter
+directly. Each `TaskExecutor` owns its ID sequence and shares its registry with detached tasks.
+Those tasks must be `Send + 'static` because they can outlive the caller and the shutdown timeout.
+
+`System` manages the process-wide executor automatically, so
 `spawn_action!` works anywhere, its `active_tasks` is always in the metrics, and `System::shutdown`
 drains it for 15s before flushing the logger, so the logs of the last tasks are not lost. An app
 ends with `system.run()` (a server: waits for the shutdown signal, then calls `shutdown`); a script

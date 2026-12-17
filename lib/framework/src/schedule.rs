@@ -1,5 +1,4 @@
 use std::any::type_name;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,7 +39,7 @@ pub struct JobContext {
     pub scheduled_time: DateTime,
 }
 
-type Job<S> = Box<dyn Fn(Arc<S>, JobContext) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+type Job<S> = Box<dyn Fn(&TaskExecutor, Arc<S>, JobContext) -> bool + Send + Sync>;
 
 struct Schedule<S> {
     name: &'static str,
@@ -81,7 +80,8 @@ where
     where
         J: for<'a> Handler<'a, S, JobContext> + Copy,
     {
-        let job: Job<S> = Box::new(move |state, context| Box::pin(process_job(job, state, context)));
+        let job: Job<S> =
+            Box::new(move |executor, state, context| executor.spawn(name, process_job(job, state, context)));
         self.schedules.push(Arc::new(Schedule { name, job, trigger }));
     }
 
@@ -135,7 +135,7 @@ where
                         () = time::sleep(waiting_time) => {
                             let state = Arc::clone(&state);
                             // never rejected: the executor is shut down after these loops end
-                            let _ = executor.spawn(schedule.name, (schedule.job)(state, context));
+                            let _ = (schedule.job)(&executor, state, context);
                         }
                     }
                 }

@@ -227,30 +227,16 @@ server cpu on the get benchmark; boxed, hyper moves a pointer for one malloc per
 closure rather than around `log::action(..)` lets `handle` stay a plain `async fn`; the cost is that
 `/health-check` allocates too.
 
-## Where `Box::pin` remains, and why it must
+## Handler dispatch and future types
 
-Every surviving `Box::pin` in the consumers erases a generic future at a
-`Box<dyn Fn(..) -> Pin<Box<dyn Future<..> + Send>>>` boundary. **None of them is a size workaround.**
-NATS single-message consumers and Kafka consumers store handlers for different message types in
-one map per consumer. Their wrappers and dispatch helpers pass state before the message or batch,
-matching `Handler::handle`. The wrappers box the future so every entry has the same return type.
+The scheduler and single-message NATS consumer store a boxed callback per registration.
+Each callback spawns its concrete future through `TaskExecutor`, avoiding a separate future box
+per firing or message. The spawned task owns shared state and lends it to the handler for the
+duration of the call. NATS holds the concurrency permit through acknowledgement.
 
-| consumer | boxed handler | registration |
-|---|---|---|
-| NATS single | `SubjectHandler<S>` | `add_handler` |
-| Kafka | `TopicHandler<S>` | `add_handler`, `add_bulk_handler` |
-
-Removing them was tried and does not compile: kafka gives
-`error[E0271]: expected closure to return Pin<Box<dyn Future<..>>>, but it returns impl Future`,
-nats gives `error[E0308]: expected Pin<Box<dyn Future<Output = ()> + Send>>, found future`. The box
-only moves between callee and closure body — one allocation either way. Dropping it entirely would
-mean replacing the handler maps with something non-`dyn`, which the per-subject/per-topic generic
-handler API rules out.
-
-**Erasure happens at the map, not in the helpers.** `handle_message` returns `impl Future`;
-`handle_messages` and `handle_bulk_messages` are `async fn`s, since they await a semaphore permit
-before building the action; the four sites above are the only `Box::pin`s. None needs `+ use<..>`: every helper takes
-its state and counters by value, so the futures are `'static`.
+Kafka topic callbacks do the same with `tokio::spawn` and return the `JoinHandle`, which the poll
+loop joins and reports panics from. A callback cannot return the future itself unboxed: one map
+holds handlers of different message types, so every entry needs the same return type.
 
 ## Measuring
 

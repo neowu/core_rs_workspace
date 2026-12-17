@@ -1,7 +1,6 @@
 use std::any::type_name;
 use std::collections::HashMap;
 use std::collections::VecDeque;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -60,9 +59,8 @@ impl Default for ConsumerConfig {
     }
 }
 
-type SubjectHandler<S> =
-    Box<dyn Fn(Arc<S>, jetstream::Message) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
-type Queued<'a, S> = (&'static str, &'a SubjectHandler<S>, jetstream::Message);
+type SubjectHandler<S> = Box<dyn Fn(&TaskExecutor, Arc<S>, jetstream::Message, OwnedSemaphorePermit) + Send + Sync>;
+type Queued<'a, S> = (&'a SubjectHandler<S>, jetstream::Message);
 
 // one durable pull consumer over a stream that may carry several subject types, each with its own handler;
 // messages are pulled in batches and processed in their own task (bounded by a semaphore) that acks itself
@@ -102,9 +100,16 @@ where
     {
         self.types.push((subject.name, M::type_ref));
         let counter = Arc::clone(&self.counter);
-        let wrapper: SubjectHandler<S> =
-            Box::new(move |state, raw| Box::pin(handle_message(handler, state, raw, Arc::clone(&counter))));
-        self.handlers.insert(subject.name, wrapper);
+        let name = subject.name;
+        let wrapper: SubjectHandler<S> = Box::new(move |executor, state, raw, permit| {
+            let task = handle_message(handler, state, raw, Arc::clone(&counter));
+            // never rejected: the executor is shut down after dispatching ends
+            let _ = executor.spawn(name, async move {
+                let _permit = permit; // held until the handler (and its ack) completes
+                task.await;
+            });
+        });
+        self.handlers.insert(name, wrapper);
     }
 
     /// Peak in-flight handlers of this consumer between collections, summed with the other consumers of the app.
@@ -152,14 +157,6 @@ where
 
         let semaphore = Arc::new(Semaphore::new(config.max_concurrency));
         let executor = TaskExecutor::default();
-        let dispatch = |permit: OwnedSemaphorePermit, (subject, handler, raw): Queued<'_, S>| {
-            let task = handler(Arc::clone(&state), raw);
-            // never rejected: the executor is shut down after dispatching ends
-            let _ = executor.spawn(subject, async move {
-                let _permit = permit; // held until the handler (and its ack) completes
-                task.await;
-            });
-        };
 
         // a batch is read to its end without waiting on permits, queueing what no permit is free for, and what is
         // left queued at shutdown is nak'd: no pulled message is stranded, see spec/nats.md
@@ -184,8 +181,8 @@ where
                 tokio::select! {
                     message = batch.next() => match message {
                         Some(Ok(raw)) => {
-                            if let Some((subject, handler)) = handlers.get_key_value(raw.subject.as_str()) {
-                                queue.push_back((*subject, handler, raw));
+                            if let Some(handler) = handlers.get(raw.subject.as_str()) {
+                                queue.push_back((handler, raw));
                             } else {
                                 console!("WARN no handler registered, subject={}", raw.subject);
                                 nak(&raw, Some(Duration::from_mins(1))).await;
@@ -197,7 +194,8 @@ where
                     // dispatch while reading: on a quiet stream a batch only ends at expires, so waiting for its
                     // end would delay every message by up to batch_max_wait
                     permit = Arc::clone(&semaphore).acquire_owned(), if !queue.is_empty() => {
-                        dispatch(permit.expect("semaphore should not close"), queue.pop_front().expect("queue is not empty"));
+                        let (handler, raw) = queue.pop_front().expect("queue is not empty");
+                        handler(&executor, Arc::clone(&state), raw, permit.expect("semaphore should not close"));
                     }
                 }
             }
@@ -205,7 +203,8 @@ where
             while !queue.is_empty() {
                 tokio::select! {
                     permit = Arc::clone(&semaphore).acquire_owned() => {
-                        dispatch(permit.expect("semaphore should not close"), queue.pop_front().expect("queue is not empty"));
+                        let (handler, raw) = queue.pop_front().expect("queue is not empty");
+                        handler(&executor, Arc::clone(&state), raw, permit.expect("semaphore should not close"));
                     }
                     () = shutdown_signal.cancelled() => break,
                 }
@@ -214,7 +213,7 @@ where
 
         // graceful shutdown: what is not dispatched is nak'd for immediate redelivery, in-flight handlers are
         // waited for, and those over the timeout are abandoned (redelivered after ack_wait)
-        for (_, _, raw) in queue {
+        for (_, raw) in queue {
             nak(&raw, None).await;
         }
         if let Some(abandoned) = executor.shutdown(Duration::from_secs(30)).await {
