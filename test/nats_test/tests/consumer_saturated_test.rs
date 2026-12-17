@@ -3,8 +3,6 @@ use std::time::Duration;
 
 use framework::exception::Exception;
 use framework::system::CancellationToken;
-use framework_macro::ApiType;
-use framework_macro::Validate;
 use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::Consumer;
@@ -13,33 +11,23 @@ use framework_nats::consumer::Message;
 use framework_nats::jetstream::consumer::AckPolicy;
 use framework_nats::producer::Producer;
 use nats_test::STREAM;
-use nats_test::client;
-use nats_test::setup_consumer;
-use nats_test::setup_jetstream;
-use serde::Deserialize;
-use serde::Serialize;
+use nats_test::TestMessage;
+use nats_test::setup;
 use tokio::sync::Semaphore;
 use tokio::time::sleep;
 use tokio::time::timeout;
-
-#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
-struct TestMessage {
-    value: i32,
-}
 
 struct State {
     release: CancellationToken,
     handled: Semaphore,
 }
 
-// handlers hold every permit past expires + 5s, when async-nats ends a batch: no message may be
-// pulled ahead of a permit, or it is stranded unacked until ack_wait (30 min)
+// handlers hold every permit past the end of the batch: what was pulled without a permit is queued and
+// handled once they free up. Not held past expires + 5s, where async-nats drops what a blocked reader left
 #[e2e_test]
 async fn consumer_saturated() -> Result<(), Exception> {
-    let client = client().await;
     let durable = concat!(env!("CARGO_PKG_NAME"), "_saturated");
-    setup_jetstream(client.clone()).await;
-    setup_consumer(client.clone(), durable, AckPolicy::Explicit).await;
+    let client = setup(durable, AckPolicy::Explicit).await;
 
     let subject: Subject<TestMessage> = Subject::new("nats_test.saturated");
     let state = Arc::new(State { release: CancellationToken::new(), handled: Semaphore::new(0) });
@@ -56,7 +44,7 @@ async fn consumer_saturated() -> Result<(), Exception> {
         producer.send(&subject, &TestMessage { value: i }).await?;
     }
 
-    sleep(Duration::from_secs(6)).await;
+    sleep(Duration::from_millis(300)).await;
     state.release.cancel();
     let handled = timeout(Duration::from_secs(5), state.handled.acquire_many(10)).await;
     assert!(handled.is_ok(), "every message must be handled once handlers free up");

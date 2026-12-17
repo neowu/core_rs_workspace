@@ -4,8 +4,6 @@ use std::time::Duration;
 use framework::exception::Exception;
 use framework::json::to_json;
 use framework::system::CancellationToken;
-use framework_macro::ApiType;
-use framework_macro::Validate;
 use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::BatchConsumer;
@@ -14,27 +12,17 @@ use framework_nats::consumer::Message;
 use framework_nats::jetstream;
 use framework_nats::jetstream::consumer::AckPolicy;
 use nats_test::STREAM;
-use nats_test::client;
-use nats_test::setup_consumer;
-use nats_test::setup_jetstream;
-use serde::Deserialize;
-use serde::Serialize;
+use nats_test::TestMessage;
+use nats_test::setup;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedSender;
-
-#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
-struct TestMessage {
-    value: i32,
-}
 
 // with a backlog, a batch fills up to batch_max_messages; the server default max_ack_pending (1000)
 // would cut it at 1000 and leave it waiting for batch_max_wait
 #[e2e_test]
 async fn batch_consumer_backlog() -> Result<(), Exception> {
-    let client = client().await;
     let durable = concat!(env!("CARGO_PKG_NAME"), "_backlog");
-    setup_jetstream(client.clone()).await;
-    setup_consumer(client.clone(), durable, AckPolicy::All).await;
+    let client = setup(durable, AckPolicy::All).await;
 
     // backlog stored before the consumer pulls
     let subject: Subject<TestMessage> = Subject::new("nats_test.backlog");
@@ -46,7 +34,7 @@ async fn batch_consumer_backlog() -> Result<(), Exception> {
 
     let (sender, mut batch_sizes) = mpsc::unbounded_channel();
     let shutdown_signal = CancellationToken::new();
-    let config = BatchConsumerConfig { batch_max_messages: 2000, batch_max_wait: Duration::from_secs(1) };
+    let config = BatchConsumerConfig { batch_max_messages: 2000, batch_max_wait: Duration::from_millis(300) };
     let consumer = BatchConsumer::new(client, STREAM, durable, &subject, handler, config);
     let consumer = tokio::spawn(consumer.start(Arc::new(sender), shutdown_signal.clone()));
 

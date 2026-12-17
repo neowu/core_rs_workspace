@@ -1,23 +1,30 @@
-use std::sync::Arc;
-
 use framework::console;
+use framework_macro::ApiType;
+use framework_macro::Validate;
 use framework_nats::Client;
 use framework_nats::jetstream;
 use framework_nats::jetstream::consumer::AckPolicy;
 use framework_nats::jetstream::consumer::DeliverPolicy;
 use framework_nats::jetstream::consumer::pull;
 use framework_nats::jetstream::stream::Config;
-use tokio::sync::Semaphore;
-
-pub struct AppState {
-    pub semaphore: Arc<Semaphore>,
-}
+use serde::Deserialize;
+use serde::Serialize;
 
 pub const STREAM: &str = "nats_test_stream";
 
-pub async fn setup_jetstream(client: Client) {
+#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
+pub struct TestMessage {
+    pub value: i32,
+}
+
+// the consumer is created before the test starts its own, to receive every new message, since
+// deliver_policy = New, and recreated so a rerun does not inherit messages a previous run left unacked
+pub async fn setup(durable: &str, ack_policy: AckPolicy) -> Client {
+    let client = framework_nats::connect("nats.test:4222").await;
+    let context = jetstream::new(client.clone());
+
     console!("create jetstream, name={STREAM}");
-    jetstream::new(client)
+    context
         .create_or_update_stream(Config {
             name: STREAM.to_owned(),
             subjects: vec!["nats_test.>".to_owned()],
@@ -25,12 +32,7 @@ pub async fn setup_jetstream(client: Client) {
         })
         .await
         .expect("create jetstream stream");
-}
 
-// create consumer before start, to make sure receive all new message, since deliver_policy = New,
-// recreated so a rerun does not inherit messages a previous run left unacked
-pub async fn setup_consumer(client: Client, durable: &str, ack_policy: AckPolicy) {
-    let context = jetstream::new(client);
     let _deleted = context.delete_consumer_from_stream(durable, STREAM).await;
     context
         .create_consumer_on_stream(
@@ -44,8 +46,6 @@ pub async fn setup_consumer(client: Client, durable: &str, ack_policy: AckPolicy
         )
         .await
         .expect("create jetstream consumer");
-}
 
-pub async fn client() -> Client {
-    framework_nats::connect("nats.test:4222").await
+    client
 }

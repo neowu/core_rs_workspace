@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use framework::api::ApiDefinition;
 use framework::exception::Exception;
@@ -14,11 +15,8 @@ use framework_nats::consumer::ConsumerConfig;
 use framework_nats::consumer::Message;
 use framework_nats::jetstream::consumer::AckPolicy;
 use framework_nats::producer::Producer;
-use nats_test::AppState;
 use nats_test::STREAM;
-use nats_test::client;
-use nats_test::setup_consumer;
-use nats_test::setup_jetstream;
+use nats_test::setup;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -36,19 +34,18 @@ struct TestMessage2 {
 
 #[e2e_test]
 async fn single_message() -> Result<(), Exception> {
-    let client = client().await;
-
     let durable = env!("CARGO_PKG_NAME");
-    setup_jetstream(client.clone()).await;
-    setup_consumer(client.clone(), durable, AckPolicy::Explicit).await;
+    let client = setup(durable, AckPolicy::Explicit).await;
 
     let subject_1: Subject<TestMessage> = Subject::new("nats_test.1");
     let subject_2: Subject<TestMessage2> = Subject::new("nats_test.2");
-    let semaphore = Arc::new(Semaphore::new(0));
+    let handled = Arc::new(Semaphore::new(0));
 
     // the test drives shutdown itself, System only cancels on a signal
     let shutdown_signal = CancellationToken::new();
-    let mut consumer = Consumer::new(client.clone(), STREAM, durable, ConsumerConfig::default());
+    // the consumer stops at the end of a pull, a short one keeps the shutdown short
+    let config = ConsumerConfig { batch_max_wait: Duration::from_millis(100), ..ConsumerConfig::default() };
+    let mut consumer = Consumer::new(client.clone(), STREAM, durable, config);
     consumer.add_handler(&subject_1, test_message_handler);
     consumer.add_handler(&subject_2, test_message_handler_2);
 
@@ -58,8 +55,7 @@ async fn single_message() -> Result<(), Exception> {
     let api = to_json(&api)?;
     assert!(api.contains(r#"{"topic":"nats_test.2","type":{"kind":"ref","name":"TestMessage2"}}"#), "api={api}");
 
-    let consumer =
-        tokio::spawn(consumer.start(Arc::new(AppState { semaphore: Arc::clone(&semaphore) }), shutdown_signal.clone()));
+    let consumer = tokio::spawn(consumer.start(Arc::clone(&handled), shutdown_signal.clone()));
 
     let producer = Producer::new(client);
     // the producer does not validate, the consumer skips it
@@ -67,27 +63,27 @@ async fn single_message() -> Result<(), Exception> {
     producer.send(&subject_1, &TestMessage { value: "v1".to_owned() }).await.unwrap();
     producer.send(&subject_2, &TestMessage2 { value: 3 }).await.unwrap();
 
-    let _permits = semaphore.acquire_many(2).await.unwrap();
+    let _permits = handled.acquire_many(2).await.unwrap();
     shutdown_signal.cancel();
 
     consumer.await.unwrap();
-    assert_eq!(semaphore.available_permits(), 0, "invalid message must not reach the handler");
+    assert_eq!(handled.available_permits(), 0, "invalid message must not reach the handler");
 
     Ok(())
 }
 
-async fn test_message_handler(state: &AppState, message: Message<TestMessage>) -> Result<(), Exception> {
+async fn test_message_handler(handled: &Semaphore, message: Message<TestMessage>) -> Result<(), Exception> {
     log::trace();
-    state.semaphore.add_permits(1);
+    handled.add_permits(1);
     assert_eq!(message.subject, "nats_test.1");
     assert_eq!(message.payload.value, "v1");
     Ok(())
 }
 
-async fn test_message_handler_2(state: &AppState, message: Message<TestMessage2>) -> Result<(), Exception> {
+async fn test_message_handler_2(handled: &Semaphore, message: Message<TestMessage2>) -> Result<(), Exception> {
     log::trace();
     assert_eq!(message.subject, "nats_test.2");
     assert_eq!(message.payload.value, 3);
-    state.semaphore.add_permits(1);
+    handled.add_permits(1);
     Ok(())
 }

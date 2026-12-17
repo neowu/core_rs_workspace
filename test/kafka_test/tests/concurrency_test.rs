@@ -7,22 +7,15 @@ use framework::exception::Exception;
 use framework::system::CancellationToken;
 use framework_kafka::consumer::ConsumerConfig;
 use framework_kafka::consumer::Message;
-use framework_macro::ApiType;
-use framework_macro::Validate;
 use framework_macro::e2e_test;
-use kafka_test::AppState;
-use kafka_test::consumer_with_config;
+use kafka_test::TestMessage;
+use kafka_test::config;
+use kafka_test::consumer;
 use kafka_test::producer;
 use kafka_test::topic;
-use serde::Deserialize;
-use serde::Serialize;
+use kafka_test::unique;
 use tokio::sync::Semaphore;
 use tokio::time;
-
-#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
-struct TestMessage {
-    value: i32,
-}
 
 static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 static MAX_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
@@ -40,19 +33,16 @@ async fn concurrency() -> Result<(), Exception> {
         producer.send(&topic_5, Some(i.to_string()), &TestMessage { value: i }).await.unwrap();
     }
 
-    let semaphore = Arc::new(Semaphore::new(0));
+    let handled = Arc::new(Semaphore::new(0));
 
     let shutdown_signal = CancellationToken::new();
-    let mut consumer = consumer_with_config(
-        concat!(env!("CARGO_PKG_NAME"), "_concurrency"),
-        &ConsumerConfig { max_concurrency: 1, ..Default::default() },
-    );
+    let config = ConsumerConfig { max_concurrency: 1, ..config() };
+    let mut consumer = consumer(unique(concat!(env!("CARGO_PKG_NAME"), "_concurrency")), &config);
     consumer.add_handler(&topic_4, test_message_handler);
     consumer.add_bulk_handler(&topic_5, test_bulk_message_handler);
-    let consumer =
-        tokio::spawn(consumer.start(Arc::new(AppState { semaphore: Arc::clone(&semaphore) }), shutdown_signal.clone()));
+    let consumer = tokio::spawn(consumer.start(Arc::clone(&handled), shutdown_signal.clone()));
 
-    let _permits = semaphore.acquire_many(10).await.unwrap();
+    let _permits = handled.acquire_many(10).await.unwrap();
     shutdown_signal.cancel();
 
     consumer.await.unwrap();
@@ -62,22 +52,22 @@ async fn concurrency() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_message_handler(state: &AppState, message: Message<TestMessage>) -> Result<(), Exception> {
+async fn test_message_handler(handled: &Semaphore, message: Message<TestMessage>) -> Result<(), Exception> {
     assert_eq!(message.key, Some(message.payload.value.to_string()));
     track_in_flight().await;
-    state.semaphore.add_permits(1);
+    handled.add_permits(1);
     Ok(())
 }
 
-async fn test_bulk_message_handler(state: &AppState, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
+async fn test_bulk_message_handler(handled: &Semaphore, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
     track_in_flight().await;
-    state.semaphore.add_permits(messages.len());
+    handled.add_permits(messages.len());
     Ok(())
 }
 
 async fn track_in_flight() {
     let in_flight = IN_FLIGHT.fetch_add(1, Ordering::Relaxed) + 1;
     MAX_IN_FLIGHT.fetch_max(in_flight, Ordering::Relaxed);
-    time::sleep(Duration::from_millis(100)).await;
+    time::sleep(Duration::from_millis(20)).await;
     IN_FLIGHT.fetch_sub(1, Ordering::Relaxed);
 }

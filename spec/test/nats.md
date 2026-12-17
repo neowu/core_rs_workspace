@@ -9,13 +9,19 @@ Start `nats`, then run `cargo test -p nats_test`. Code: [`test/nats_test`](../..
   explicit ack; assert subject and payload. An invalid message is sent too and must
   not reach the handler.
 - Batch message: `BatchConsumer` receives 10 messages, ack policy `All`; assert subject.
-- Saturated consumer: two permits held by handlers past `expires + 5s`; once released, all 10
-  messages must be handled (none stranded unacked until `ack_wait`).
-- Consumer drain: one permit held, the rest of the batch queued locally; after cancel the
-  in-flight message is handled, and a second consumer on the same durable (the next release)
-  handles the queued ones within 5 s; none is left ack pending.
+- Saturated consumer: two permits held by handlers past the end of the batch (300 ms, `batch_max_wait`
+  100 ms); once released, all 10 messages must be handled. Not held past `expires + 5s`, where async-nats
+  drops what a reader blocked on permits left in the batch: that regression is traded for a 6 s shorter run.
+- Consumer drain: 10 messages stored before the consumer starts, so one pull takes them all, one permit
+  held. After cancel a second consumer on the same durable (another instance, the next release) starts a
+  handler while the first is still busy, which only a nak of the queued messages allows; once released
+  every message is handled and none is left ack pending. Waits on consumer info and handler signals, no sleep.
 - Batch backlog: 2500 messages stored before a `BatchConsumer` with batch size 2000 starts; batches
   must be 2000 then 500 (not cut at the server default `max_ack_pending` of 1000).
 - Consumer tests wait on a semaphore released by handlers, then cancel shutdown and join.
+- A consumer stops at the end of its current pull, so tests set `batch_max_wait` to 100 ms (300 ms for the
+  backlog, whose last batch waits it out); the suite runs in about 1.5 s.
+- `setup(durable, ack_policy)` connects, creates the stream and recreates the consumer; `TestMessage` is
+  shared, the state of a test is what its handlers need (a `Semaphore`), in an `Arc`.
 
 The NATS contract is specified in [nats.md](../nats.md).

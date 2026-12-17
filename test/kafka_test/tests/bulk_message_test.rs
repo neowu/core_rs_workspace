@@ -3,21 +3,14 @@ use std::sync::Arc;
 use framework::exception::Exception;
 use framework::system::CancellationToken;
 use framework_kafka::consumer::Message;
-use framework_macro::ApiType;
-use framework_macro::Validate;
 use framework_macro::e2e_test;
-use kafka_test::AppState;
+use kafka_test::TestMessage;
+use kafka_test::config;
 use kafka_test::consumer;
 use kafka_test::producer;
 use kafka_test::topic;
-use serde::Deserialize;
-use serde::Serialize;
+use kafka_test::unique;
 use tokio::sync::Semaphore;
-
-#[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
-struct TestMessage {
-    value: i32,
-}
 
 #[e2e_test]
 async fn bulk_message() -> Result<(), Exception> {
@@ -29,16 +22,15 @@ async fn bulk_message() -> Result<(), Exception> {
         producer.send(&topic_3, Some(i.to_string()), &TestMessage { value: i }).await.unwrap();
     }
 
-    let semaphore = Arc::new(Semaphore::new(0));
+    let handled = Arc::new(Semaphore::new(0));
 
     // the test drives shutdown itself, System only cancels on a signal
     let shutdown_signal = CancellationToken::new();
-    let mut consumer = consumer(concat!(env!("CARGO_PKG_NAME"), "_bulk"));
+    let mut consumer = consumer(unique(concat!(env!("CARGO_PKG_NAME"), "_bulk")), &config());
     consumer.add_bulk_handler(&topic_3, test_bulk_message_handler);
-    let consumer =
-        tokio::spawn(consumer.start(Arc::new(AppState { semaphore: Arc::clone(&semaphore) }), shutdown_signal.clone()));
+    let consumer = tokio::spawn(consumer.start(Arc::clone(&handled), shutdown_signal.clone()));
 
-    let _permits = semaphore.acquire_many(10).await.unwrap();
+    let _permits = handled.acquire_many(10).await.unwrap();
     shutdown_signal.cancel();
 
     consumer.await.unwrap();
@@ -46,10 +38,10 @@ async fn bulk_message() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_bulk_message_handler(state: &AppState, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
+async fn test_bulk_message_handler(handled: &Semaphore, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
     for message in messages {
         assert_eq!(message.key, Some(message.payload.value.to_string()));
-        state.semaphore.add_permits(1);
+        handled.add_permits(1);
     }
     Ok(())
 }
