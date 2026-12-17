@@ -41,13 +41,13 @@ mod nats;
 
 #[derive(Debug, Deserialize)]
 struct AppConfig {
-    nats_uri: String,
+    nats_url: String,
     clickhouse: ClickhouseConfig,
 }
 
 #[derive(Debug, Deserialize)]
 struct ClickhouseConfig {
-    uri: String,
+    url: String,
     user: String,
     password: EnvString,
 }
@@ -70,14 +70,14 @@ async fn main() -> Result<(), Exception> {
     // the app must not log to nats itself, it consumes the same stream and would amplify its own actions
     let mut system = system.start_logger(ConsoleAppender);
 
-    let client = framework_nats::connect(&config.nats_uri).await;
+    let client = framework_nats::connect(&config.nats_url).await;
     init_jetstream(client.clone()).await?;
 
     let clickhouse = &config.clickhouse;
-    init_clickhouse(ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, None)).await?;
+    init_clickhouse(ClickHouse::new(&clickhouse.url, &clickhouse.user, &clickhouse.password, None)).await?;
 
     let state = Arc::new(AppState {
-        clickhouse: ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, Some("log")),
+        clickhouse: ClickHouse::new(&clickhouse.url, &clickhouse.user, &clickhouse.password, Some("log")),
         alert_service: AlertService::new(alert_config),
         monitor: Monitor::new(monitor_config, client.clone()),
     });

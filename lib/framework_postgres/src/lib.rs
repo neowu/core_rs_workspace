@@ -94,11 +94,11 @@ impl Executor for &Database {
 
 pub struct Database {
     pool: Arc<ResourcePool<ConnectionManager>>,
-    uri: &'static str,
+    url: &'static str,
 }
 
 pub struct DbConfig {
-    pub uri: String,
+    pub url: String,
     pub user: String,
     pub password: String,
     pub client: &'static str, // pass as env!("CARGO_BIN_NAME") or env!("CARGO_PKG_NAME")
@@ -109,7 +109,7 @@ pub struct DbConfig {
 impl Default for DbConfig {
     fn default() -> DbConfig {
         DbConfig {
-            uri: "postgres://localhost:5432/postgres".to_owned(),
+            url: "postgres://localhost:5432/postgres".to_owned(),
             user: "postgres".to_owned(),
             password: String::new(),
             client: "",
@@ -121,27 +121,27 @@ impl Default for DbConfig {
 
 impl Database {
     pub fn new(config: DbConfig) -> Database {
-        console!("create database client, uri={}, user={}", config.uri, config.user);
+        console!("create database client, url={}, user={}", config.url, config.user);
         assert!(config.pool_max_size > 0, "pool_max_size must be positive");
         let mut postgres_config =
-            Config::from_str(&config.uri).unwrap_or_else(|err| panic!("failed to parse postgres uri, error={err}"));
+            Config::from_str(&config.url).unwrap_or_else(|err| panic!("failed to parse postgres url, error={err}"));
         postgres_config.user(config.user);
         postgres_config.password(config.password);
         postgres_config.connect_timeout(Duration::from_secs(5));
         if !config.client.is_empty() {
             postgres_config.application_name(config.client);
         }
-        // uri holds no credentials by convention, leaked once per pool to be referenced in errors
-        let uri: &'static str = config.uri.leak();
+        // url holds no credentials by convention, leaked once per pool to be referenced in errors
+        let url: &'static str = config.url.leak();
         let pool = Arc::new(ResourcePool::new(
-            ConnectionManager { config: postgres_config, query_timeout: config.query_timeout, uri },
+            ConnectionManager { config: postgres_config, query_timeout: config.query_timeout, url },
             config.pool_max_size,
             Duration::from_secs(30),
             Duration::from_hours(1),
             Duration::from_secs(5),
         ));
 
-        Database { pool, uri }
+        Database { pool, url }
     }
 
     // lint: expect(unused_pub) api for other workspaces
@@ -153,7 +153,7 @@ impl Database {
         self.pool
             .checkout()
             .await
-            .map_err(|err| exception!(code = DB_ERROR, source = err, "failed to get db connection, uri={}", self.uri))
+            .map_err(|err| exception!(code = DB_ERROR, source = err, "failed to get db connection, url={}", self.url))
     }
 
     pub fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {

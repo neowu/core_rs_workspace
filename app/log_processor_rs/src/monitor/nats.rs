@@ -21,8 +21,8 @@ use crate::monitor::ratio;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NatsConfig {
-    // monitoring uri of every server, e.g. http://nats-0.nats:8222, a server only reports itself
-    uris: Vec<String>,
+    // monitoring url of every server, e.g. http://nats-0.nats:8222, a server only reports itself
+    urls: Vec<String>,
     // thresholds are ratios within 0..=1
     high_cpu_usage_threshold: Option<f64>,
     high_mem_usage_threshold: Option<f64>,
@@ -31,7 +31,7 @@ pub(crate) struct NatsConfig {
 
 pub(crate) struct NatsMonitor {
     app: String,
-    uris: Vec<String>,
+    urls: Vec<String>,
     thresholds: Thresholds,
 }
 
@@ -43,9 +43,9 @@ struct Thresholds {
 
 impl NatsMonitor {
     pub(crate) fn new(app: String, config: NatsConfig) -> NatsMonitor {
-        assert!(!config.uris.is_empty(), "nats uris must not be empty, app={app}");
-        for uri in &config.uris {
-            assert!(!host(uri).is_empty(), "nats uri must have a host, app={app}, uri={uri}");
+        assert!(!config.urls.is_empty(), "nats urls must not be empty, app={app}");
+        for url in &config.urls {
+            assert!(!host(url).is_empty(), "nats url must have a host, app={app}, url={url}");
         }
         let thresholds = Thresholds {
             cpu: config.high_cpu_usage_threshold.unwrap_or(0.5),
@@ -55,15 +55,15 @@ impl NatsMonitor {
         for threshold in [thresholds.cpu, thresholds.mem, thresholds.disk] {
             assert!((0.0..=1.0).contains(&threshold), "nats usage threshold must be within 0..=1, app={app}");
         }
-        NatsMonitor { app, uris: config.uris, thresholds }
+        NatsMonitor { app, urls: config.urls, thresholds }
     }
 
-    async fn collect(&self, monitor: &Monitor, uri: &str) -> Result<(), Exception> {
+    async fn collect(&self, monitor: &Monitor, url: &str) -> Result<(), Exception> {
         let client = &monitor.http_client;
         // refer to https://docs.nats.io/running-a-nats-service/nats_admin/monitoring
-        let server: Varz = get(client, format!("{uri}/varz")).await?;
-        let jetstream: Jsz = get(client, format!("{uri}/jsz")).await?;
-        monitor.publish(&collect(&self.app, host(uri), &server, &jetstream, &self.thresholds)).await
+        let server: Varz = get(client, format!("{url}/varz")).await?;
+        let jetstream: Jsz = get(client, format!("{url}/jsz")).await?;
+        monitor.publish(&collect(&self.app, host(url), &server, &jetstream, &self.thresholds)).await
     }
 }
 
@@ -72,9 +72,9 @@ pub(crate) async fn nats_monitor_job(state: &AppState, _context: JobContext) -> 
     let mut result = Ok(());
     // one server failing must not stop the others from being collected
     for nats in &monitor.nats {
-        for uri in &nats.uris {
-            if let Err(err) = nats.collect(monitor, uri).await {
-                monitor.publish_failure(&nats.app, host(uri), &err).await?;
+        for url in &nats.urls {
+            if let Err(err) = nats.collect(monitor, url).await {
+                monitor.publish_failure(&nats.app, host(url), &err).await?;
                 result = Err(err);
             }
         }
@@ -82,10 +82,10 @@ pub(crate) async fn nats_monitor_job(state: &AppState, _context: JobContext) -> 
     result
 }
 
-// the host of the monitoring uri, e.g. nats-0.nats of http://nats-0.nats:8222, identifies the server:
+// the host of the monitoring url, e.g. nats-0.nats of http://nats-0.nats:8222, identifies the server:
 // its server_name is whatever the conf sets, and the server id by default
-fn host(uri: &str) -> &str {
-    let authority = uri.split_once("://").map_or(uri, |(_, authority)| authority);
+fn host(url: &str) -> &str {
+    let authority = url.split_once("://").map_or(url, |(_, authority)| authority);
     let authority = authority.split_once('/').map_or(authority, |(authority, _)| authority);
     match authority.rsplit_once(':') {
         Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
@@ -242,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn host_of_uri() {
+    fn host_of_url() {
         assert_eq!(host("http://nats-0.nats:8222"), "nats-0.nats");
         assert_eq!(host("https://nats.test/"), "nats.test");
         assert_eq!(host("http://10.0.0.1:8222"), "10.0.0.1");

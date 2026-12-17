@@ -95,8 +95,8 @@ at the level that needs a second owner, the same rule for framework clients and 
 
 Every error from postgres or the pool (connect, checkout timeout, statement, query timeout, row
 mapping, broken transaction) has code `DB_ERROR`, keeping the cause chain. Checkout, statement and
-timeout errors name the pool `uri`, so apps with several pools can tell which failed. By convention
-the uri never holds credentials (user / password are separate `DbConfig` fields). The uri is leaked once per
+timeout errors name the pool `url`, so apps with several pools can tell which failed. By convention
+the url never holds credentials (user / password are separate `DbConfig` fields). The url is leaked once per
 `Database`, which is meant to be created once and kept, not per request. Argument errors (empty `is_in` / `updates`) have
 no code.
 

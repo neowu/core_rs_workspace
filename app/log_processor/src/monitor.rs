@@ -32,8 +32,8 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
-    pub(crate) fn new(config: MonitorConfig, kafka_uri: String) -> Monitor {
-        Monitor { producer: Producer::new(kafka_uri), api: config.api.map(ApiMonitor::new) }
+    pub(crate) fn new(config: MonitorConfig, kafka_servers: String) -> Monitor {
+        Monitor { producer: Producer::new(kafka_servers), api: config.api.map(ApiMonitor::new) }
     }
 
     pub(crate) fn schedule(&self, scheduler: &mut Scheduler<AppState>) {

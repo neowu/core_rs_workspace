@@ -60,13 +60,13 @@ pub struct ClickHouse {
 }
 
 impl ClickHouse {
-    pub fn new(uri: &str, user: &str, password: &str, database: Option<&str>) -> ClickHouse {
-        console!("create clickhouse client, uri={uri}, user={user}, db={database:?}");
+    pub fn new(url: &str, user: &str, password: &str, database: Option<&str>) -> ClickHouse {
+        console!("create clickhouse client, url={url}, user={user}, db={database:?}");
         // clickhouse's default http client, only with FallbackDnsResolver;
         // the server's keep_alive_timeout is 3s by default
         let http_client =
             HyperClient::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(2)).build(connector());
-        let client = Client::with_http_client(http_client).with_url(uri).with_user(user).with_password(password);
+        let client = Client::with_http_client(http_client).with_url(url).with_user(user).with_password(password);
         let client = if let Some(database) = database { client.with_database(database) } else { client };
 
         ClickHouse { client }

@@ -1,7 +1,7 @@
 {
-  "nats_uri": "nats://nats.test:4222",
+  "nats_url": "nats://nats.test:4222",
   "clickhouse": {
-    "uri": "http://clickhouse.test:8123",
+    "url": "http://clickhouse.test:8123",
     "user": "root",
     "password": "env:CLICKHOUSE_PASSWORD"
   }

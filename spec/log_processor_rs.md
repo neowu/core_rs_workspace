@@ -294,8 +294,8 @@ Not ported: core-ng cached the token for 10 minutes; a file read every 30 s is n
 
 ### 8.2 Elasticsearch
 
-`es_monitor_job` runs every 10 s and calls `GET {uri}/_nodes/stats` of each configured cluster, one
-node's uri is enough to get the stats of all. It publishes one message per node, `app` is the configured
+`es_monitor_job` runs every 10 s and calls `GET {url}/_nodes/stats` of each configured cluster, one
+node's url is enough to get the stats of all. It publishes one message per node, `app` is the configured
 cluster name and `host` the node name. A cluster that fails is published as `FAILED_TO_COLLECT` under
 its own name and does not stop the others.
 
@@ -317,9 +317,9 @@ counters, and the escalation of a usage staying high from WARN to ERROR.
 
 ### 8.3 NATS
 
-`nats_monitor_job` runs every 10 s and calls the monitoring port of every configured server, `GET {uri}/varz`
-and `GET {uri}/jsz`. A server only reports itself, so unlike es every server of a cluster
-is listed. `app` is the configured cluster name and `host` the host of the server's uri (`nats-0.nats`),
+`nats_monitor_job` runs every 10 s and calls the monitoring port of every configured server, `GET {url}/varz`
+and `GET {url}/jsz`. A server only reports itself, so unlike es every server of a cluster
+is listed. `app` is the configured cluster name and `host` the host of the server's url (`nats-0.nats`),
 not its `server_name`: that is whatever the server conf sets (the server id by default), unique only if
 the conf makes it so. A server that fails is published as `FAILED_TO_COLLECT` under the same host and
 does not stop the others.
@@ -361,7 +361,7 @@ Config is split into three files under `assets/`, each the only source of its pa
 a deployment mounts its own file over any of them (see `config.md`). The split lets alert routing and
 monitors change without touching the connection config. Secrets are `env:` references.
 
-- `conf.json`: `nats_uri` and `clickhouse`.
+- `conf.json`: `nats_url` and `clickhouse`.
 - `alert.json`: alert routing (§7).
 - `monitor.json`: monitors (§8).
 
@@ -385,10 +385,10 @@ monitors change without touching the connection config. Secrets are `env:` refer
 {
   "kube": {"namespaces": ["default", "app"]},
   "es": {
-    "log-es": {"uri": "http://es-0.es:9200", "high_disk_usage_threshold": 0.8}
+    "log-es": {"url": "http://es-0.es:9200", "high_disk_usage_threshold": 0.8}
   },
   "nats": {
-    "nats": {"uris": ["http://nats-0.nats:8222", "http://nats-1.nats:8222"], "high_disk_usage_threshold": 0.8}
+    "nats": {"urls": ["http://nats-0.nats:8222", "http://nats-1.nats:8222"], "high_disk_usage_threshold": 0.8}
   }
 }
 ```
@@ -396,7 +396,7 @@ monitors change without touching the connection config. Secrets are `env:` refer
 Each monitor is optional, `{}` runs none. `kube` only works within a cluster, so the dev config
 leaves it out; an empty namespace list fails startup. `es` maps a cluster name to its config, the three
 `high_{cpu,heap,disk}_usage_threshold` are optional ratios within 0..=1. `nats` maps a cluster name to
-the monitoring uris of its servers, with optional `high_{cpu,mem,disk}_usage_threshold`. Unknown fields
+the monitoring urls of its servers, with optional `high_{cpu,mem,disk}_usage_threshold`. Unknown fields
 are rejected.
 
 Alerting is always on: an empty token, an empty notification list or an empty channel fails startup.
@@ -423,7 +423,7 @@ Unit tests cover the pure logic, which is where the behaviour actually lives:
 - `monitor::es::collect` — stats, high usage and resource priority;
   `parse_response` — a response with failed nodes is an error.
 - `monitor::nats::collect` — the server message, high usage and resource priority, memory without
-  `GOMEMLIMIT`; `monitor::nats::host` — the host of a monitoring uri.
+  `GOMEMLIMIT`; `monitor::nats::host` — the host of a monitoring url.
 - `AlertService::channels` — routing by severity, source, app and error code, channel dedup, and the
   rejection of unknown config fields.
 

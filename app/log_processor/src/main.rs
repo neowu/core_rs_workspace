@@ -40,13 +40,13 @@ mod monitor;
 
 #[derive(Debug, Deserialize)]
 struct AppConfig {
-    kafka_uri: String,
+    kafka_servers: String,
     clickhouse: ClickhouseConfig,
 }
 
 #[derive(Debug, Deserialize)]
 struct ClickhouseConfig {
-    uri: String,
+    url: String,
     user: String,
     password: EnvString,
 }
@@ -67,12 +67,12 @@ async fn main() -> Result<(), Exception> {
     let mut system = system.start_logger(ConsoleAppender);
 
     let clickhouse = &config.clickhouse;
-    init_clickhouse(ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, None)).await?;
+    init_clickhouse(ClickHouse::new(&clickhouse.url, &clickhouse.user, &clickhouse.password, None)).await?;
 
     let state = Arc::new(AppState {
-        clickhouse: ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, Some("log")),
+        clickhouse: ClickHouse::new(&clickhouse.url, &clickhouse.user, &clickhouse.password, Some("log")),
         alert_service: AlertService::new(alert_config),
-        monitor: Monitor::new(monitor_config, config.kafka_uri.clone()),
+        monitor: Monitor::new(monitor_config, config.kafka_servers.clone()),
     });
 
     let mut scheduler = Scheduler::new(Offset::UTC);
@@ -83,7 +83,7 @@ async fn main() -> Result<(), Exception> {
     system.start_scheduler(scheduler, Arc::clone(&state));
 
     let mut consumer = MessageConsumer::new(
-        config.kafka_uri,
+        config.kafka_servers,
         env!("CARGO_PKG_NAME"),
         &ConsumerConfig { poll_max_wait_time: Duration::from_secs(3), poll_max_records: 5_000, ..Default::default() },
     );

@@ -14,7 +14,7 @@ pub async fn main() {
     let system = System::init(env!("CARGO_BIN_NAME"), DefaultEnv).await.start_logger(ConsoleAppender);
 
     let db = Database::new(DbConfig {
-        uri: config.db_url,
+        url: config.db_url,
         user: config.db_user,
         password: config.db_password.into(),
         client: env!("CARGO_BIN_NAME"),

@@ -1,4 +1,4 @@
 {
   "nats_appender_url": "nats://dev.internal:4222",
-  "kafka_uri": "dev.internal:9092"
+  "kafka_servers": "dev.internal:9092"
 }

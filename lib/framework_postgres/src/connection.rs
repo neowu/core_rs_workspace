@@ -26,7 +26,7 @@ pub struct Connection {
     query_timeout: Duration,
     // set on any error, the connection is discarded at release instead of returned to the pool
     broken: AtomicBool,
-    uri: &'static str,
+    url: &'static str,
 }
 
 impl Connection {
@@ -53,18 +53,18 @@ impl Connection {
                 guard.succeeded = true;
                 Ok(value)
             }
-            Ok(Err(err)) => Err(exception!(code = DB_ERROR, source = err, "failed to call db, uri={}", self.uri)),
+            Ok(Err(err)) => Err(exception!(code = DB_ERROR, source = err, "failed to call db, url={}", self.url)),
             Err(_elapsed) => {
                 // the timed out query is still in flight and cancel is racy, never reuse this connection
                 log!("cancel query");
                 let cancel_result = self.cancel_token.cancel_query(NoTls).await;
                 match cancel_result {
-                    Ok(()) => Err(exception!(code = DB_ERROR, "query timed out, uri={}", self.uri)),
+                    Ok(()) => Err(exception!(code = DB_ERROR, "query timed out, url={}", self.url)),
                     Err(err) => Err(exception!(
                         code = DB_ERROR,
                         source = err,
-                        "query timed out, failed to cancel, uri={}",
-                        self.uri
+                        "query timed out, failed to cancel, url={}",
+                        self.url
                     )),
                 }
             }
@@ -96,14 +96,14 @@ impl Drop for BrokenGuard<'_> {
 pub(crate) struct ConnectionManager {
     pub(crate) config: Config,
     pub(crate) query_timeout: Duration,
-    pub(crate) uri: &'static str,
+    pub(crate) url: &'static str,
 }
 
 impl ResourceManager for ConnectionManager {
     type Target = Connection;
 
     async fn create(&self) -> Result<Self::Target, Exception> {
-        // the uri is added by Database::checkout, create only runs within it
+        // the url is added by Database::checkout, create only runs within it
         let (client, connection) = self
             .config
             .connect(NoTls)
@@ -111,10 +111,10 @@ impl ResourceManager for ConnectionManager {
             .map_err(|err| exception!(code = DB_ERROR, source = err, "failed to connect to db"))?;
 
         // use native tokio spawn, not wire current span
-        let uri = self.uri;
+        let url = self.url;
         tokio::spawn(async move {
             if let Err(e) = connection.await {
-                console!("ERROR db connection error, uri={uri}, error={e}");
+                console!("ERROR db connection error, url={url}, error={e}");
             }
         });
 
@@ -126,7 +126,7 @@ impl ResourceManager for ConnectionManager {
             statement_cache: HashMap::new(),
             query_timeout: self.query_timeout,
             broken: AtomicBool::new(false),
-            uri: self.uri,
+            url: self.url,
         })
     }
 

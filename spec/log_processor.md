@@ -29,7 +29,7 @@ Code: [`app/log_processor/src`](../app/log_processor/src), schema:
   - The message shows `host` for a stat and `action` for an action or event.
 - Retention is 30 days by table TTL. `archive_to_gcs_job` exports the previous day's `action` and
   `event` rows to GCS as parquet daily at 8:00 UTC; `stat` is not archived.
-- Config is three required files under `assets/`: `conf.json` (`kafka_uri`, `clickhouse`), `alert.json`
+- Config is three required files under `assets/`: `conf.json` (`kafka_servers`, `clickhouse`), `alert.json`
   and `monitor.json`, split for the same reason as in `log_processor_rs`.
 
 ## Monitor

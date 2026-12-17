@@ -14,6 +14,6 @@ Start `postgres`, then run `cargo test -p postgres_test`. Code: [`test/postgres_
   columns; stored text is checked with raw SQL.
 - FromRow: `#[derive(FromRow)]` maps a raw multi column select by `#[column(name)]`, including a
   column named differently from its field and a null column; a missing column fails with `DB_ERROR`.
-- Error: connect failure and a failed statement return `DB_ERROR` with the pool uri in the message.
+- Error: connect failure and a failed statement return `DB_ERROR` with the pool url in the message.
 
 The DB contract is specified in [postgres.md](../postgres.md).

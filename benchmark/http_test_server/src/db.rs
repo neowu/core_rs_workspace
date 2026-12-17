@@ -32,7 +32,7 @@ struct BenchmarkEntity {
 
 pub(crate) fn database() -> Database {
     Database::new(DbConfig {
-        uri: env::var("DB_URL").unwrap_or_else(|_| DEFAULT_URL.to_owned()),
+        url: env::var("DB_URL").unwrap_or_else(|_| DEFAULT_URL.to_owned()),
         user: "postgres".to_owned(),
         password: String::new(),
         client: env!("CARGO_PKG_NAME"),

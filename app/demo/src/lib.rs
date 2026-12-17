@@ -46,7 +46,7 @@ pub async fn run() {
     let mut system = system.start_logger(ConsoleAppender);
 
     let db = Database::new(DbConfig {
-        uri: config.db_url,
+        url: config.db_url,
         user: config.db_user,
         password: config.db_password.into(),
         client: env!("CARGO_PKG_NAME"),

@@ -89,7 +89,7 @@ batching experiment was removed after benchmark review: no demonstrated benefit 
 
 ### Three shapes, because they are read three different ways
 
-`context` is **dimensions you filter and group by** (uri, client_ip, path). `stats` are
+`context` is **dimensions you filter and group by** (url, client_ip, path). `stats` are
 **numbers that sum and average** (elapsed, bytes, span counts). The trace is **prose you read when
 something already went wrong**. Collapsing them into one bag of strings would mean the query side
 has to guess which is which, so they stay separate all the way to storage —

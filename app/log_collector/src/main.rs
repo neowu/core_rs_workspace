@@ -24,7 +24,7 @@ mod error_code {
 #[derive(Debug, Deserialize)]
 struct AppConfig {
     nats_appender_url: String,
-    kafka_uri: String,
+    kafka_servers: String,
 }
 
 pub(crate) struct AppState {
@@ -43,7 +43,8 @@ async fn main() {
     let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
     let mut system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
 
-    let state = Arc::new(AppState { topics: Topics { event: EVENT_TOPIC }, producer: Producer::new(config.kafka_uri) });
+    let state =
+        Arc::new(AppState { topics: Topics { event: EVENT_TOPIC }, producer: Producer::new(config.kafka_servers) });
 
     let app = web::routes(state);
     let http_server =

@@ -23,7 +23,7 @@ use crate::monitor::ratio;
 #[serde(deny_unknown_fields)]
 pub(crate) struct EsConfig {
     // any one node of the cluster, e.g. http://es-0.es:9200
-    uri: String,
+    url: String,
     // thresholds are ratios within 0..=1
     high_cpu_usage_threshold: Option<f64>,
     high_heap_usage_threshold: Option<f64>,
@@ -32,7 +32,7 @@ pub(crate) struct EsConfig {
 
 pub(crate) struct EsMonitor {
     app: String,
-    uri: String,
+    url: String,
     thresholds: Thresholds,
 }
 
@@ -44,7 +44,7 @@ struct Thresholds {
 
 impl EsMonitor {
     pub(crate) fn new(app: String, config: EsConfig) -> EsMonitor {
-        assert!(!config.uri.is_empty(), "es uri must not be empty, app={app}");
+        assert!(!config.url.is_empty(), "es url must not be empty, app={app}");
         let thresholds = Thresholds {
             cpu: config.high_cpu_usage_threshold.unwrap_or(0.5),
             // with the default setting es generally does full gc at 75%
@@ -54,11 +54,11 @@ impl EsMonitor {
         for threshold in [thresholds.cpu, thresholds.heap, thresholds.disk] {
             assert!((0.0..=1.0).contains(&threshold), "es usage threshold must be within 0..=1, app={app}");
         }
-        EsMonitor { app, uri: config.uri, thresholds }
+        EsMonitor { app, url: config.url, thresholds }
     }
 
     async fn collect(&self, monitor: &Monitor) -> Result<(), Exception> {
-        let stats = node_stats(&monitor.http_client, &self.uri).await?;
+        let stats = node_stats(&monitor.http_client, &self.url).await?;
         for node in stats.nodes.values() {
             monitor.publish(&collect(&self.app, node, &self.thresholds)).await?;
         }
@@ -72,7 +72,7 @@ pub(crate) async fn es_monitor_job(state: &AppState, _context: JobContext) -> Re
     // one cluster failing must not stop the others from being collected
     for es in &monitor.es {
         if let Err(err) = es.collect(monitor).await {
-            monitor.publish_failure(&es.app, &es.uri, &err).await?;
+            monitor.publish_failure(&es.app, &es.url, &err).await?;
             result = Err(err);
         }
     }
@@ -107,11 +107,14 @@ fn collect(app: &str, node: &Node, thresholds: &Thresholds) -> MetricsMessage {
 }
 
 // refer to https://www.elastic.co/guide/en/elasticsearch/reference/current/cluster-nodes-stats.html
-async fn node_stats(client: &HttpClient, uri: &str) -> Result<NodeStats, Exception> {
-    let url = format!(
-        "{uri}/_nodes/stats?metric=indices,jvm,fs,os&filter_path=_nodes,nodes.*.name,nodes.*.indices.docs,nodes.*.jvm.mem,nodes.*.fs.total,nodes.*.os.cpu.percent"
-    );
-    let response = client.execute(HttpRequest::new(Method::GET, url)?).await?;
+async fn node_stats(client: &HttpClient, url: &str) -> Result<NodeStats, Exception> {
+    let request = HttpRequest::new(
+        Method::GET,
+        format!(
+            "{url}/_nodes/stats?metric=indices,jvm,fs,os&filter_path=_nodes,nodes.*.name,nodes.*.indices.docs,nodes.*.jvm.mem,nodes.*.fs.total,nodes.*.os.cpu.percent"
+        ),
+    )?;
+    let response = client.execute(request).await?;
     let body = response.text()?;
     if response.status != StatusCode::OK {
         return Err(exception!(

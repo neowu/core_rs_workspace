@@ -1,7 +1,7 @@
 {
-  "kafka_uri": "dev.internal:9092",
+  "kafka_servers": "dev.internal:9092",
   "clickhouse": {
-    "uri": "http://dev.internal:8123",
+    "url": "http://dev.internal:8123",
     "user": "root",
     "password": "env:CLICKHOUSE_PASSWORD"
   }

@@ -254,7 +254,7 @@ async fn dispatch(shared: &Shared, parts: Parts, body: Incoming, peer_addr: IpAd
 
 fn log_request(parts: &Parts) {
     let headers = &parts.headers;
-    context!(uri = request_url(&parts.uri, headers), method = parts.method.as_str());
+    context!(url = request_url(&parts.uri, headers), method = parts.method.as_str());
 
     for (name, value) in headers {
         if name != header::COOKIE {

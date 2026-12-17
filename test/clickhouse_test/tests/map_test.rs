@@ -51,7 +51,7 @@ async fn map() -> Result<(), Exception> {
 
     setup_schema(&clickhouse).await?;
 
-    let context = [("uri".to_owned(), "/health".to_owned()), ("method".to_owned(), "GET".to_owned())];
+    let context = [("url".to_owned(), "/health".to_owned()), ("method".to_owned(), "GET".to_owned())];
     let multi_context = [("client".to_owned(), vec!["a".to_owned(), "b".to_owned()]), ("empty".to_owned(), vec![])];
     let stats = [("elapsed".to_owned(), 42_u64), ("db_count".to_owned(), 1)];
     let empty: [(String, String); 0] = [];
@@ -69,7 +69,7 @@ async fn map() -> Result<(), Exception> {
         .select_one::<StoredMapEntity>("SELECT ?fields FROM map_entity WHERE id = ?", &[&"1"])
         .await?
         .unwrap();
-    assert_eq!(entity.context.get("uri").map(String::as_str), Some("/health"));
+    assert_eq!(entity.context.get("url").map(String::as_str), Some("/health"));
     assert_eq!(entity.context.get("method").map(String::as_str), Some("GET"));
     assert_eq!(entity.multi_context.get("client"), Some(&vec!["a".to_owned(), "b".to_owned()]));
     assert_eq!(entity.multi_context.get("empty"), Some(&vec![]));

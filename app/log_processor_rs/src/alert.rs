@@ -238,7 +238,7 @@ fn action_info(kind: &str, context: &[(Cow<'static, str>, ContextValues)]) -> St
             // an api request names the handler; a static resource or unmatched path only has the request line
             if let Some(name) = context_value(context, "fn") {
                 write_str!(line, ", fn={name}");
-            } else if let Some(url) = context_value(context, "uri") {
+            } else if let Some(url) = context_value(context, "url") {
                 write_str!(line, ", method={}, url={url}", context_value(context, "method").unwrap_or_default());
             }
         }
@@ -497,14 +497,14 @@ mod tests {
 
     #[test]
     fn info_of_api_request() {
-        let context = context(&[("method", "GET"), ("uri", "/user/1"), ("fn", "UserServiceImpl::get")]);
+        let context = context(&[("method", "GET"), ("url", "/user/1"), ("fn", "UserServiceImpl::get")]);
 
         assert_eq!(action_info("http", &context), "kind: http, fn=UserServiceImpl::get");
     }
 
     #[test]
     fn info_of_non_api_request() {
-        let context = context(&[("method", "GET"), ("uri", "/static/main.css")]);
+        let context = context(&[("method", "GET"), ("url", "/static/main.css")]);
 
         assert_eq!(action_info("http", &context), "kind: http, method=GET, url=/static/main.css");
     }
