@@ -58,7 +58,7 @@ handler. One batch becomes one ClickHouse insert.
 | `src/monitor.rs`              | monitor config, job scheduling, publishing what monitors find as metrics      |
 | `src/monitor/kube.rs`         | pod failure check, kube api client (in-cluster service account) and pod model |
 | `src/monitor/es.rs`           | Elasticsearch node stats, high usage check, node stats api client and model   |
-| `src/monitor/nats.rs`         | NATS server / stream / consumer stats, high usage and consumer lag check      |
+| `src/monitor/nats.rs`         | NATS server stats and high usage check                                        |
 
 The crate uses the `foo.rs` + `foo/` module layout (no `mod.rs`), as the workspace `mod_module_files`
 lint requires.
@@ -318,9 +318,11 @@ counters, and the escalation of a usage staying high from WARN to ERROR.
 ### 8.3 NATS
 
 `nats_monitor_job` runs every 10 s and calls the monitoring port of every configured server, `GET {uri}/varz`
-and `GET {uri}/jsz?consumers=true`. A server only reports itself, so unlike es every server of a cluster
-is listed. `app` is the configured cluster name and `host` the server name. A server that fails is
-published as `FAILED_TO_COLLECT` with its uri as host and does not stop the others.
+and `GET {uri}/jsz`. A server only reports itself, so unlike es every server of a cluster
+is listed. `app` is the configured cluster name and `host` the host of the server's uri (`nats-0.nats`),
+not its `server_name`: that is whatever the server conf sets (the server id by default), unique only if
+the conf makes it so. A server that fails is published as `FAILED_TO_COLLECT` under the same host and
+does not stop the others.
 
 One message per server:
 
@@ -342,17 +344,16 @@ publish once its store is full.
 - Memory is only checked when the server runs with `GOMEMLIMIT` (the helm chart derives it from the pod
   memory limit), nats knows no other max.
 
-One message per stream the server hosts, `info.stream` is the stream: `nats_stream_messages`,
-`nats_stream_bytes`.
+Streams and consumers are not reported, the monitor is one message per server. The apps cover them from
+their own side: a producer records `nats_write_messages` / `nats_write_bytes`, a consumer
+`nats_read_messages` / `nats_read_bytes` and `nats_consumer_lag` in the action that handles it, a WARN
+`NATS_LONG_CONSUMER_LAG` over its threshold (see [`nats.md`](nats.md)), and the store filling up is
+`HIGH_DISK_USAGE`. Not covered:
 
-One message per consumer, `info.stream` / `info.consumer`: `nats_consumer_pending` (not yet delivered),
-`nats_consumer_ack_pending`, `nats_consumer_redelivered`. Pending over `high_consumer_pending_threshold`
-(default 100 000) is a WARN `HIGH_CONSUMER_PENDING`: the consumer is falling behind and the stream drops
-what it has not consumed by `max_age`. This watches every consumer on the server, the two of this
-service included, but not this service being down, since the monitor is down with it.
+- a consumer that stopped consuming records no lag, only its pod failing (§8.1) would show;
+- the two consumers of this service: it logs to console only (§4), so its own lag warning never alerts.
 
-In a cluster every server hosting a replica reports the stream and its consumers, the alert throttling
-absorbs the repeats. The counters are published as is, the monitor keeps no state to turn them into rates.
+The counters are published as is, the monitor keeps no state to turn them into rates.
 
 ## 9. Configuration
 
@@ -387,7 +388,7 @@ monitors change without touching the connection config. Secrets are `env:` refer
     "log-es": {"uri": "http://es-0.es:9200", "high_disk_usage_threshold": 0.8}
   },
   "nats": {
-    "nats": {"uris": ["http://nats-0.nats:8222", "http://nats-1.nats:8222"], "high_consumer_pending_threshold": 500000}
+    "nats": {"uris": ["http://nats-0.nats:8222", "http://nats-1.nats:8222"], "high_disk_usage_threshold": 0.8}
   }
 }
 ```
@@ -395,8 +396,8 @@ monitors change without touching the connection config. Secrets are `env:` refer
 Each monitor is optional, `{}` runs none. `kube` only works within a cluster, so the dev config
 leaves it out; an empty namespace list fails startup. `es` maps a cluster name to its config, the three
 `high_{cpu,heap,disk}_usage_threshold` are optional ratios within 0..=1. `nats` maps a cluster name to
-the monitoring uris of its servers, with optional `high_{cpu,mem,disk}_usage_threshold` and
-`high_consumer_pending_threshold` (a message count). Unknown fields are rejected.
+the monitoring uris of its servers, with optional `high_{cpu,mem,disk}_usage_threshold`. Unknown fields
+are rejected.
 
 Alerting is always on: an empty token, an empty notification list or an empty channel fails startup.
 `env` is required and prefixes the app name in the message, to tell environments apart
@@ -421,8 +422,8 @@ Unit tests cover the pure logic, which is where the behaviour actually lives:
 - `monitor::kube::check` — each pod failure state and the grace periods, against a fixed `now`.
 - `monitor::es::collect` — stats, high usage and resource priority;
   `parse_response` — a response with failed nodes is an error.
-- `monitor::nats::collect` — server / stream / consumer messages, high usage and resource priority,
-  memory without `GOMEMLIMIT`, consumer lag.
+- `monitor::nats::collect` — the server message, high usage and resource priority, memory without
+  `GOMEMLIMIT`; `monitor::nats::host` — the host of a monitoring uri.
 - `AlertService::channels` — routing by severity, source, app and error code, channel dedup, and the
   rejection of unknown config fields.
 

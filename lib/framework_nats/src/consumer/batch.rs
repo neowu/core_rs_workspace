@@ -21,7 +21,6 @@ use framework::log;
 use framework::metrics::Counter;
 use framework::metrics::Metrics;
 use framework::stats;
-use framework::time::DateTime;
 use framework::validate::Validator;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
@@ -34,6 +33,7 @@ use crate::REF_ID;
 use crate::Subject;
 use crate::consumer::Message;
 use crate::consumer::UNLIMITED;
+use crate::consumer::check_lag;
 use crate::consumer::decode;
 use crate::consumer::header;
 use crate::consumer::timestamp;
@@ -211,13 +211,7 @@ where
             }
         }
         stats!(nats_read_messages = messages.len(), nats_read_bytes = bytes);
-        if let Some(timestamp) = raw_messages.first().and_then(timestamp) {
-            log!("[message] timestamp={}", timestamp.to_rfc3339());
-            let lag = (DateTime::now() - timestamp).as_nanos();
-            if lag > 0 {
-                stats!(nats_consumer_lag = lag);
-            }
-        }
+        check_lag(raw_messages.first().and_then(timestamp));
 
         let result = handler(state, messages).await;
         // ack the latest only; AckPolicy::All acks the whole batch. always ack regardless of result.

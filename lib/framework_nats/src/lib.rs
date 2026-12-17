@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use async_nats::ConnectOptions;
 use async_nats::HeaderMap;
@@ -30,6 +31,7 @@ mod error_code {
 
     pub(crate) const NATS_INVALID_MESSAGE: ErrorCode = ErrorCode::new("NATS_INVALID_MESSAGE");
     pub(crate) const NATS_ACK_FAILED: ErrorCode = ErrorCode::new("NATS_ACK_FAILED");
+    pub(crate) const NATS_LONG_CONSUMER_LAG: ErrorCode = ErrorCode::new("NATS_LONG_CONSUMER_LAG");
 }
 
 pub struct Subject<T> {
@@ -48,6 +50,9 @@ impl<T> Subject<T> {
 // HeaderName, not &str: a &str key is validated and copied into a new HeaderName on every lookup
 const REF_ID: HeaderName = HeaderName::from_static("ref_id");
 const CLIENT: HeaderName = HeaderName::from_static("client");
+
+// a message older than this when its handler starts is a warning, the consumer is falling behind
+const LONG_CONSUMER_LAG_THRESHOLD: Duration = Duration::from_secs(30);
 
 // one connection can be shared by consumers and producers within a process
 pub async fn connect(url: &str) -> Client {

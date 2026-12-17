@@ -68,6 +68,13 @@ it occupies one task for the whole batch.
 - Bulk: the permit is acquired before `log::action` is built, so the queue wait is not counted in
   the action's `elapsed`.
 
+### A long lag is a warning
+
+Same as nats: lag is the age of a message when its handler starts, from the record timestamp (the
+oldest of the batch for a bulk handler), recorded as `kafka_consumer_lag`; over 30 s
+(`LONG_CONSUMER_LAG_THRESHOLD`, a const) the action is a WARN `KAFKA_LONG_CONSUMER_LAG`. Only `CreateTime`
+records carry a lag, which is the producer's clock: the threshold has to stay well above the clock skew.
+
 ### A payload is decoded to text once
 
 Same as nats: the lossy utf-8 view that the message log line prints is the one `from_json` parses,

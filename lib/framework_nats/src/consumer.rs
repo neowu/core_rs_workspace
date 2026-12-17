@@ -4,11 +4,16 @@ use async_nats::jetstream;
 use framework::exception;
 use framework::exception::Exception;
 use framework::json::from_json;
+use framework::log;
+use framework::stats;
 use framework::time::DateTime;
 use framework::validate::Validator;
+use framework::warn;
 use serde::de::DeserializeOwned;
 
+use crate::LONG_CONSUMER_LAG_THRESHOLD;
 use crate::error_code::NATS_INVALID_MESSAGE;
+use crate::error_code::NATS_LONG_CONSUMER_LAG;
 
 mod batch;
 mod single;
@@ -48,4 +53,17 @@ fn header(raw: &jetstream::Message, name: HeaderName) -> Option<&str> {
 fn timestamp(raw: &jetstream::Message) -> Option<DateTime> {
     let info = raw.info().ok()?;
     DateTime::from_unix_timestamp_nanos(info.published.unix_timestamp_nanos()).ok()
+}
+
+// lag is the age of the message when its handler starts
+fn check_lag(timestamp: Option<DateTime>) {
+    let Some(timestamp) = timestamp else { return };
+    log!("[message] timestamp={}", timestamp.to_rfc3339());
+    let lag = DateTime::now() - timestamp;
+    if lag.is_positive() {
+        stats!(nats_consumer_lag = lag.as_nanos());
+        if lag.as_nanos().cast_unsigned() > LONG_CONSUMER_LAG_THRESHOLD.as_nanos() {
+            warn!(error_code = NATS_LONG_CONSUMER_LAG, "consumer lag is too long, lag={lag:?}");
+        }
+    }
 }

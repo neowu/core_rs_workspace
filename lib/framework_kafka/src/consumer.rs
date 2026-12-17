@@ -33,6 +33,7 @@ use framework::metrics::Metrics;
 use framework::stats;
 use framework::time::DateTime;
 use framework::validate::Validator;
+use framework::warn;
 use futures::FutureExt as _;
 use futures::future::join_all;
 use serde::de::DeserializeOwned;
@@ -43,9 +44,11 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::CLIENT;
+use crate::LONG_CONSUMER_LAG_THRESHOLD;
 use crate::REF_ID;
 use crate::Topic;
 use crate::error_code::KAFKA_INVALID_MESSAGE;
+use crate::error_code::KAFKA_LONG_CONSUMER_LAG;
 
 // decoded message handed to call-site handlers; the framework works with the raw record.
 pub struct Message<T> {
@@ -318,13 +321,7 @@ async fn handle_bulk_messages<H, S, M, Fut>(
             }
         }
         stats!(kafka_read_messages = messages.len(), kafka_read_bytes = bytes);
-        if let Some(timestamp) = raw_messages.iter().filter_map(timestamp).min() {
-            log!("[message] timestamp={}", timestamp.to_rfc3339());
-            let lag = (DateTime::now() - timestamp).as_nanos();
-            if lag > 0 {
-                stats!(kafka_consumer_lag = lag);
-            }
-        }
+        check_lag(raw_messages.iter().filter_map(timestamp).min());
         if let Some(clients) = header_values(&raw_messages, CLIENT) {
             context!(client = clients);
         }
@@ -398,13 +395,7 @@ where
         context!(topic = topic, key = format!("{:?}", key), fn = type_name::<H>());
         log!("[message] payload={}", payload);
         stats!(kafka_read_messages = 1, kafka_read_bytes = payload.len());
-        if let Some(timestamp) = timestamp(&raw_message) {
-            log!("[message] timestamp={}", timestamp.to_rfc3339());
-            let lag = (DateTime::now() - timestamp).as_nanos();
-            if lag > 0 {
-                stats!(kafka_consumer_lag = lag);
-            }
-        }
+        check_lag(timestamp(&raw_message));
         if let Some(client) = header(&raw_message, CLIENT) {
             context!(client = client);
         }
@@ -444,6 +435,19 @@ fn key(message: &Record) -> Option<Cow<'_, str>> {
 
 fn payload(message: &Record) -> Cow<'_, str> {
     message.value().map_or_default(|payload| String::from_utf8_lossy(payload))
+}
+
+// lag is the age of the message when its handler starts
+fn check_lag(timestamp: Option<DateTime>) {
+    let Some(timestamp) = timestamp else { return };
+    log!("[message] timestamp={}", timestamp.to_rfc3339());
+    let lag = DateTime::now() - timestamp;
+    if lag.is_positive() {
+        stats!(kafka_consumer_lag = lag.as_nanos());
+        if lag.as_nanos().cast_unsigned() > LONG_CONSUMER_LAG_THRESHOLD.as_nanos() {
+            warn!(error_code = KAFKA_LONG_CONSUMER_LAG, "consumer lag is too long, lag={lag:?}");
+        }
+    }
 }
 
 fn timestamp(message: &Record) -> Option<DateTime> {

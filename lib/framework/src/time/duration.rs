@@ -79,7 +79,6 @@ impl SignedDuration {
     }
 
     #[inline]
-    // lint: expect(unused_pub) api for other workspaces
     pub const fn is_positive(self) -> bool {
         self.0.is_positive()
     }

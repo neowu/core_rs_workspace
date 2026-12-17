@@ -24,7 +24,6 @@ use framework::metrics::Counter;
 use framework::metrics::Metrics;
 use framework::stats;
 use framework::task::TaskExecutor;
-use framework::time::DateTime;
 use framework::validate::Validator;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
@@ -39,6 +38,7 @@ use crate::REF_ID;
 use crate::Subject;
 use crate::consumer::Message;
 use crate::consumer::UNLIMITED;
+use crate::consumer::check_lag;
 use crate::consumer::decode;
 use crate::consumer::header;
 use crate::consumer::timestamp;
@@ -244,13 +244,7 @@ where
         context!(subject = &subject, fn = type_name::<H>());
         let payload = String::from_utf8_lossy(&raw.payload);
         log!("[message] payload={payload}");
-        if let Some(timestamp) = timestamp(&raw) {
-            log!("[message] timestamp={}", timestamp.to_rfc3339());
-            let lag = (DateTime::now() - timestamp).as_nanos();
-            if lag > 0 {
-                stats!(nats_consumer_lag = lag);
-            }
-        }
+        check_lag(timestamp(&raw));
         if let Some(client) = header(&raw, CLIENT) {
             context!(client = client);
         }

@@ -72,6 +72,18 @@ created with create-or-update, so an existing durable picks this up on restart.
 sequence, including messages another instance pulled from the same durable and has not finished,
 so a crash there loses them instead of redelivering.
 
+### A long lag is a warning
+
+Lag is the age of a message when its handler starts, from the server-side publish time (the first
+message of a batch for `BatchConsumer`), recorded as `nats_consumer_lag`. Over 30 s the action is a
+WARN `NATS_LONG_CONSUMER_LAG`: the consumer is falling behind, and the alert is in the action of the app
+that is behind, so it routes by app like any other warning. The threshold is a const
+(`LONG_CONSUMER_LAG_THRESHOLD`), it moves to the consumer config once an app needs its own.
+
+- Rejected: watching `num_pending` of every consumer from the server monitor (`/jsz?consumers=true`,
+  once in `log_processor_rs`). A count needs a threshold per consumer, time does not.
+- Not covered: a consumer that stopped consuming handles no message, so it warns of nothing.
+
 ### Link headers are static `HeaderName`s
 
 `ref_id`, `client` are `HeaderName::from_static` consts. async-nats turns a `&str` key
