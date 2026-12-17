@@ -11,7 +11,7 @@ use framework::web::router::Router;
 use framework_macro::ApiType;
 use framework_macro::Validate;
 use framework_macro::api;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use http_test::GreetRequest;
 use http_test::GreetResponse;
 use http_test::TestServer;
@@ -83,7 +83,7 @@ impl GreetingService for GreetingServiceImpl {
     }
 }
 
-#[integration_test]
+#[e2e_test]
 async fn api_definition() -> Result<(), Exception> {
     // as `System::add_api` does, the services routed on the app router are what `/_sys/api` lists
     let app: Router = GreetingService::route(Arc::new(GreetingServiceImpl)).into();

@@ -3,7 +3,7 @@ use syn::Error;
 mod api;
 mod api_type;
 mod clickhouse;
-mod integration_test;
+mod e2e_test;
 mod model;
 mod postgres;
 mod validate;
@@ -50,9 +50,9 @@ pub fn api(_attr: proc_macro::TokenStream, item: proc_macro::TokenStream) -> pro
     api::build(item.into()).unwrap_or_else(Error::into_compile_error).into()
 }
 
-/// `#[integration_test]` runs an e2e test on the multi thread runtime within a log action named after the fn,
+/// `#[e2e_test]` runs the test on the multi thread runtime within a log action named after the fn,
 /// see spec/test/spec.md. Keep one per file: only the first of a test binary logs.
 #[proc_macro_attribute]
-pub fn integration_test(_attr: proc_macro::TokenStream, item: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    integration_test::build(item.into()).unwrap_or_else(Error::into_compile_error).into()
+pub fn e2e_test(_attr: proc_macro::TokenStream, item: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    e2e_test::build(item.into()).unwrap_or_else(Error::into_compile_error).into()
 }

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use framework::exception::Exception;
 use framework_macro::Entity;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use framework_postgres::Database;
 use framework_postgres::database;
 use framework_postgres::repository;
@@ -34,7 +34,7 @@ async fn count(db: &Database) -> Result<i64, Exception> {
     Ok(database::select_one(db, "SELECT count(*) FROM \"transaction_entity\"", &[]).await?.unwrap_or(0))
 }
 
-#[integration_test]
+#[e2e_test]
 async fn transaction() -> Result<(), Exception> {
     let db = client();
     setup_schema(&db).await?;

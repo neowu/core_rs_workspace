@@ -1,6 +1,6 @@
 use framework::exception::Exception;
 use framework_macro::Entity;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use framework_postgres::Database;
 use framework_postgres::database;
 use framework_postgres::repository;
@@ -33,7 +33,7 @@ async fn setup_schema(db: &Database) -> Result<(), Exception> {
     Ok(())
 }
 
-#[integration_test]
+#[e2e_test]
 async fn auto_increment_id_entity() -> Result<(), Exception> {
     let db = client();
     setup_schema(&db).await?;

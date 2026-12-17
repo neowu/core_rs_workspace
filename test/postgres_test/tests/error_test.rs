@@ -1,11 +1,11 @@
 use framework::exception::Exception;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use framework_postgres::Database;
 use framework_postgres::DbConfig;
 use framework_postgres::database;
 use framework_postgres::error_code;
 
-#[integration_test]
+#[e2e_test]
 async fn error() -> Result<(), Exception> {
     // nothing listens on port 1, connect fails fast
     let db = Database::new(DbConfig {

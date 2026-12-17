@@ -7,12 +7,12 @@ use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::http::header;
 use framework::web::router::Router;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use http_test::TestServer;
 use http_test::execute;
 use http_test::http_client;
 
-#[integration_test]
+#[e2e_test]
 async fn static_files() -> Result<(), Exception> {
     let root = env::temp_dir().join(format!("http_test_{}", process::id()));
     fs::create_dir_all(root.join("www/docs"))?;

@@ -79,11 +79,11 @@ single inheriting member, keeping the declaration next to its patch.
 | Rule | Requirement |
 | --- | --- |
 | `dev_dependency` | Only an e2e test crate has dev-dependencies. |
-| `integration_test_outside_e2e` | Only an e2e test crate has `#[integration_test]` tests. |
+| `e2e_test_outside_e2e_crate` | Only an e2e test crate has `#[e2e_test]` tests. |
 
 A test is a unit test, which only needs its own crate, or an e2e test, in a crate that holds nothing else. The
 two rules keep the line from both sides, by what a test needs and by what it runs: a dev-dependency brings in
-another crate, and `#[integration_test]` starts the system and may call services.
+another crate, and `#[e2e_test]` starts the system and may call services.
 
 A unit test checks its crate with what the crate depends on anyway, in `#[cfg(test)] mod tests`, where it
 reaches private items; the files it reads are in the crate's `tests/assets/`. A test file in the crate's
@@ -104,7 +104,7 @@ included, and so is one that only adds features to a normal dependency. Examples
 dev-dependencies too; they use what the library or binary uses, or move to a crate of their own. A directory
 no member is under is an error. There is no exception; the test moves.
 
-`#[integration_test]` is found as written, by the last segment of the attribute path, in `src`, `tests`,
+`#[e2e_test]` is found as written, by the last segment of the attribute path, in `src`, `tests`,
 `examples` and `benches` of every member that is not an e2e test crate, and reported at the function.
 
 An e2e test crate is all test code, so its own tests are the callers of its helpers.
@@ -161,7 +161,7 @@ Replaces the Clippy lint of the same name, which cannot tell `src` from `tests/`
 checked. Neither are benches and examples.
 
 A test function is one with an attribute whose last path segment is `test` (`#[test]`,
-`#[tokio::test]`) or `integration_test`. Files are read as written, like `file_too_long`: a test a
+`#[tokio::test]`) or `e2e_test`. Files are read as written, like `file_too_long`: a test a
 macro writes is not seen, and a test module in a separate file (`#[cfg(test)] mod x;`) is not
 recognized, so its tests are reported. There is no exception; a test can always move into a
 `#[cfg(test)] mod tests`.
@@ -391,7 +391,7 @@ How the facts are read:
 
 - An item is identified by the file, line and column of its name, which is the same from
   every crate that sees it. A crate is identified by its root file, so a library and its
-  unit tests are one crate, and its integration tests, examples and binaries are others.
+  unit tests are one crate, and the files of its `tests/`, examples and binaries are others.
 - Items are taken from compilations without `cfg(test)`, so test-only items are not
   checked; uses are taken from all compilations.
 - A use is a resolved path, method call, field access, or field named in a struct literal

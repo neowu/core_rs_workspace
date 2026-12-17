@@ -5,7 +5,7 @@ use framework::log;
 use framework::system::CancellationToken;
 use framework_macro::ApiType;
 use framework_macro::Validate;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::BatchConsumer;
 use framework_nats::consumer::BatchConsumerConfig;
@@ -26,7 +26,7 @@ struct TestMessage {
     value: i32,
 }
 
-#[integration_test]
+#[e2e_test]
 async fn batch_message() -> Result<(), Exception> {
     let client = client().await;
     let durable = concat!(env!("CARGO_PKG_NAME"), "_batch");

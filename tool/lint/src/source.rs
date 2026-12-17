@@ -10,10 +10,10 @@ use super::closure;
 use super::comment;
 use super::diagnostic::Diagnostic;
 use super::diagnostic::Finding;
+use super::e2e_test;
 use super::error_code;
 use super::field_name;
 use super::file_length;
-use super::integration_test;
 use super::item_order;
 use super::lexer;
 use super::macro_use;
@@ -70,7 +70,7 @@ fn check_file(
     findings.extend(item_order::check(&ast));
     findings.extend(macro_use::check(&ast));
     if !e2e {
-        findings.extend(integration_test::check(&ast));
+        findings.extend(e2e_test::check(&ast));
     }
     if in_src {
         findings.extend(test_module::check(source, &ast));

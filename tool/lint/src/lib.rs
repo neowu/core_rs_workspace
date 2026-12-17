@@ -9,10 +9,10 @@ use std::process::ExitCode;
 mod closure;
 mod comment;
 mod diagnostic;
+mod e2e_test;
 mod error_code;
 mod field_name;
 mod file_length;
-mod integration_test;
 mod item_order;
 mod lexer;
 mod macro_use;
@@ -33,7 +33,7 @@ pub struct LintConfig {
     /// Maximum levels of `if`, `match` and loops nested in a function.
     pub max_nesting: usize,
     /// Member directories, relative to the workspace root, of the e2e test crates: only they have dev-dependencies
-    /// and `#[integration_test]` tests.
+    /// and `#[e2e_test]` tests.
     pub e2e_tests: Vec<&'static str>,
     /// Maximum lines of a comment.
     pub max_comment_lines: usize,

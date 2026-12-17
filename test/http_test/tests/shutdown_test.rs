@@ -13,7 +13,7 @@ use framework::web::response::Response;
 use framework::web::router::Router;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use h2::client;
 use http_test::TestServer;
 use http_test::execute;
@@ -34,7 +34,7 @@ async fn slow(started: Arc<Semaphore>, _request: Request) -> Result<Response, Ex
     Ok(Response::text("slow"))
 }
 
-#[integration_test]
+#[e2e_test]
 async fn shutdown() -> Result<(), Exception> {
     shutdown_delay().await?;
     retry_connection_refused().await

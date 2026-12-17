@@ -21,7 +21,7 @@ use framework::web::error_code;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use http_test::GreetRequest;
 use http_test::GreetResponse;
 use http_test::TestServer;
@@ -134,7 +134,7 @@ async fn error_responses(client: &HttpClient, server: &TestServer) -> Result<(),
     Ok(())
 }
 
-#[integration_test]
+#[e2e_test]
 async fn request_response() -> Result<(), Exception> {
     let router = Router::new()
         .merge(

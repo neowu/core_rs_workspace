@@ -5,7 +5,7 @@ use framework::system::CancellationToken;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
 use framework_macro::Validate;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use kafka_test::AppState;
 use kafka_test::consumer;
 use kafka_test::producer;
@@ -25,7 +25,7 @@ struct TestMessage2 {
     value: i32,
 }
 
-#[integration_test]
+#[e2e_test]
 async fn single_message() -> Result<(), Exception> {
     let topic_1 = topic::<TestMessage>("kafka_test_1");
     let topic_2 = topic::<TestMessage2>("kafka_test_2");

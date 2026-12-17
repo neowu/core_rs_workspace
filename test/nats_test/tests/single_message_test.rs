@@ -7,7 +7,7 @@ use framework::log;
 use framework::system::CancellationToken;
 use framework_macro::ApiType;
 use framework_macro::Validate;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::Consumer;
 use framework_nats::consumer::ConsumerConfig;
@@ -34,7 +34,7 @@ struct TestMessage2 {
     value: i32,
 }
 
-#[integration_test]
+#[e2e_test]
 async fn single_message() -> Result<(), Exception> {
     let client = client().await;
 

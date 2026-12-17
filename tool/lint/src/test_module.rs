@@ -161,9 +161,9 @@ fn visit(items: &[Item], findings: &mut Vec<Finding>) {
     }
 }
 
-/// `#[test]` and what stands for it, like `#[tokio::test]` and `#[integration_test]`.
+/// `#[test]` and what stands for it, like `#[tokio::test]` and `#[e2e_test]`.
 fn is_test(attr: &Attribute) -> bool {
-    attr.path().segments.last().is_some_and(|segment| segment.ident == "test" || segment.ident == "integration_test")
+    attr.path().segments.last().is_some_and(|segment| segment.ident == "test" || segment.ident == "e2e_test")
 }
 
 pub(super) fn cfg_test(attrs: &[Attribute]) -> bool {
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn reports_tests_outside() {
-        let source = "#[test]\nfn top() {}\nmod plain {\n    #[tokio::test(flavor = \"multi_thread\")]\n    async fn nested() {}\n    #[integration_test]\n    async fn e2e() {}\n}\n";
+        let source = "#[test]\nfn top() {}\nmod plain {\n    #[tokio::test(flavor = \"multi_thread\")]\n    async fn nested() {}\n    #[e2e_test]\n    async fn e2e() {}\n}\n";
         assert_eq!(found(source), ["2:4 top", "5:14 nested", "7:14 e2e"]);
     }
 

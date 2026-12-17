@@ -8,7 +8,7 @@ use framework::json;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use futures::future::try_join_all;
 use http_test::GreetRequest;
 use http_test::GreetResponse;
@@ -25,7 +25,7 @@ async fn version(_state: Arc<()>, request: Request) -> Result<Response, Exceptio
     Ok(Response::text(format!("{:?}", request.version())))
 }
 
-#[integration_test]
+#[e2e_test]
 async fn h2c() -> Result<(), Exception> {
     let router =
         Router::state(Arc::new(())).route(Method::POST, "/greet", greet).route(Method::GET, "/version", version);

@@ -20,7 +20,7 @@ use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
 use framework::web::sse::SseChannel;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use futures::TryStreamExt as _;
 use http_test::TestServer;
 use http_test::execute;
@@ -137,7 +137,7 @@ async fn assert_retry(mut source: EventSource, expected: &[&str]) -> Result<(), 
     Ok(())
 }
 
-#[integration_test]
+#[e2e_test]
 async fn sse() -> Result<(), Exception> {
     let (signal, mut signals) = mpsc::unbounded_channel();
     let state = Arc::new(AppState { signal, subscribers: Mutex::default() });

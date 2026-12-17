@@ -8,7 +8,7 @@ use framework_clickhouse::clickhouse;
 use framework_clickhouse::clickhouse::Row;
 use framework_clickhouse::types::Date16;
 use framework_clickhouse::types::DateTime64;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -36,7 +36,7 @@ async fn setup_schema(clickhouse: &ClickHouse) -> Result<(), Exception> {
     Ok(())
 }
 
-#[integration_test]
+#[e2e_test]
 async fn date() -> Result<(), Exception> {
     let clickhouse = client();
 

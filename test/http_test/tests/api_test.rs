@@ -22,7 +22,7 @@ use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
 use framework_macro::api;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use http_test::GreetRequest;
 use http_test::GreetResponse;
 use http_test::TestServer;
@@ -78,7 +78,7 @@ impl GreetingService for GreetingServiceImpl {
     }
 }
 
-#[integration_test]
+#[e2e_test]
 async fn api() -> Result<(), Exception> {
     let mut server = TestServer::start(GreetingService::route(Arc::new(GreetingServiceImpl))).await;
     let http1 = http_client(false);

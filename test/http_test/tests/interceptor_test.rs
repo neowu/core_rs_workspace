@@ -12,7 +12,7 @@ use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Next;
 use framework::web::router::Router;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use http_test::TestServer;
 use http_test::execute;
 use http_test::http_client;
@@ -54,7 +54,7 @@ async fn public(_state: Arc<AppState>, _request: Request) -> Result<Response, Ex
     Ok(Response::text(USER.try_with(|_user| ()).is_ok().to_string()))
 }
 
-#[integration_test]
+#[e2e_test]
 async fn interceptor() -> Result<(), Exception> {
     let state = Arc::new(AppState { token: "secret" });
     let router = Router::new().merge(Router::state(Arc::clone(&state)).route(Method::GET, "/public", public)).merge(

@@ -1,6 +1,6 @@
 use framework::exception::Exception;
 use framework_macro::FromRow;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use framework_postgres::database;
 use framework_postgres::error_code;
 use postgres_test::client;
@@ -17,7 +17,7 @@ struct TableStats {
     comment: Option<String>,
 }
 
-#[integration_test]
+#[e2e_test]
 async fn from_row() -> Result<(), Exception> {
     let db = client();
 

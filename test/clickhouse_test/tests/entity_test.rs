@@ -5,7 +5,7 @@ use framework_clickhouse::ClickHouse;
 use framework_clickhouse::clickhouse;
 use framework_clickhouse::clickhouse::Row;
 use framework_macro::Enum8;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -40,7 +40,7 @@ async fn setup_schema(clickhouse: &ClickHouse) -> Result<(), Exception> {
     Ok(())
 }
 
-#[integration_test]
+#[e2e_test]
 async fn entity() -> Result<(), Exception> {
     let clickhouse = client();
 

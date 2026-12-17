@@ -5,7 +5,7 @@ use framework::json::to_json;
 use framework::system::CancellationToken;
 use framework_macro::ApiType;
 use framework_macro::Validate;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::BatchConsumer;
 use framework_nats::consumer::BatchConsumerConfig;
@@ -28,7 +28,7 @@ struct TestMessage {
 
 // with a backlog, a batch fills up to batch_max_messages; the server default max_ack_pending (1000)
 // would cut it at 1000 and leave it waiting for batch_max_wait
-#[integration_test]
+#[e2e_test]
 async fn batch_consumer_backlog() -> Result<(), Exception> {
     let client = client().await;
     let durable = concat!(env!("CARGO_PKG_NAME"), "_backlog");

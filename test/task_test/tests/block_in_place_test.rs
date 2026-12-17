@@ -4,12 +4,12 @@ use std::time::Duration;
 use framework::exception::Exception;
 use framework::spawn_action;
 use framework::task::block_in_place;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use tokio::time::sleep;
 
 // the closure blocks its worker thread, the runtime keeps serving other tasks meanwhile:
 // it waits on a value only a spawned action can produce
-#[integration_test]
+#[e2e_test]
 #[expect(clippy::unused_async, reason = "block_in_place needs the runtime of an async test")]
 async fn block_in_place_keeps_runtime_serving() -> Result<(), Exception> {
     let (sender, receiver) = mpsc::channel();

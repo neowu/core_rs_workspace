@@ -12,13 +12,13 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
     let mut function: ItemFn = parse2(tokens)?;
 
     if function.sig.asyncness.is_none() {
-        return Err(Error::new_spanned(&function.sig, "integration test must be async fn"));
+        return Err(Error::new_spanned(&function.sig, "e2e test must be async fn"));
     }
     if !function.sig.inputs.is_empty() {
-        return Err(Error::new_spanned(&function.sig.inputs, "integration test must not take any argument"));
+        return Err(Error::new_spanned(&function.sig.inputs, "e2e test must not take any argument"));
     }
     if matches!(function.sig.output, ReturnType::Default) {
-        return Err(Error::new_spanned(&function.sig, "integration test must return Result<(), Exception>"));
+        return Err(Error::new_spanned(&function.sig, "e2e test must return Result<(), Exception>"));
     }
 
     let attrs = function.attrs.clone();

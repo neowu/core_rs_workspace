@@ -7,7 +7,7 @@ use framework_kafka::consumer::ConsumerConfig;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
 use framework_macro::Validate;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use kafka_test::AppState;
 use kafka_test::consumer_in_group;
 use kafka_test::producer;
@@ -22,7 +22,7 @@ struct TestMessage {
     value: i32,
 }
 
-#[integration_test]
+#[e2e_test]
 async fn commit() -> Result<(), Exception> {
     let topic_6 = topic::<TestMessage>("kafka_test_6");
     let group = unique(concat!(env!("CARGO_PKG_NAME"), "_commit"));

@@ -9,7 +9,7 @@ use framework::system::diagnostic;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use http_test::TestServer;
 use http_test::execute;
 use http_test::http_client;
@@ -29,7 +29,7 @@ async fn slow(state: Arc<AppState>, _request: Request) -> Result<Response, Excep
     Ok(Response::text("done"))
 }
 
-#[integration_test]
+#[e2e_test]
 async fn in_flight_actions() -> Result<(), Exception> {
     let state = Arc::new(AppState::default());
     let mut server = TestServer::start(Router::state(Arc::clone(&state)).route(Method::GET, "/slow", slow)).await;

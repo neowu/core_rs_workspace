@@ -9,7 +9,7 @@ use framework_kafka::consumer::ConsumerConfig;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
 use framework_macro::Validate;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use kafka_test::AppState;
 use kafka_test::consumer_with_config;
 use kafka_test::producer;
@@ -27,7 +27,7 @@ struct TestMessage {
 static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 static MAX_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
-#[integration_test]
+#[e2e_test]
 async fn concurrency() -> Result<(), Exception> {
     let topic_4 = topic::<TestMessage>("kafka_test_4");
     let topic_5 = topic::<TestMessage>("kafka_test_5");

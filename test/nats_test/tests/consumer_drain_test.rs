@@ -5,7 +5,7 @@ use framework::exception::Exception;
 use framework::system::CancellationToken;
 use framework_macro::ApiType;
 use framework_macro::Validate;
-use framework_macro::integration_test;
+use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::Consumer;
 use framework_nats::consumer::ConsumerConfig;
@@ -39,7 +39,7 @@ struct State {
 
 // shutdown with messages pulled and queued behind a busy handler: the in-flight one finishes, the queued
 // ones are nak'd and the next release handles them right away, none left for redelivery after ack_wait
-#[integration_test]
+#[e2e_test]
 async fn consumer_drain() -> Result<(), Exception> {
     let client = client().await;
     let durable = concat!(env!("CARGO_PKG_NAME"), "_drain");

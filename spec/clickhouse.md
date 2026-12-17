@@ -62,7 +62,8 @@ rather than a fallback variant — a value the schema does not have means the ru
 have diverged, and a silent default would hide it.
 
 The derive lives in `framework_macro`, because a proc macro crate cannot use its own derive; its
-serde behaviour is covered by a test in `framework_clickhouse` instead.
+serde behaviour is covered by a unit test in `framework::json` instead, the one library crate that
+depends on both the derive and serde.
 
 ## Params are bound, not formatted
 
