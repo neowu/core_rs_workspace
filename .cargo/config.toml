@@ -1,7 +1,7 @@
 [alias]
 lint = "run --quiet -p xtask -- lint"
 # e2e tests that need no external service
-e2e-local = "test -p http_test -p lint_test -p task_test"
+e2e-local = "test -p http_test -p lint_test -p scheduler_test -p task_test"
 
 [build]
 warnings = "deny"

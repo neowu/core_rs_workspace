@@ -49,7 +49,8 @@ where
 {
     /// `PUT /_sys/job/trigger` with `{"job": "name"}` triggers a job.
     /// No access control, served by the sys server on loopback, added by `System::add_sys_routes`.
-    pub(crate) fn routes(&self, state: Arc<S>) -> Router {
+    // lint: expect(unused_pub) api for other workspaces, to wire the scheduler by hand
+    pub fn routes(&self, state: Arc<S>) -> Router {
         let schedules = self.schedules.iter().map(|schedule| (schedule.name, Arc::clone(schedule))).collect();
         let state = JobState { state, timezone: self.timezone, schedules, executor: Arc::clone(&self.executor) };
         Router::state(Arc::new(state)).route(Method::PUT, "/_sys/job/trigger", trigger_job).into()

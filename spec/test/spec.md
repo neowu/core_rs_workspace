@@ -2,7 +2,7 @@
 
 E2e test crates live under `test/`, one crate per service:
 [http](http.md) · [nats](nats.md) · [kafka](kafka.md) · [postgres](postgres.md) · [clickhouse](clickhouse.md).
-`task_test` needs no service but starts the system, so it is here too. `lint_test` is the one crate with a
+`task_test` and [`scheduler_test`](scheduler.md) need no service but start the system, so they are here too. `lint_test` is the one crate with a
 plain `#[test]`, and the rules below do not apply to it: it runs `cargo lint` on the workspace in its
 `assets/` (see [lint](../lint.md)), which builds the nightly probe.
 
@@ -13,7 +13,7 @@ its own crate is a unit test and stays there, in `#[cfg(test)] mod tests`: the u
 files keeps them in the crate's `tests/assets/`, as the api validator tests of `log_processor` do; the
 crate's `tests/` holds no test code. No test keeps an item `pub` or alive, see [lint](../lint.md).
 
-`cargo e2e-local` runs the crates that need no external service (`http_test`, `task_test` and `lint_test`),
+`cargo e2e-local` runs the crates that need no external service (`http_test`, `scheduler_test`, `task_test` and `lint_test`),
 CI runs it too; the package list is in `.cargo/config.toml`, add new service-free crates there.
 
 - Every test uses `#[e2e_test]`: it initializes `System`, runs the body in a log action

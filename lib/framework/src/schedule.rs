@@ -86,7 +86,8 @@ where
     }
 
     /// The jobs added so far, added by `System::add_api`.
-    pub(crate) fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
+    // lint: expect(unused_pub) api for other workspaces, to wire the scheduler by hand
+    pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
         let mut jobs = Vec::with_capacity(self.schedules.len());
         for schedule in &self.schedules {
             let trigger = match schedule.trigger {
@@ -102,7 +103,9 @@ where
         }
     }
 
-    pub(crate) async fn start(self, state: Arc<S>, shutdown_signal: CancellationToken) {
+    /// Started by `System::start_scheduler`, or by hand with `System::start_service`.
+    // lint: expect(unused_pub) api for other workspaces, to wire the scheduler by hand
+    pub async fn start(self, state: Arc<S>, shutdown_signal: CancellationToken) {
         assert!(!self.schedules.is_empty(), "scheduler does not have any jobs");
 
         console!("start scheduler");
