@@ -17,6 +17,7 @@ use framework::console;
 use framework::context;
 use framework::exception;
 use framework::exception::Exception;
+use framework::handler::Handler;
 use framework::log;
 use framework::metrics::Counter;
 use framework::metrics::Metrics;
@@ -64,13 +65,13 @@ pub struct BatchConsumer<S, M, H> {
     _marker: PhantomData<fn(S, M)>,
 }
 
-impl<S, M, H, Fut> BatchConsumer<S, M, H>
+impl<S, M, H> BatchConsumer<S, M, H>
 where
-    S: Clone + Send + Sync + 'static,
+    S: Send + Sync + 'static,
     M: ApiType + DeserializeOwned + Validator + Send + 'static,
-    H: Fn(S, Vec<Message<M>>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+    H: for<'a> Handler<'a, S, Vec<Message<M>>>,
 {
+    /// Creates a batch consumer with an `async fn(&S, Vec<Message<M>>) -> Result<(), Exception>` handler.
     pub fn new(
         client: Client,
         stream: &'static str,
@@ -104,7 +105,7 @@ where
     }
 
     // lint: expect(unused_pub) api for other workspaces
-    pub async fn start(self, state: S, shutdown_signal: CancellationToken) {
+    pub async fn start(self, state: Arc<S>, shutdown_signal: CancellationToken) {
         let BatchConsumer { context, stream, durable, subject, handler, config, counter, .. } = self;
 
         console!(
@@ -142,7 +143,7 @@ where
                 Ok(batch) => {
                     let raw_messages = read_batch(batch, subject).await;
                     if !raw_messages.is_empty() {
-                        handle_batch(subject, &raw_messages, &handler, state.clone(), &counter).await;
+                        handle_batch(subject, &raw_messages, &handler, state.as_ref(), &counter).await;
                     }
                 }
                 Err(e) => {
@@ -169,16 +170,15 @@ async fn read_batch(mut batch: Batch, subject: &str) -> Vec<jetstream::Message> 
     raw_messages
 }
 
-fn handle_batch<H, S, M, Fut>(
+fn handle_batch<H, S, M>(
     subject: &'static str,
     raw_messages: &[jetstream::Message],
     handler: &H,
-    state: S,
+    state: &S,
     counter: &Counter,
 ) -> impl Future<Output = ()>
 where
-    H: Fn(S, Vec<Message<M>>) -> Fut,
-    Fut: Future<Output = Result<(), Exception>>,
+    H: for<'a> Handler<'a, S, Vec<Message<M>>>,
     M: DeserializeOwned + Validator,
 {
     let ref_id: Option<Vec<String>> = raw_messages
@@ -213,7 +213,7 @@ where
         stats!(nats_read_messages = messages.len(), nats_read_bytes = bytes);
         check_lag(raw_messages.first().and_then(timestamp));
 
-        let result = handler(state, messages).await;
+        let result = handler.handle(state, messages).await;
         // ack the latest only; AckPolicy::All acks the whole batch. always ack regardless of result.
         if let Some(raw) = raw_messages.last()
             && let Err(e) = raw.ack().await

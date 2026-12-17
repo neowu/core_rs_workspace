@@ -30,11 +30,10 @@ struct TestMessage {
     value: i32,
 }
 
-#[derive(Clone)]
 struct State {
-    started: Arc<Notify>,
+    started: Notify,
     release: CancellationToken,
-    handled: Arc<Semaphore>,
+    handled: Semaphore,
 }
 
 // shutdown with messages pulled and queued behind a busy handler: the in-flight one finishes, the queued
@@ -47,16 +46,13 @@ async fn consumer_drain() -> Result<(), Exception> {
     setup_consumer(client.clone(), durable, AckPolicy::Explicit).await;
 
     let subject: Subject<TestMessage> = Subject::new("nats_test.drain");
-    let state = State {
-        started: Arc::new(Notify::new()),
-        release: CancellationToken::new(),
-        handled: Arc::new(Semaphore::new(0)),
-    };
+    let state =
+        Arc::new(State { started: Notify::new(), release: CancellationToken::new(), handled: Semaphore::new(0) });
     let config = ConsumerConfig { max_concurrency: 1, ..ConsumerConfig::default() };
     let start = |shutdown_signal: CancellationToken| {
         let mut consumer = Consumer::new(client.clone(), STREAM, durable, config);
         consumer.add_handler(&subject, handler);
-        tokio::spawn(consumer.start(state.clone(), shutdown_signal))
+        tokio::spawn(consumer.start(Arc::clone(&state), shutdown_signal))
     };
 
     let shutdown_signal = CancellationToken::new();
@@ -89,7 +85,7 @@ async fn consumer_drain() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn handler(state: State, _message: Message<TestMessage>) -> Result<(), Exception> {
+async fn handler(state: &State, _message: Message<TestMessage>) -> Result<(), Exception> {
     state.started.notify_one();
     state.release.cancelled().await;
     state.handled.add_permits(1);

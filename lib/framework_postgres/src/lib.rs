@@ -92,6 +92,9 @@ impl Executor for &Database {
     }
 }
 
+// a clone is a handle to the same pool: handlers borrow `&S`, so a task that outlives its handler
+// (e.g. `spawn_action!`) clones the database out of the state
+#[derive(Clone)]
 pub struct Database {
     pool: Arc<ResourcePool<ConnectionManager>>,
     uri: &'static str,

@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use framework::appender::MetricsMessage;
 use framework::exception::Exception;
@@ -66,7 +65,7 @@ impl Monitor {
         }
     }
 
-    pub(crate) fn schedule(&self, scheduler: &mut Scheduler<Arc<AppState>>) {
+    pub(crate) fn schedule(&self, scheduler: &mut Scheduler<AppState>) {
         if self.kube.is_some() {
             scheduler.schedule_fixed_rate("kube_monitor_job", kube_monitor_job, SignedDuration::from_secs(30));
         }

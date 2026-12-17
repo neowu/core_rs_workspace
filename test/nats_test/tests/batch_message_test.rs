@@ -46,8 +46,9 @@ async fn batch_message() -> Result<(), Exception> {
         test_batch_message_handler,
         BatchConsumerConfig::default(),
     );
-    let batch_consumer =
-        tokio::spawn(batch_consumer.start(AppState { semaphore: Arc::clone(&semaphore) }, shutdown_signal.clone()));
+    let batch_consumer = tokio::spawn(
+        batch_consumer.start(Arc::new(AppState { semaphore: Arc::clone(&semaphore) }), shutdown_signal.clone()),
+    );
 
     let producer = Producer::new(client);
     for i in 0..10 {
@@ -62,7 +63,7 @@ async fn batch_message() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_batch_message_handler(state: AppState, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
+async fn test_batch_message_handler(state: &AppState, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
     log::trace();
     for message in messages {
         assert_eq!(message.subject, "nats_test.3");

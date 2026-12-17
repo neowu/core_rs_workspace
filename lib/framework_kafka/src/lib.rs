@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::sync::Arc;
 use std::time::Duration;
 
 use framework::system::Running;
@@ -37,15 +38,15 @@ const LONG_CONSUMER_LAG_THRESHOLD: Duration = Duration::from_secs(30);
 
 /// Starts the consumer with its metrics and the topics of its handlers listed in `GET /_sys/api`.
 pub trait SystemKafkaExt {
-    fn start_kafka_consumer<S>(&mut self, consumer: MessageConsumer<S>, state: S)
+    fn start_kafka_consumer<S>(&mut self, consumer: MessageConsumer<S>, state: Arc<S>)
     where
-        S: Clone + Send + Sync + 'static;
+        S: Send + Sync + 'static;
 }
 
 impl SystemKafkaExt for System<Running> {
-    fn start_kafka_consumer<S>(&mut self, consumer: MessageConsumer<S>, state: S)
+    fn start_kafka_consumer<S>(&mut self, consumer: MessageConsumer<S>, state: Arc<S>)
     where
-        S: Clone + Send + Sync + 'static,
+        S: Send + Sync + 'static,
     {
         self.add_metrics(consumer.metrics());
         self.add_api(consumer.api());

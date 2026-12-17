@@ -1,7 +1,8 @@
 # `#[api]` route: leak the service instead of `Arc`
 
-Status: undecided, `route(Arc<Self>)` kept for now. Leak only is not enough, see "Revision: freeable static
-state" at the end, which supersedes "close, don't drop" as the only cleanup path.
+Status: dropped, state stays `Arc<S>`. Handlers borrow `&S` since 2026-12, which removes the refcount per
+request this plan was for, see "Revision: superseded by state borrowing" at the end. The sections before it
+are kept as the record of why leak / `Owner` were considered.
 
 ## Background
 
@@ -220,3 +221,38 @@ cleans.
 - demo: `AppState` from `Box::leak` to `Owner`, free in the shutdown order above.
 - spec: `spec/http_server_api.md` (route contract), shutdown order + the `Shared` holder contract.
 - verify with the A/B benchmark first; the gain must be real before paying the api change.
+
+## Revision: superseded by state borrowing (2026-12-17)
+
+Controllers, interceptors, consumer handlers and jobs take `&S`; servers, consumers and the scheduler are
+given `Arc<S>` (`lib/framework/src/handler.rs`, `web/router.rs`).
+
+### The motive is gone
+
+- http: state is bound to each route when the router is built, no state clone per request.
+- consumers / scheduler: one `Arc` clone per spawned task (kafka key group, nats single message, job run),
+  never per message inside a task; kafka bulk and nats batch handlers clone per poll / not at all.
+- what a leak or `Shared` would still save is that clone per spawn, beside a `tokio::spawn` that already
+  allocates and does its own atomic ops. Not expected to be measurable.
+
+### `Arc` gives the `Owner` / `Shared` behaviour, without unsafe
+
+- clean shutdown: each service drops its `Arc` as it stops, the last one drops the state inside the runtime,
+  before the executor and the logger stop, so third party `Drop` cleanup runs and is logged. Checked with
+  an example whose state logs in `Drop` (scheduler + http server, SIGTERM): dropped right after "http server
+  stopped", `Handle::try_current()` ok.
+- timed out shutdown: an abandoned task keeps its `Arc`, the state is not dropped. The "leak" fallback chosen
+  above, automatic.
+
+### Unchanged
+
+No safe scoped async spawn, leaked state never drops, `Owner::free` stays `unsafe` with a contract the
+framework cannot enforce.
+
+### If it comes back
+
+- handlers no longer know how state is owned: moving to a leaked or `Owner` handle touches the `start_*`
+  signatures and `main.rs`, no handler. Revisit only if a benchmark shows the clone per spawn.
+- async graceful close (`Drop` cannot await): `Arc::into_inner(state)` after the services stop returns the
+  state only when nothing else holds it, the safe "free if drained". `System::run` needs a hook before the
+  logger flush for it.

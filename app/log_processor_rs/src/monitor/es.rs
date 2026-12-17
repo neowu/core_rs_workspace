@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use framework::appender::MetricsMessage;
 use framework::exception;
@@ -67,7 +66,7 @@ impl EsMonitor {
     }
 }
 
-pub(crate) async fn es_monitor_job(state: Arc<AppState>, _context: JobContext) -> Result<(), Exception> {
+pub(crate) async fn es_monitor_job(state: &AppState, _context: JobContext) -> Result<(), Exception> {
     let monitor = &state.monitor;
     let mut result = Ok(());
     // one cluster failing must not stop the others from being collected

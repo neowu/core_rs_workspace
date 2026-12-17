@@ -46,7 +46,7 @@ async fn single_message() -> Result<(), Exception> {
     consumer.add_handler(&topic_1, test_message_handler);
     consumer.add_handler(&topic_2, test_message_handler_2);
     let consumer =
-        tokio::spawn(consumer.start(AppState { semaphore: Arc::clone(&semaphore) }, shutdown_signal.clone()));
+        tokio::spawn(consumer.start(Arc::new(AppState { semaphore: Arc::clone(&semaphore) }), shutdown_signal.clone()));
 
     let _permits = semaphore.acquire_many(2).await.unwrap();
     shutdown_signal.cancel();
@@ -57,14 +57,14 @@ async fn single_message() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_message_handler(state: AppState, message: Message<TestMessage>) -> Result<(), Exception> {
+async fn test_message_handler(state: &AppState, message: Message<TestMessage>) -> Result<(), Exception> {
     state.semaphore.add_permits(1);
     assert_eq!(message.key.as_deref(), Some("k1"));
     assert_eq!(message.payload.value, "v1");
     Ok(())
 }
 
-async fn test_message_handler_2(state: AppState, message: Message<TestMessage2>) -> Result<(), Exception> {
+async fn test_message_handler_2(state: &AppState, message: Message<TestMessage2>) -> Result<(), Exception> {
     assert_eq!(message.key, None);
     assert_eq!(message.payload.value, 3);
     state.semaphore.add_permits(1);

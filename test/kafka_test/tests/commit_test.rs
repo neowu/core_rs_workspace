@@ -54,7 +54,8 @@ async fn consume(
     let shutdown_signal = CancellationToken::new();
     let mut consumer = consumer_in_group(group, &ConsumerConfig::default());
     consumer.add_handler(topic, test_message_handler);
-    let consumer = tokio::spawn(consumer.start(AppState { semaphore: Arc::clone(semaphore) }, shutdown_signal.clone()));
+    let consumer =
+        tokio::spawn(consumer.start(Arc::new(AppState { semaphore: Arc::clone(semaphore) }), shutdown_signal.clone()));
 
     semaphore.acquire_many(expected).await?.forget();
     shutdown_signal.cancel();
@@ -62,7 +63,7 @@ async fn consume(
     Ok(())
 }
 
-async fn test_message_handler(state: AppState, _message: Message<TestMessage>) -> Result<(), Exception> {
+async fn test_message_handler(state: &AppState, _message: Message<TestMessage>) -> Result<(), Exception> {
     state.semaphore.add_permits(1);
     Ok(())
 }

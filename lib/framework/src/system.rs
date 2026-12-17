@@ -146,12 +146,12 @@ impl System<Running> {
     }
 
     /// Starts the scheduler with its jobs listed in `GET /_sys/api` and its trigger route on the sys server.
-    pub fn start_scheduler<T>(&mut self, scheduler: Scheduler<T>, state: T)
+    pub fn start_scheduler<S>(&mut self, scheduler: Scheduler<S>, state: Arc<S>)
     where
-        T: Clone + Send + Sync + 'static,
+        S: Send + Sync + 'static,
     {
         self.add_api(scheduler.api());
-        self.add_sys_routes(scheduler.routes(state.clone()));
+        self.add_sys_routes(scheduler.routes(Arc::clone(&state)));
         self.start_service(|token| scheduler.start(state, token));
     }
 

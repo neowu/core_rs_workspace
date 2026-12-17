@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use framework::exception::Exception;
 use framework::time::DateTime;
@@ -40,7 +39,7 @@ pub(crate) struct StatMessage {
 }
 
 pub(crate) async fn stat_message_handler(
-    state: Arc<AppState>,
+    state: &AppState,
     messages: Vec<Message<StatMessage>>,
 ) -> Result<(), Exception> {
     // insert first, storing the logs matters more than alerting;

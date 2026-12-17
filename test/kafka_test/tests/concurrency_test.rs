@@ -50,7 +50,7 @@ async fn concurrency() -> Result<(), Exception> {
     consumer.add_handler(&topic_4, test_message_handler);
     consumer.add_bulk_handler(&topic_5, test_bulk_message_handler);
     let consumer =
-        tokio::spawn(consumer.start(AppState { semaphore: Arc::clone(&semaphore) }, shutdown_signal.clone()));
+        tokio::spawn(consumer.start(Arc::new(AppState { semaphore: Arc::clone(&semaphore) }), shutdown_signal.clone()));
 
     let _permits = semaphore.acquire_many(10).await.unwrap();
     shutdown_signal.cancel();
@@ -62,14 +62,14 @@ async fn concurrency() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_message_handler(state: AppState, message: Message<TestMessage>) -> Result<(), Exception> {
+async fn test_message_handler(state: &AppState, message: Message<TestMessage>) -> Result<(), Exception> {
     assert_eq!(message.key, Some(message.payload.value.to_string()));
     track_in_flight().await;
     state.semaphore.add_permits(1);
     Ok(())
 }
 
-async fn test_bulk_message_handler(state: AppState, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
+async fn test_bulk_message_handler(state: &AppState, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
     track_in_flight().await;
     state.semaphore.add_permits(messages.len());
     Ok(())

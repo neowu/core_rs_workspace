@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use framework::exception::Exception;
 use framework_clickhouse::ClickHouse;
@@ -20,7 +19,7 @@ use crate::kafka::OptionMap;
 use crate::kafka::Stats;
 
 pub(crate) async fn event_message_handler(
-    state: Arc<AppState>,
+    state: &AppState,
     messages: Vec<Message<EventMessage>>,
 ) -> Result<(), Exception> {
     // insert first, storing the logs matters more than alerting;

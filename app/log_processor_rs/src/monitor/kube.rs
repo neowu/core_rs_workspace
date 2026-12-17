@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs;
-use std::sync::Arc;
 use std::time::Duration;
 
 use framework::exception;
@@ -67,7 +66,7 @@ impl KubeMonitor {
     }
 }
 
-pub(crate) async fn kube_monitor_job(state: Arc<AppState>, _context: JobContext) -> Result<(), Exception> {
+pub(crate) async fn kube_monitor_job(state: &AppState, _context: JobContext) -> Result<(), Exception> {
     let monitor = &state.monitor;
     let kube = monitor.kube.as_ref().expect("job is only scheduled with kube config");
 

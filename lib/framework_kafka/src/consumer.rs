@@ -26,6 +26,7 @@ use framework::console;
 use framework::context;
 use framework::exception;
 use framework::exception::Exception;
+use framework::handler::Handler;
 use framework::json::from_json;
 use framework::log;
 use framework::metrics::Counter;
@@ -58,7 +59,7 @@ pub struct Message<T> {
 }
 
 type Record = ConsumerRecord<Bytes, Bytes>;
-type MessageHandler<S> = Box<dyn Fn(S, Vec<Record>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+type TopicHandler<S> = Box<dyn Fn(Arc<S>, Vec<Record>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 pub struct ConsumerConfig {
     // max in-flight handlers (semaphore size) across topics: each add_handler key group and each
@@ -86,7 +87,7 @@ impl Default for ConsumerConfig {
 pub struct MessageConsumer<S> {
     bootstrap_servers: String,
     config: KafkaConsumerConfig,
-    handlers: HashMap<&'static str, MessageHandler<S>>,
+    handlers: HashMap<&'static str, TopicHandler<S>>,
     types: Vec<(&'static str, TypeRefFn)>,
     poll_max_wait_time: Duration,
     poll_max_records: usize,
@@ -96,7 +97,7 @@ pub struct MessageConsumer<S> {
 
 impl<S> MessageConsumer<S>
 where
-    S: Clone + Send + Sync + 'static,
+    S: Send + Sync + 'static,
 {
     // group_id usually be env!("CARGO_BIN_NAME")
     pub fn new(bootstrap_servers: String, group_id: &'static str, config: &ConsumerConfig) -> MessageConsumer<S> {
@@ -138,36 +139,35 @@ where
         }
     }
 
+    /// Registers an `async fn(&S, Message<M>) -> Result<(), Exception>` handler.
     // lint: expect(unused_pub) api for other workspaces
-    pub fn add_handler<H, Fut, M>(&mut self, topic: &Topic<M>, handler: H)
+    pub fn add_handler<H, M>(&mut self, topic: &Topic<M>, handler: H)
     where
-        H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+        H: for<'a> Handler<'a, S, Message<M>> + Copy,
         M: ApiType + DeserializeOwned + Validator + Send + 'static,
-        S: Clone + Send + Sync + 'static,
     {
         let topic = topic.name;
         self.types.push((topic, M::type_ref));
         let counter = Arc::clone(&self.counter);
         let semaphore = Arc::clone(&self.semaphore);
-        let wrapper: MessageHandler<S> = Box::new(move |state: S, messages: Vec<Record>| {
+        let wrapper: TopicHandler<S> = Box::new(move |state: Arc<S>, messages: Vec<Record>| {
             Box::pin(handle_messages(topic, messages, handler, state, Arc::clone(&counter), Arc::clone(&semaphore)))
         });
 
         self.handlers.insert(topic, wrapper);
     }
 
-    pub fn add_bulk_handler<H, Fut, M>(&mut self, topic: &Topic<M>, handler: H)
+    /// Registers an `async fn(&S, Vec<Message<M>>) -> Result<(), Exception>` handler.
+    pub fn add_bulk_handler<H, M>(&mut self, topic: &Topic<M>, handler: H)
     where
-        H: Fn(S, Vec<Message<M>>) -> Fut + Copy + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+        H: for<'a> Handler<'a, S, Vec<Message<M>>> + Copy,
         M: ApiType + DeserializeOwned + Validator + Send + 'static,
     {
         let topic = topic.name;
         self.types.push((topic, M::type_ref));
         let counter = Arc::clone(&self.counter);
         let semaphore = Arc::clone(&self.semaphore);
-        let wrapper: MessageHandler<S> = Box::new(move |state: S, messages: Vec<Record>| {
+        let wrapper: TopicHandler<S> = Box::new(move |state: Arc<S>, messages: Vec<Record>| {
             Box::pin(handle_bulk_messages(
                 topic,
                 messages,
@@ -182,7 +182,7 @@ where
     }
 
     // lint: expect(unused_pub) api for other workspaces
-    pub async fn start(self, state: S, shutdown_signal: CancellationToken) {
+    pub async fn start(self, state: Arc<S>, shutdown_signal: CancellationToken) {
         let topics: Vec<&str> = self.handlers.keys().copied().collect();
         console!("start kafka consumer, broker={}, topics={:?}", self.bootstrap_servers, topics);
 
@@ -238,16 +238,17 @@ where
     }
 }
 
-async fn dispatch<S: Clone>(
-    handlers: &HashMap<&'static str, MessageHandler<S>>,
+async fn dispatch<S>(
+    handlers: &HashMap<&'static str, TopicHandler<S>>,
     topic_messages: HashMap<String, Vec<Record>>,
-    state: &S,
+    state: &Arc<S>,
 ) {
     let mut handles = Vec::with_capacity(topic_messages.len());
     for (topic, messages) in topic_messages {
         if let Some(handler) = handlers.get(topic.as_str()) {
-            handles
-                .push(tokio::spawn(handler(state.clone(), messages)).map(move |handle_result| (topic, handle_result)));
+            handles.push(
+                tokio::spawn(handler(Arc::clone(state), messages)).map(move |handle_result| (topic, handle_result)),
+            );
         }
     }
     for (topic, handle_result) in join_all(handles).await {
@@ -286,17 +287,16 @@ async fn poll_message_groups(
 }
 
 // the bulk handler holds one permit, as a key group does
-async fn handle_bulk_messages<H, S, M, Fut>(
+async fn handle_bulk_messages<H, S, M>(
     topic: &'static str,
     raw_messages: Vec<Record>,
     handler: H,
-    state: S,
+    state: Arc<S>,
     counter: Arc<Counter>,
     semaphore: Arc<Semaphore>,
 ) where
-    S: Send + 'static,
-    H: Fn(S, Vec<Message<M>>) -> Fut + Send + 'static,
-    Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+    S: Send + Sync + 'static,
+    H: for<'a> Handler<'a, S, Vec<Message<M>>>,
     M: DeserializeOwned + Validator + Send + 'static,
 {
     // acquired outside the action, so the wait is not counted in its elapsed
@@ -325,24 +325,23 @@ async fn handle_bulk_messages<H, S, M, Fut>(
         if let Some(clients) = header_values(&raw_messages, CLIENT) {
             context!(client = clients);
         }
-        handler(state, messages).await
+        handler.handle(&state, messages).await
     })
     .await;
 }
 
 // messages with the same key are handled sequentially in order, each key group (or unkeyed message) runs in its
 // own task, bounded by the consumer semaphore
-async fn handle_messages<H, S, M, Fut>(
+async fn handle_messages<H, S, M>(
     topic: &'static str,
     messages: Vec<Record>,
     handler: H,
-    state: S,
+    state: Arc<S>,
     counter: Arc<Counter>,
     semaphore: Arc<Semaphore>,
 ) where
-    S: Clone + Send + 'static,
-    H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
-    Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+    S: Send + Sync + 'static,
+    H: for<'a> Handler<'a, S, Message<M>> + Copy,
     M: DeserializeOwned + Validator + Send + 'static,
 {
     let mut key_groups: HashMap<String, Vec<Record>> = HashMap::new();
@@ -359,13 +358,13 @@ async fn handle_messages<H, S, M, Fut>(
     let mut handles = JoinSet::new();
     for group in groups {
         let permit = Arc::clone(&semaphore).acquire_owned().await.expect("semaphore should not close");
-        let state = state.clone();
+        let state = Arc::clone(&state);
         let counter = Arc::clone(&counter);
         handles.spawn(async move {
             let _permit = permit;
             let _counter = counter.increase();
             for message in group {
-                handle_message(topic, message, handler, state.clone()).await;
+                handle_message(topic, message, handler, state.as_ref()).await;
             }
         });
     }
@@ -377,15 +376,9 @@ async fn handle_messages<H, S, M, Fut>(
     }
 }
 
-fn handle_message<H, S, M, Fut>(
-    topic: &'static str,
-    raw_message: Record,
-    handler: H,
-    state: S,
-) -> impl Future<Output = ()>
+fn handle_message<H, S, M>(topic: &'static str, raw_message: Record, handler: H, state: &S) -> impl Future<Output = ()>
 where
-    H: Fn(S, Message<M>) -> Fut,
-    Fut: Future<Output = Result<(), Exception>>,
+    H: for<'a> Handler<'a, S, Message<M>>,
     M: DeserializeOwned + Validator,
 {
     let ref_id = header(&raw_message, REF_ID).map(|id| vec![id.to_owned()]);
@@ -400,7 +393,7 @@ where
             context!(client = client);
         }
         let payload: M = decode(&payload)?;
-        handler(state, Message { key, payload }).await
+        handler.handle(state, Message { key, payload }).await
     })
     .map(drop)
 }

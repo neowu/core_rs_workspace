@@ -9,7 +9,6 @@ use framework_nats::jetstream::consumer::pull;
 use framework_nats::jetstream::stream::Config;
 use tokio::sync::Semaphore;
 
-#[derive(Clone)]
 pub struct AppState {
     pub semaphore: Arc<Semaphore>,
 }

@@ -28,6 +28,9 @@ zstd compressed; key and payload are written into the batch as byte slices, with
 `MessageConsumer` starts by `SystemKafkaExt::start_kafka_consumer(consumer, state)`, which adds its metrics and
 lists the topics of its handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement `ApiType` and `Validator`, see [`validate.md`](validate.md#api-request-and-message).
 
+Consumer startup takes `Arc<S>`. Single-message handlers take `(&S, Message<M>)` and bulk handlers take
+`(&S, Vec<Message<M>>)`. Each spawned task owns a state handle. A key group borrows that handle for all its records.
+
 - Poll a batch until `poll_max_records`, `poll_max_wait_time`, or shutdown; group by topic, run each
   topic's handler in its own task, wait for all, then commit the consumed offsets (at-least-once).
   One `poll` returns up to `poll_max_records` (`max.poll.records`) of what is already fetched, and

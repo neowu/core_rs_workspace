@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use framework::exception::Exception;
 use framework::log::id_generator;
@@ -37,7 +36,7 @@ impl Monitor {
         Monitor { producer: Producer::new(kafka_uri), api: config.api.map(ApiMonitor::new) }
     }
 
-    pub(crate) fn schedule(&self, scheduler: &mut Scheduler<Arc<AppState>>) {
+    pub(crate) fn schedule(&self, scheduler: &mut Scheduler<AppState>) {
         if self.api.is_some() {
             // apis only change with a deployment, no need to check often
             scheduler.schedule_fixed_rate("api_monitor_job", api_monitor_job, SignedDuration::from_mins(10));

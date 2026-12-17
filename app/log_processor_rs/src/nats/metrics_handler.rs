@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::sync::Arc;
 
 use framework::appender::MetricsMessage;
 use framework::exception::Exception;
@@ -29,7 +28,7 @@ struct MetricsRow<'a> {
 }
 
 pub(crate) async fn metrics_message_handler(
-    state: Arc<AppState>,
+    state: &AppState,
     messages: Vec<Message<MetricsMessage>>,
 ) -> Result<(), Exception> {
     // insert first, storing the logs matters more than alerting;

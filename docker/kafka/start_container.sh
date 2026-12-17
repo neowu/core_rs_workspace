@@ -1,5 +1,5 @@
 #!/bin/sh
-container run -d --name kafka --memory 1g \
+container run -d --rm --name kafka --memory 1g \
     -e KAFKA_NODE_ID=1 \
     -e CLUSTER_ID=lK_g8qooQNOD9klGoxLojA \
     -e KAFKA_JVM_PERFORMANCE_OPTS="-server -XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35 -XX:+ExplicitGCInvokesConcurrent -XX:MaxInlineLevel=15 -Djava.awt.headless=true" \

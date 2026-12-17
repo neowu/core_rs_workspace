@@ -39,7 +39,9 @@ adds it through `System::add_api`, as it adds metrics through `add_metrics`:
 
 - `add_api(router.api())`: the `#[api]` services routed on the app router, done by `start_http_server`.
 - `add_api(scheduler.api())`: the jobs. Its trigger route goes to the sys server by
-  `add_sys_routes(scheduler.routes(state))`. Both done by `start_scheduler`.
+  `add_sys_routes(scheduler.routes(state))`. `start_scheduler` takes `Arc<S>` and registers both. Scheduled and manually triggered jobs
+  use the same `async fn(&S, JobContext) -> Result<(), Exception>` signature. Each spawned job owns
+  a state handle and borrows the state for its invocation.
 - `add_api(consumer.api())`: the topics / subjects of the handlers of a kafka `MessageConsumer`, nats `Consumer`
   or `BatchConsumer`, done by `start_kafka_consumer` / `start_nats_consumer` / `start_nats_batch_consumer`.
 - `add_sys_routes(router)`: the app's internal ops routes go on the sys server too. An `#[api]` service routed

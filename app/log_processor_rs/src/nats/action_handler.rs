@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::sync::Arc;
 
 use framework::appender::ActionMessage;
 use framework::appender::ContextValues;
@@ -80,7 +79,7 @@ impl Serialize for MultiContext<'_> {
 }
 
 pub(crate) async fn action_message_handler(
-    state: Arc<AppState>,
+    state: &AppState,
     messages: Vec<Message<ActionMessage>>,
 ) -> Result<(), Exception> {
     // insert first, storing the logs matters more than alerting;

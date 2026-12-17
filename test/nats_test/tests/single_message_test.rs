@@ -59,7 +59,7 @@ async fn single_message() -> Result<(), Exception> {
     assert!(api.contains(r#"{"topic":"nats_test.2","type":{"kind":"ref","name":"TestMessage2"}}"#), "api={api}");
 
     let consumer =
-        tokio::spawn(consumer.start(AppState { semaphore: Arc::clone(&semaphore) }, shutdown_signal.clone()));
+        tokio::spawn(consumer.start(Arc::new(AppState { semaphore: Arc::clone(&semaphore) }), shutdown_signal.clone()));
 
     let producer = Producer::new(client);
     // the producer does not validate, the consumer skips it
@@ -76,7 +76,7 @@ async fn single_message() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_message_handler(state: AppState, message: Message<TestMessage>) -> Result<(), Exception> {
+async fn test_message_handler(state: &AppState, message: Message<TestMessage>) -> Result<(), Exception> {
     log::trace();
     state.semaphore.add_permits(1);
     assert_eq!(message.subject, "nats_test.1");
@@ -84,7 +84,7 @@ async fn test_message_handler(state: AppState, message: Message<TestMessage>) ->
     Ok(())
 }
 
-async fn test_message_handler_2(state: AppState, message: Message<TestMessage2>) -> Result<(), Exception> {
+async fn test_message_handler_2(state: &AppState, message: Message<TestMessage2>) -> Result<(), Exception> {
     log::trace();
     assert_eq!(message.subject, "nats_test.2");
     assert_eq!(message.payload.value, 3);

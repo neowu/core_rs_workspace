@@ -34,14 +34,14 @@ pub async fn main() {
     system.run().await;
 }
 
-async fn job(_state: Arc<State>, context: JobContext) -> Result<(), Exception> {
+async fn job(_state: &State, context: JobContext) -> Result<(), Exception> {
     // log::trace();
     console!("Job executed: {}", context.name);
     sleep(Duration::from_secs(10)).await;
     Ok(())
 }
 
-async fn daily_job(_state: Arc<State>, context: JobContext) -> Result<(), Exception> {
+async fn daily_job(_state: &State, context: JobContext) -> Result<(), Exception> {
     console!("daily executed: {}", context.name);
     Ok(())
 }

@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_nats::ConnectOptions;
@@ -6,7 +7,7 @@ use async_nats::HeaderMap;
 use async_nats::HeaderName;
 use framework::api::ApiType;
 use framework::console;
-use framework::exception::Exception;
+use framework::handler::Handler;
 use framework::log;
 use framework::system;
 use framework::system::Running;
@@ -78,34 +79,32 @@ fn link_context() -> HeaderMap {
 /// Starts the consumer with its metrics and the subjects of its handlers listed in `GET /_sys/api`.
 pub trait SystemNatsExt {
     // lint: expect(unused_pub) api for apps outside the workspace, the apps here only use batch consumers
-    fn start_nats_consumer<S>(&mut self, consumer: Consumer<S>, state: S)
+    fn start_nats_consumer<S>(&mut self, consumer: Consumer<S>, state: Arc<S>)
     where
-        S: Clone + Send + Sync + 'static;
+        S: Send + Sync + 'static;
 
-    fn start_nats_batch_consumer<S, M, H, Fut>(&mut self, consumer: BatchConsumer<S, M, H>, state: S)
+    fn start_nats_batch_consumer<S, M, H>(&mut self, consumer: BatchConsumer<S, M, H>, state: Arc<S>)
     where
-        S: Clone + Send + Sync + 'static,
+        S: Send + Sync + 'static,
         M: ApiType + DeserializeOwned + Validator + Send + 'static,
-        H: Fn(S, Vec<Message<M>>) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Exception>> + Send + 'static;
+        H: for<'a> Handler<'a, S, Vec<Message<M>>>;
 }
 
 impl SystemNatsExt for System<Running> {
-    fn start_nats_consumer<S>(&mut self, consumer: Consumer<S>, state: S)
+    fn start_nats_consumer<S>(&mut self, consumer: Consumer<S>, state: Arc<S>)
     where
-        S: Clone + Send + Sync + 'static,
+        S: Send + Sync + 'static,
     {
         self.add_metrics(consumer.metrics());
         self.add_api(consumer.api());
         self.start_service(|token| consumer.start(state, token));
     }
 
-    fn start_nats_batch_consumer<S, M, H, Fut>(&mut self, consumer: BatchConsumer<S, M, H>, state: S)
+    fn start_nats_batch_consumer<S, M, H>(&mut self, consumer: BatchConsumer<S, M, H>, state: Arc<S>)
     where
-        S: Clone + Send + Sync + 'static,
+        S: Send + Sync + 'static,
         M: ApiType + DeserializeOwned + Validator + Send + 'static,
-        H: Fn(S, Vec<Message<M>>) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+        H: for<'a> Handler<'a, S, Vec<Message<M>>>,
     {
         self.add_metrics(consumer.metrics());
         self.add_api(consumer.api());

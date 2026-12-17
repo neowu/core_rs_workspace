@@ -12,6 +12,7 @@ pub mod asset;
 pub mod cloud;
 pub mod config;
 pub mod exception;
+pub mod handler;
 pub mod http;
 pub mod json;
 pub mod log;

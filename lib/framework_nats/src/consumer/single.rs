@@ -19,6 +19,7 @@ use framework::console;
 use framework::context;
 use framework::exception;
 use framework::exception::Exception;
+use framework::handler::Handler;
 use framework::log;
 use framework::metrics::Counter;
 use framework::metrics::Metrics;
@@ -59,8 +60,9 @@ impl Default for ConsumerConfig {
     }
 }
 
-type MessageHandler<S> = Box<dyn Fn(jetstream::Message, S) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
-type Queued<'a, S> = (&'static str, &'a MessageHandler<S>, jetstream::Message);
+type SubjectHandler<S> =
+    Box<dyn Fn(jetstream::Message, Arc<S>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+type Queued<'a, S> = (&'static str, &'a SubjectHandler<S>, jetstream::Message);
 
 // one durable pull consumer over a stream that may carry several subject types, each with its own handler;
 // messages are pulled in batches and processed in their own task (bounded by a semaphore) that acks itself
@@ -68,7 +70,7 @@ pub struct Consumer<S> {
     context: Context,
     stream: &'static str,
     durable: &'static str,
-    handlers: HashMap<&'static str, MessageHandler<S>>,
+    handlers: HashMap<&'static str, SubjectHandler<S>>,
     types: Vec<(&'static str, TypeRefFn)>,
     config: ConsumerConfig,
     counter: Arc<Counter>,
@@ -76,7 +78,7 @@ pub struct Consumer<S> {
 
 impl<S> Consumer<S>
 where
-    S: Clone + Send + Sync + 'static,
+    S: Send + Sync + 'static,
 {
     // lint: expect(unused_pub) api for other workspaces
     pub fn new(client: Client, stream: &'static str, durable: &'static str, config: ConsumerConfig) -> Consumer<S> {
@@ -91,16 +93,16 @@ where
         }
     }
 
+    /// Registers an `async fn(&S, Message<M>) -> Result<(), Exception>` handler.
     // lint: expect(unused_pub) api for other workspaces
-    pub fn add_handler<H, Fut, M>(&mut self, subject: &Subject<M>, handler: H)
+    pub fn add_handler<H, M>(&mut self, subject: &Subject<M>, handler: H)
     where
-        H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+        H: for<'a> Handler<'a, S, Message<M>> + Copy,
         M: ApiType + DeserializeOwned + Validator + Send + 'static,
     {
         self.types.push((subject.name, M::type_ref));
         let counter = Arc::clone(&self.counter);
-        let wrapper: MessageHandler<S> =
+        let wrapper: SubjectHandler<S> =
             Box::new(move |raw, state| Box::pin(handle_message(raw, handler, state, Arc::clone(&counter))));
         self.handlers.insert(subject.name, wrapper);
     }
@@ -122,7 +124,7 @@ where
     }
 
     // lint: expect(unused_pub) api for other workspaces
-    pub async fn start(self, state: S, shutdown_signal: CancellationToken) {
+    pub async fn start(self, state: Arc<S>, shutdown_signal: CancellationToken) {
         let Consumer { context, stream, durable, handlers, config, .. } = self;
         let subjects: Vec<String> = handlers.keys().map(|subject| (*subject).to_owned()).collect();
         console!(
@@ -151,7 +153,7 @@ where
         let semaphore = Arc::new(Semaphore::new(config.max_concurrency));
         let executor = TaskExecutor::default();
         let dispatch = |permit: OwnedSemaphorePermit, (subject, handler, raw): Queued<'_, S>| {
-            let task = handler(raw, state.clone());
+            let task = handler(raw, Arc::clone(&state));
             // never rejected: the executor is shut down after dispatching ends
             let _ = executor.spawn(subject, async move {
                 let _permit = permit; // held until the handler (and its ack) completes
@@ -226,15 +228,14 @@ where
     }
 }
 
-fn handle_message<H, S, M, Fut>(
+fn handle_message<H, S, M>(
     raw: jetstream::Message,
     handler: H,
-    state: S,
+    state: Arc<S>,
     counter: Arc<Counter>,
 ) -> impl Future<Output = ()>
 where
-    H: Fn(S, Message<M>) -> Fut,
-    Fut: Future<Output = Result<(), Exception>>,
+    H: for<'a> Handler<'a, S, Message<M>>,
     M: DeserializeOwned + Validator,
 {
     let ref_id = header(&raw, REF_ID).map(|id| vec![id.to_owned()]);
@@ -250,7 +251,7 @@ where
         }
         stats!(nats_read_messages = 1, nats_read_bytes = raw.payload.len());
         let result = match decode::<M>(&payload) {
-            Ok(payload) => handler(state, Message { subject, payload }).await,
+            Ok(payload) => handler.handle(&state, Message { subject, payload }).await,
             Err(e) => Err(e),
         };
         // always ack (at-most-once): log ack failures but never block redelivery on handler errors.

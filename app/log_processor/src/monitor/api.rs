@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::Mutex;
 
 use framework::exception;
@@ -82,7 +81,7 @@ impl ApiMonitor {
     }
 }
 
-pub(crate) async fn api_monitor_job(state: Arc<AppState>, _context: JobContext) -> Result<(), Exception> {
+pub(crate) async fn api_monitor_job(state: &AppState, _context: JobContext) -> Result<(), Exception> {
     let monitor = &state.monitor;
     let api = monitor.api.as_ref().expect("job is only scheduled with api config");
     let mut result = Ok(());

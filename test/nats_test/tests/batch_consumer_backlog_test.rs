@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use framework::exception::Exception;
@@ -47,7 +48,7 @@ async fn batch_consumer_backlog() -> Result<(), Exception> {
     let shutdown_signal = CancellationToken::new();
     let config = BatchConsumerConfig { batch_max_messages: 2000, batch_max_wait: Duration::from_secs(1) };
     let consumer = BatchConsumer::new(client, STREAM, durable, &subject, handler, config);
-    let consumer = tokio::spawn(consumer.start(sender, shutdown_signal.clone()));
+    let consumer = tokio::spawn(consumer.start(Arc::new(sender), shutdown_signal.clone()));
 
     assert_eq!(batch_sizes.recv().await, Some(2000));
     assert_eq!(batch_sizes.recv().await, Some(500));
@@ -58,7 +59,7 @@ async fn batch_consumer_backlog() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn handler(sender: UnboundedSender<usize>, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
+async fn handler(sender: &UnboundedSender<usize>, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
     sender.send(messages.len()).expect("receiver dropped");
     Ok(())
 }

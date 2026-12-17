@@ -7,7 +7,6 @@ use framework_kafka::consumer::MessageConsumer;
 use framework_kafka::producer::Producer;
 use tokio::sync::Semaphore;
 
-#[derive(Clone)]
 pub struct AppState {
     pub semaphore: Arc<Semaphore>,
 }

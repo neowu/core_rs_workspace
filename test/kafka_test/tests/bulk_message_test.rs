@@ -36,7 +36,7 @@ async fn bulk_message() -> Result<(), Exception> {
     let mut consumer = consumer(concat!(env!("CARGO_PKG_NAME"), "_bulk"));
     consumer.add_bulk_handler(&topic_3, test_bulk_message_handler);
     let consumer =
-        tokio::spawn(consumer.start(AppState { semaphore: Arc::clone(&semaphore) }, shutdown_signal.clone()));
+        tokio::spawn(consumer.start(Arc::new(AppState { semaphore: Arc::clone(&semaphore) }), shutdown_signal.clone()));
 
     let _permits = semaphore.acquire_many(10).await.unwrap();
     shutdown_signal.cancel();
@@ -46,7 +46,7 @@ async fn bulk_message() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_bulk_message_handler(state: AppState, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
+async fn test_bulk_message_handler(state: &AppState, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
     for message in messages {
         assert_eq!(message.key, Some(message.payload.value.to_string()));
         state.semaphore.add_permits(1);

@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use framework::appender::MetricsMessage;
 use framework::exception;
 use framework::exception::Exception;
@@ -69,7 +67,7 @@ impl NatsMonitor {
     }
 }
 
-pub(crate) async fn nats_monitor_job(state: Arc<AppState>, _context: JobContext) -> Result<(), Exception> {
+pub(crate) async fn nats_monitor_job(state: &AppState, _context: JobContext) -> Result<(), Exception> {
     let monitor = &state.monitor;
     let mut result = Ok(());
     // one server failing must not stop the others from being collected

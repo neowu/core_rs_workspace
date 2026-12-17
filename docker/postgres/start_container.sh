@@ -1,4 +1,4 @@
 #!/bin/sh
-container run -d --name postgres \
+container run -d --rm --name postgres \
     -e POSTGRES_PASSWORD=postgres \
     postgres:18

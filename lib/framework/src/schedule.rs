@@ -13,7 +13,7 @@ use crate::api::JobDefinition;
 use crate::api::JobTrigger;
 use crate::console;
 use crate::context;
-use crate::exception::Exception;
+use crate::handler::Handler;
 use crate::log;
 use crate::log::action;
 use crate::schedule::trigger::Trigger;
@@ -40,7 +40,7 @@ pub struct JobContext {
     pub scheduled_time: DateTime,
 }
 
-type Job<S> = Box<dyn Fn(S, JobContext) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+type Job<S> = Box<dyn Fn(Arc<S>, JobContext) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 struct Schedule<S> {
     name: &'static str,
@@ -62,27 +62,24 @@ where
         Scheduler { timezone, schedules: Vec::new(), executor: Arc::new(TaskExecutor::default()) }
     }
 
-    pub fn schedule_fixed_rate<J, Fut>(&mut self, name: &'static str, job: J, interval: SignedDuration)
+    pub fn schedule_fixed_rate<J>(&mut self, name: &'static str, job: J, interval: SignedDuration)
     where
-        J: Fn(S, JobContext) -> Fut + Copy + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+        J: for<'a> Handler<'a, S, JobContext> + Copy,
     {
         assert!(interval.is_positive(), "interval must be positive, interval={interval:?}");
         self.add_job(name, job, Trigger::FixedRate(interval));
     }
 
-    pub fn schedule_daily<J, Fut>(&mut self, name: &'static str, job: J, time: Time)
+    pub fn schedule_daily<J>(&mut self, name: &'static str, job: J, time: Time)
     where
-        J: Fn(S, JobContext) -> Fut + Copy + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+        J: for<'a> Handler<'a, S, JobContext> + Copy,
     {
         self.add_job(name, job, Trigger::Daily(time));
     }
 
-    fn add_job<J, Fut>(&mut self, name: &'static str, job: J, trigger: Trigger)
+    fn add_job<J>(&mut self, name: &'static str, job: J, trigger: Trigger)
     where
-        J: Fn(S, JobContext) -> Fut + Copy + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+        J: for<'a> Handler<'a, S, JobContext> + Copy,
     {
         let job: Job<S> = Box::new(move |state, context| Box::pin(process_job(job, state, context)));
         self.schedules.push(Arc::new(Schedule { name, job, trigger }));
@@ -105,10 +102,7 @@ where
         }
     }
 
-    pub(crate) async fn start(self, state: S, shutdown_signal: CancellationToken)
-    where
-        S: Clone,
-    {
+    pub(crate) async fn start(self, state: Arc<S>, shutdown_signal: CancellationToken) {
         assert!(!self.schedules.is_empty(), "scheduler does not have any jobs");
 
         console!("start scheduler");
@@ -116,7 +110,7 @@ where
         let timezone = self.timezone;
         let mut handles = JoinSet::new();
         for schedule in self.schedules {
-            let state = state.clone();
+            let state = Arc::clone(&state);
             let shutdown_signal = shutdown_signal.clone();
             let executor = Arc::clone(&self.executor);
             handles.spawn(async move {
@@ -139,7 +133,7 @@ where
                             return;
                         }
                         () = time::sleep(waiting_time) => {
-                            let state = state.clone();
+                            let state = Arc::clone(&state);
                             // never rejected: the executor is shut down after these loops end
                             let _ = executor.spawn(schedule.name, (schedule.job)(state, context));
                         }
@@ -155,11 +149,10 @@ where
     }
 }
 
-fn process_job<S, J, Fut>(job: J, state: S, context: JobContext) -> impl Future<Output = ()> + Send
+fn process_job<S, J>(job: J, state: Arc<S>, context: JobContext) -> impl Future<Output = ()> + Send
 where
-    S: Send + 'static,
-    J: Fn(S, JobContext) -> Fut + Send + 'static,
-    Fut: Future<Output = Result<(), Exception>> + Send + 'static,
+    S: Send + Sync + 'static,
+    J: for<'a> Handler<'a, S, JobContext>,
 {
     let ref_ids = log::current_action_id().map(|id| vec![id]);
     let triggered = ref_ids.is_some(); // must be triggered thru the sys route
@@ -172,7 +165,7 @@ where
         if triggered {
             warn!(error_code = error_code::MANUAL_OPERATION, "trigger job manually");
         }
-        job(state, context).await
+        job.handle(&state, context).await
     })
     .map(drop)
 }

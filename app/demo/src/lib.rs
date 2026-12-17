@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use framework::appender::ConsoleAppender;
@@ -53,13 +54,13 @@ pub async fn run() {
     });
     system.add_metrics(db.metrics());
 
-    let state: &'static AppState = Box::leak(Box::new(AppState { db }));
+    let state = Arc::new(AppState { db });
 
     system.add_sys_routes(operation::routes());
 
     let mut scheduler = Scheduler::new(Offset::new(8, 0));
     scheduler.schedule_fixed_rate("demo", demo_job, SignedDuration::from_hours(1));
-    system.start_scheduler(scheduler, state);
+    system.start_scheduler(scheduler, Arc::clone(&state));
 
     let app = Router::new().merge(user::web::routes(state)).merge(web::routes());
     let http_server = HttpServer::new(HttpServerConfig { shutdown_delay: Duration::ZERO, ..Default::default() });
