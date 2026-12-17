@@ -84,12 +84,12 @@ A postgres connection is bound to its database, so reading across databases need
 per database. The application creates and caches them (e.g. a map by name), the framework has no
 registry: cache limits, eviction and a total connection budget are application policy.
 
-### `Database` is a cloneable handle to its pool
+### `Database` is not `Clone`
 
-Handlers and jobs borrow `&S`, so they cannot move the state into a task that outlives them
-(`spawn_action!`, `tokio::spawn` need `'static`). Such a task clones the `Database` out of the state
-instead. A clone shares the pool (an `Arc` clone), it opens no connection and adds no capacity, so
-the app state holds `Database` directly, not `Arc<Database>`.
+Like `HttpClient`, a `Database` is a plain value that owns its pool, calls borrow `&self`. Handlers
+and jobs borrow `&S`, so a task that outlives them (`spawn_action!` needs `'static`) holds an `Arc`
+of what it uses: `Arc<Database>`, or the service that owns it. Shared ownership stays explicit and
+at the level that needs a second owner, the same rule for framework clients and app services.
 
 ### Errors carry `DB_ERROR` and the pool identity
 
