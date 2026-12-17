@@ -17,6 +17,7 @@ use tokio_postgres::types::to_sql_checked;
 // maps to postgres date: i32 days since 2000-01-01 in the binary format. A newtype, as framework's Date has no
 // postgres conversion and tokio_postgres's own date integrations stay off
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+// lint: expect(unused_pub) api for other workspaces
 pub struct Date(time::Date);
 
 // both postgres date and timestamptz count from this epoch

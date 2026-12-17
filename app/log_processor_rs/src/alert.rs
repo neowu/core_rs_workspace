@@ -28,7 +28,7 @@ const MAX_STATS: usize = 1_000;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AlertConfig {
-    env: Option<String>,
+    env: String,
     slack_token: EnvString,
     notifications: Vec<Notification>,
 }
@@ -73,7 +73,7 @@ struct AlertStat {
 /// Throttles alerts per app / severity / error_code and notifies the slack channels they are routed to.
 /// The state is in memory only: one processor is assumed to consume the whole log stream.
 pub(crate) struct AlertService {
-    env: Option<String>,
+    env: String,
     notifications: Vec<Notification>,
     stats: Mutex<HashMap<String, AlertStat>>,
     // shared with the spawned notification task, which outlives this call
@@ -140,7 +140,7 @@ impl AlertService {
         }
         let Some(count) = self.check(alert) else { return };
 
-        let message: Arc<str> = message(self.env.as_deref(), alert, info, count).into();
+        let message: Arc<str> = message(&self.env, alert, info, count).into();
         let severity = alert.severity;
         // notify out of band, slack must never slow down log ingestion nor fail the batch
         // one task per channel, a failed channel must not hold back the others
@@ -210,19 +210,16 @@ fn error_code<'a>(alert: &Alert<'a>) -> &'a str {
     alert.error_code.unwrap_or("UNASSIGNED")
 }
 
-fn message(env: Option<&str>, alert: &Alert<'_>, info: &str, count: u32) -> String {
+fn message(env: &str, alert: &Alert<'_>, info: &str, count: u32) -> String {
     let mut message = String::with_capacity(256);
     // the first notification of a key has nothing to count yet
     if count > 0 {
         write_str!(message, "[{count}] ");
     }
-    write_str!(message, "{}: *", alert.severity);
-    if let Some(env) = env {
-        write_str!(message, "{env} / ");
-    }
     write_str!(
         message,
-        "{}*\nid: {}\n{}\nerror_code: *{}*\nmessage: {}\n",
+        "{}: *{env} / {}*\nid: {}\n{}\nerror_code: *{}*\nmessage: {}\n",
+        alert.severity,
         alert.app,
         alert.id,
         info,
@@ -464,32 +461,25 @@ mod tests {
 
     #[test]
     fn config_denies_unknown_condition() {
-        let config = r#"{"slack_token": "token", "notifications": [{"channel": "error", "indices": ["trace"]}]}"#;
+        let config =
+            r#"{"env": "env", "slack_token": "token", "notifications": [{"channel": "error", "indices": ["trace"]}]}"#;
 
         from_json::<AlertConfig>(config).unwrap_err();
     }
 
     #[test]
-    fn message_with_env() {
-        assert_eq!(
-            message(Some("env"), &alert(Severity::Error), "kind: task", 0),
-            "ERROR: *env / app*\nid: id\nkind: task\nerror_code: *ERROR_CODE*\nmessage: error message\n"
-        );
-    }
-
-    #[test]
     fn message_without_count() {
         assert_eq!(
-            message(None, &alert(Severity::Error), "kind: task", 0),
-            "ERROR: *app*\nid: id\nkind: task\nerror_code: *ERROR_CODE*\nmessage: error message\n"
+            message("env", &alert(Severity::Error), "kind: task", 0),
+            "ERROR: *env / app*\nid: id\nkind: task\nerror_code: *ERROR_CODE*\nmessage: error message\n"
         );
     }
 
     #[test]
     fn message_with_count() {
         assert_eq!(
-            message(None, &alert(Severity::Warn), "kind: task", 3),
-            "[3] WARN: *app*\nid: id\nkind: task\nerror_code: *ERROR_CODE*\nmessage: error message\n"
+            message("env", &alert(Severity::Warn), "kind: task", 3),
+            "[3] WARN: *env / app*\nid: id\nkind: task\nerror_code: *ERROR_CODE*\nmessage: error message\n"
         );
     }
 
@@ -500,8 +490,8 @@ mod tests {
         alert.error_message = None;
 
         assert_eq!(
-            message(None, &alert, "kind: task", 0),
-            "ERROR: *app*\nid: id\nkind: task\nerror_code: *UNASSIGNED*\nmessage: \n"
+            message("env", &alert, "kind: task", 0),
+            "ERROR: *env / app*\nid: id\nkind: task\nerror_code: *UNASSIGNED*\nmessage: \n"
         );
     }
 

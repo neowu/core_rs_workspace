@@ -99,6 +99,7 @@ impl HttpServer {
     }
 
     /// Serves on an already bound listener, the configured bind address is ignored.
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn start_with_listener(self, listener: TcpListener, router: Router, shutdown_signal: CancellationToken) {
         let local_addr = listener.local_addr().expect("failed to get local address");
         // sys routes have no access control

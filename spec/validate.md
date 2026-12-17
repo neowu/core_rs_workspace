@@ -58,6 +58,6 @@ rules derives `Validate` with no attributes, which compiles to nothing (static d
 ## Tests
 
 - `lib/framework_macro`: generated token snapshot and compile errors of invalid attributes.
-- `test/validator_test`: runtime behaviour through the real derive.
+- `framework::validate` unit tests: runtime behaviour through the real derive.
 - `test/http_test`: api request rejected with `VALIDATION_ERROR` before reaching the service.
 - `test/kafka_test`, `test/nats_test`: the consumer skips an invalid message.

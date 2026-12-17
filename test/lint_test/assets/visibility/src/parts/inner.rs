@@ -1,3 +1,5 @@
+// what the derives write names every variant, which is no use of one
+#[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Used,
     // never named

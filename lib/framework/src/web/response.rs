@@ -65,6 +65,7 @@ impl Response {
     }
 
     /// 200 with `text/html; charset=utf-8` body.
+    // lint: expect(unused_pub) api for other workspaces
     pub fn html(body: impl Into<Bytes>) -> Response {
         Response::bytes(body, TEXT_HTML)
     }
@@ -85,6 +86,7 @@ impl Response {
 
     /// 200 `text/event-stream`; `handler` runs as the `sse` action for the whole stream, which ends when it returns
     /// and is dropped when the stream closes. Reject a request (e.g. auth) from the controller, before this.
+    // lint: expect(unused_pub) api for other workspaces
     pub fn sse<F, Fut>(handler: F) -> Response
     where
         F: FnOnce(SseChannel) -> Fut + Send + 'static,
@@ -108,10 +110,12 @@ impl Response {
         self
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn status_code(&self) -> StatusCode {
         self.status
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn headers(&self) -> &HeaderMap {
         &self.headers
     }

@@ -46,22 +46,27 @@ impl Request {
         Ok(Request { parts, body: Some(body), client_ip, peer_addr, max_body_size })
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn method(&self) -> &Method {
         &self.parts.method
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn uri(&self) -> &Uri {
         &self.parts.uri
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn path(&self) -> &str {
         self.parts.uri.path()
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn query_string(&self) -> Option<&str> {
         self.parts.uri.query()
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn version(&self) -> Version {
         self.parts.version
     }
@@ -71,11 +76,13 @@ impl Request {
     }
 
     /// Header value as str, `None` if absent or not visible ascii.
+    // lint: expect(unused_pub) api for other workspaces
     pub fn header(&self, name: impl AsHeaderName) -> Option<&str> {
         self.parts.headers.get(name)?.to_str().ok()
     }
 
     /// Percent decoded cookie value, h2 may split cookies into multiple headers.
+    // lint: expect(unused_pub) api for other workspaces
     pub fn cookie(&self, name: &str) -> Option<Cow<'_, str>> {
         self.parts
             .headers
@@ -91,6 +98,7 @@ impl Request {
         self.client_ip
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn peer_addr(&self) -> IpAddr {
         self.peer_addr
     }
@@ -108,6 +116,7 @@ impl Request {
     }
 
     /// Reads the whole body, limited by `max_body_size`, the body can only be read once.
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn body(&mut self) -> Result<Bytes, Exception> {
         let body = self.body.take().ok_or_else(|| exception!("request body was already read"))?;
         let collected = Limited::new(body, self.max_body_size)

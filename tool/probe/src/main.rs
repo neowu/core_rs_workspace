@@ -1,5 +1,6 @@
 //! A rustc driver that compiles a crate as rustc does and also writes what the compiler resolved: the items the
-//! crate defines and every use of an item of the workspace. It only extracts facts; rules live in `lint`.
+//! crate defines, every use of an item of the workspace, and which of its dependencies it used. It only extracts
+//! facts; rules live in `lint`.
 #![feature(rustc_private)]
 
 extern crate rustc_driver;
@@ -26,6 +27,7 @@ use rustc_hir::def::CtorOf;
 use rustc_hir::def::DefKind;
 use rustc_hir::def::Res;
 use rustc_hir::def_id::CRATE_DEF_ID;
+use rustc_hir::def_id::CrateNum;
 use rustc_hir::def_id::DefId;
 use rustc_hir::def_id::LOCAL_CRATE;
 use rustc_hir::def_id::LocalDefId;
@@ -60,22 +62,43 @@ fn main() -> ExitCode {
     if !args.iter().any(|arg| arg.starts_with("--cap-lints")) {
         args.push("--cap-lints=allow".to_owned());
     }
-    rustc_driver::catch_with_exit_code(|| rustc_driver::compiler_entrypoint(&args, &mut Probe))
+    let mut probe = Probe { externs: externs(&args) };
+    rustc_driver::catch_with_exit_code(|| rustc_driver::compiler_entrypoint(&args, &mut probe))
 }
 
-struct Probe;
+/// The dependencies cargo passed with `--extern`, as the name the crate is used by and the name of the crate
+/// behind it, which a renamed dependency tells apart. The crate is read from its file, `lib<crate>-<hash>`.
+fn externs(args: &[String]) -> Vec<(String, String)> {
+    let mut externs = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let value = if arg == "--extern" { args.next().map(String::as_str) } else { arg.strip_prefix("--extern=") };
+        // `proc_macro` has no file, and options come first: `priv:name=path`
+        let Some((name, path)) = value.and_then(|value| value.split_once('=')) else { continue };
+        let name = name.rsplit(':').next().unwrap_or(name);
+        let stem = Path::new(path).file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+        let stem = stem.strip_prefix("lib").unwrap_or(stem);
+        let krate = stem.rsplit_once('-').map_or(stem, |(krate, _)| krate);
+        externs.push((name.to_owned(), krate.to_owned()));
+    }
+    externs
+}
+
+struct Probe {
+    externs: Vec<(String, String)>,
+}
 
 impl Callbacks for Probe {
     fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         if let (Some(out), Some(root)) = (env::var_os("PROBE_OUT"), env::var_os("PROBE_ROOT")) {
-            write_facts(tcx, Path::new(&out), PathBuf::from(root));
+            write_facts(tcx, Path::new(&out), PathBuf::from(root), &self.externs);
         }
         Compilation::Continue
     }
 }
 
 /// One file per compilation, named as cargo names the artifact, so the reader can tell current files from stale.
-fn write_facts(tcx: TyCtxt<'_>, out: &Path, root: PathBuf) {
+fn write_facts(tcx: TyCtxt<'_>, out: &Path, root: PathBuf, externs: &[(String, String)]) {
     let name = tcx.crate_name(LOCAL_CRATE);
     if name.as_str().starts_with("build_script_") {
         return;
@@ -116,6 +139,14 @@ fn write_facts(tcx: TyCtxt<'_>, out: &Path, root: PathBuf) {
     json.push_str(&collector.reexports.join(","));
     json.push_str("],\"caller_values\":[");
     json.push_str(&collector.caller_values.join(","));
+    json.push_str("],\"externs\":[");
+    // a crate is loaded when a path names it; one that is only another dependency's dependency is not direct
+    let loaded = |cnum: &&CrateNum| tcx.extern_crate(**cnum).is_some_and(|krate| krate.is_direct());
+    let used: Vec<_> = tcx.crates(()).iter().filter(loaded).map(|cnum| tcx.crate_name(*cnum)).collect();
+    let externs = externs.iter().map(|(name, krate)| {
+        format!("{{\"name\":{},\"used\":{}}}", quote(name), used.iter().any(|used| used.as_str() == krate))
+    });
+    json.push_str(&externs.collect::<Vec<_>>().join(","));
     json.push_str("]}\n");
     fs::create_dir_all(out).expect("create facts directory");
     let file = out.join(format!("{name}{}.json", tcx.sess.opts.cg.extra_filename));
@@ -139,6 +170,8 @@ struct Context {
     /// Enclosing items and the self type of enclosing impls; a use of one of them or of its fields is the item
     /// using itself.
     own: Vec<String>,
+    /// In what a derive wrote, which names every variant; set when its constructions are copies, as `Clone`'s are.
+    derive: Option<bool>,
     /// The innermost enclosing function, method, type, trait, constant or static.
     from: Option<String>,
 }
@@ -399,8 +432,13 @@ impl<'tcx> Collector<'tcx> {
                 if def_kind == DefKind::Mod { def_id } else { tcx.parent_module_from_def_id(local).to_def_id() };
             (tcx.item_name(def_id).to_string(), self.module(owner))
         });
-        // a field is its type's own
-        let owner = if def_kind == DefKind::Field { self.key(tcx.parent(def_id)) } else { None };
+        // a field is its type's own, and so is a variant a derive names without making one from other data
+        let derived = self.context.derive.is_some_and(|copies| copies || kind != "construct");
+        let owner = match def_kind {
+            DefKind::Field => self.key(tcx.parent(def_id)),
+            DefKind::Variant if derived => self.key(tcx.parent(def_id)),
+            _ => None,
+        };
         let place = Place {
             own: self.context.own.contains(&to) || owner.is_some_and(|owner| self.context.own.contains(&owner)),
             to,
@@ -516,16 +554,14 @@ impl<'tcx> Collector<'tcx> {
         self.caller_values.push(json);
     }
 
-    /// The type a derive is written on: the first one named after the derive in its file.
-    fn derived(&mut self, span: Span) -> Option<String> {
+    /// The type a derive is written on, the first one named after the derive in its file, and whether it is `Clone`.
+    fn derived(&mut self, span: Span) -> Option<(String, bool)> {
         let expansion = span.ctxt().outer_expn_data();
-        if !matches!(expansion.kind, ExpnKind::Macro(MacroKind::Derive, _)) {
-            return None;
-        }
+        let ExpnKind::Macro(MacroKind::Derive, name) = expansion.kind else { return None };
         let derive = self.position(expansion.call_site)?;
         let index = self.types.partition_point(|(position, _)| *position < derive);
         let (position, def_id) = self.types.get(index)?;
-        if position.0 == derive.0 { self.key(*def_id) } else { None }
+        if position.0 == derive.0 { self.key(*def_id).map(|key| (key, name == sym::Clone)) } else { None }
     }
 
     /// Visits an item with a context of its own, keeping what encloses it.
@@ -580,8 +616,10 @@ impl<'tcx> Visitor<'tcx> for Collector<'tcx> {
             this.context.in_use = matches!(item.kind, hir::ItemKind::Use(..));
             this.context.reexport = this.context.in_use && this.tcx.visibility(def_id).is_public();
             // what a derive writes for a type is the type using itself
-            let derived = this.derived(item.span);
-            this.context.own.extend(derived);
+            if let Some((key, copies)) = this.derived(item.span) {
+                this.context.derive = Some(copies);
+                this.context.own.push(key);
+            }
             if let DefKind::Impl { of_trait } = kind {
                 this.context.in_trait_impl = of_trait;
                 this.context.interface = None;

@@ -39,6 +39,7 @@ pub fn __span(name: &'static str, elapsed_key: &'static str, count_key: &'static
 
 impl Span {
     /// Rolls the trace back to the start of the span, so a long loop cannot fill the action buffer.
+    // lint: expect(unused_pub) api for other workspaces
     pub fn clear(&self) {
         let _result = with_current(|action| {
             if let Some(offset) = self.log_offset {

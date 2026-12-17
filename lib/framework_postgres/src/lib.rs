@@ -37,6 +37,7 @@ pub use crate::connection::Connection;
 pub mod error_code {
     use framework::exception::ErrorCode;
 
+    // lint: expect(unused_pub) api for other workspaces
     pub const DB_ERROR: ErrorCode = ErrorCode::new("DB_ERROR");
 }
 
@@ -143,6 +144,7 @@ impl Database {
         Database { pool, uri }
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn begin(&self) -> Result<Transaction<'_>, Exception> {
         Transaction::begin(self.checkout().await?).await
     }

@@ -1,4 +1,3 @@
-#![allow(unused_crate_dependencies)]
 use framework::appender::ConsoleAppender;
 use framework::console;
 use framework::exception::ErrorCode;

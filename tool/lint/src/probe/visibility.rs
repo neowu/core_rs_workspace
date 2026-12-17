@@ -11,29 +11,30 @@ use super::Unit;
 use super::within;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::Rule;
-use crate::workspace::Workspace;
+use crate::workspace::Manifest;
 
 const UNUSED_PUB: Rule = Rule {
     name: "unused_pub",
     help: &[
-        "a `pub` item of a library is used by code that is not a test somewhere in the workspace. Remove it,",
-        "with the tests that only exist for it. If it is API for callers outside the workspace, put",
-        "`// lint: expect(unused_pub) <reason>` directly above it; on an enum or trait that covers its",
-        "variants and items.",
+        "the `pub` of a library's item, module or field is used by another library or binary of the workspace.",
+        "Tests, examples and benches are not callers. Remove what nothing uses, with the tests that only exist",
+        "for it, and narrow what only its own crate uses. If it is API for callers outside the workspace, put",
+        "`// lint: expect(unused_pub) <reason>` directly above it; on a struct, enum or trait that covers its",
+        "fields, variants and items.",
     ],
 };
 
 const EXCESS_VISIBILITY: Rule = Rule {
     name: "excess_visibility",
     help: &[
-        "an item, module or field is no more visible than its uses need: `pub` only if another crate uses it,",
-        "`pub(crate)` only if another module does. Narrow it as the warning says. If it is meant to be wider,",
-        "put `// lint: expect(excess_visibility) <reason>` directly above it.",
+        "inside its crate an item, module or field is no more visible than its uses need: `pub(crate)` only if",
+        "another module uses it, a unit test included. A binary exports nothing, so nothing in it is `pub`.",
+        "Narrow it as the warning says; there is no exception.",
     ],
 };
 
-const EXPECT_UNUSED: &str = "lint: expect(unused_pub)";
-pub(super) const EXPECT_EXCESS: &str = "lint: expect(excess_visibility)";
+/// Marks API for callers outside the workspace, the one reason to be `pub` that the workspace cannot show.
+pub(super) const API: &str = "lint: expect(unused_pub)";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
@@ -47,21 +48,23 @@ struct Item<'a> {
     /// The root file of its crate.
     root: &'a str,
     declared: Level,
-    /// Marked as API for other workspaces, which nothing here uses.
-    expect_unused: bool,
-    /// Marked as meant to be more visible than its uses need.
-    expect_excess: bool,
+    /// Its crate is a library, whose `pub` other crates can use.
+    library: bool,
+    /// Marked as API for other workspaces.
+    api: bool,
     /// Its visibility is not to be narrowed: marked, or called by the compiler.
     keep: bool,
     /// A `pub` item of a library that the workspace should use.
     exported: bool,
-    /// The widest place it is used from.
+    /// The widest place it is used from by a caller, or by a unit test of its crate.
     used: Level,
-    /// Its crate is one others depend on only for their tests, so tests are its callers.
+    /// The widest place it is used from by a test, example or bench of another crate.
+    tested_from: Level,
+    /// Its crate is an e2e test crate, which is all test code, so tests are its callers.
     support: bool,
-    /// Used by something other than itself and `use` declarations, and other than a test that stands for no caller.
+    /// Used by a caller, as something other than itself and `use` declarations.
     real: bool,
-    /// Used by such a test.
+    /// Used so by what is no caller.
     tested: bool,
     /// Used so outside tests; an item only tests use is dead code once it is narrowed.
     live: bool,
@@ -84,11 +87,26 @@ impl Item<'_> {
         self.exported && !self.real
     }
 
+    /// Its `pub` is for other crates, so `unused_pub` decides it, and a marker can keep it.
+    fn outward(&self) -> bool {
+        self.declared == Level::Public && self.library
+    }
+
+    /// An item nothing uses is left to rustc's `dead_code`, which sees no field, module or `pub` item of a binary.
+    fn checked(&self) -> bool {
+        self.live || self.unseen() || (self.declared == Level::Public && !self.library)
+    }
+
     /// How to narrow it to what its uses need, with its `pub use` declarations.
     fn narrowing(&self, needed: Level, visibility: &str) -> String {
-        let mut fix = match needed {
-            Level::Private => format!("is not used outside its module; remove `{visibility}`"),
-            Level::Crate | Level::Public => "is not used outside its crate; change it to `pub(crate)`".to_owned(),
+        let (place, change) = match needed {
+            Level::Private => ("module", format!("remove `{visibility}`")),
+            Level::Crate | Level::Public => ("crate", "change it to `pub(crate)`".to_owned()),
+        };
+        let mut fix = if self.tested_from > needed {
+            format!("is used outside its {place} only by tests or examples, which justify no `pub`; {change}")
+        } else {
+            format!("is not used outside its {place}; {change}")
         };
         if !self.reexports.is_empty() {
             let places: Vec<String> = self.reexports.iter().map(|(file, line)| format!("{file}:{line}")).collect();
@@ -100,23 +118,23 @@ impl Item<'_> {
     /// Reported when it is more visible than its uses need, so what its interface names can be narrowed with it.
     /// Any other item stays as visible as declared, and rustc holds the names in its interface to that.
     fn narrowed(&self) -> bool {
-        !self.keep && !self.unused() && (self.live || self.unseen())
+        !self.keep && !self.unused() && self.checked()
     }
 }
 
 /// `unused_pub` and `excess_visibility` for the items, modules and fields under each member's `src`, from where the
 /// compiler found them used.
-pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -> Vec<Diagnostic> {
-    let (mut items, index) = declared_items(units, sources);
+pub(super) fn check(units: &[Unit], sources: &Sources<'_>, e2e_tests: &[&str]) -> Vec<Diagnostic> {
+    let (mut items, index) = declared_items(units, sources, e2e_tests);
 
     // a name in an interface must be as visible as the interface, or rustc's `private_interfaces` fires
     let mut interfaces: Vec<(&str, usize)> = Vec::new();
     // by item, the modules that `pub use` it
     let mut handed: Vec<(usize, &str)> = Vec::new();
     for unit in units {
-        let member = sources.member(&unit.root);
-        let api_test =
-            member.is_some_and(|member| api_tests.iter().any(|directory| member.path.starts_with(directory)));
+        // a test, example or bench is no caller, and neither is an e2e test crate, which is all test
+        let e2e = sources.member(&unit.root).is_some_and(|member| is_e2e(member, e2e_tests));
+        let caller = unit.ships(sources) && !e2e;
         // a catch-all arm does not name the enum
         for used in unit.uses.iter().filter(|used| used.kind != "wildcard") {
             let Some(&id) = index.get(used.to.as_str()) else { continue };
@@ -128,9 +146,14 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
             } else {
                 Level::Crate
             };
-            item.used = item.used.max(level);
+            let counted = caller || item.support;
+            // a unit test holds visibility inside its crate; whether the item is used is left to callers
+            if counted || unit.root == item.root {
+                item.used = item.used.max(level);
+            } else {
+                item.tested_from = item.tested_from.max(level);
+            }
             let direct = !used.import && !used.own;
-            let counted = !unit.test || api_test || item.support;
             item.real |= direct && counted;
             item.tested |= direct && !counted;
             item.live |= direct && !unit.test;
@@ -140,7 +163,10 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
                 item.reexports.push((&used.file, used.line));
                 handed.push((id, &used.module));
             }
-            if let Some(interface) = &used.interface {
+            // only its own crate holds an item to an interface; another crate is a caller or it is not
+            if let Some(interface) = &used.interface
+                && unit.root == item.root
+            {
                 interfaces.push((interface, id));
             }
         }
@@ -148,36 +174,52 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
     keep_api_modules(&mut items, &handed);
     let needed = needed_levels(&items, &index, &interfaces);
 
+    // a marker on a struct also keeps its fields `pub`, so one of them is enough to need it
+    let fields = items.iter().zip(&needed);
+    let fields = fields.filter(|(item, needed)| item.def.kind == "field" && item.outward() && **needed < item.declared);
+    let open_fields: HashSet<&str> = fields.filter_map(|(item, _)| item.def.owner.as_deref()).collect();
+
     let mut unused = Vec::new();
     let mut excess = Vec::new();
     let mut unfulfilled = Vec::new();
     for (item, needed) in items.iter().zip(needed) {
         let Def { file, kind, name, line, column, .. } = item.def;
         let report = |rule, message| Diagnostic::at(PathBuf::from(file), (*line, *column), rule, message);
-        let not_needed = |marker| format!("`// {marker}` on {kind} `{name}` is not needed; remove the comment");
         let owner = item.def.owner.as_deref().and_then(|owner| index.get(owner)).map(|owner| &items[*owner]);
         let is_unused = item.unused() && !(item.part() && owner.is_some_and(Item::unused));
-        // an item nothing uses is left to rustc's `dead_code`
-        let is_excess = !is_unused && !item.part() && needed < item.declared && (item.live || item.unseen());
-        if item.expect_unused && !is_unused {
-            unfulfilled.push(report(UNFULFILLED, not_needed(EXPECT_UNUSED)));
+        let is_excess = !is_unused && !item.part() && needed < item.declared && item.checked();
+        if item.api {
+            let covering = owner.filter(|owner| owner.api && owner.outward());
+            let problem = if !item.outward() {
+                Some("does nothing, it marks the `pub` of a library".to_owned())
+            } else if let Some(owner) = covering {
+                Some(format!("is not needed, the one on {} `{}` covers it", owner.def.kind, owner.def.name))
+            } else if !is_unused && !is_excess && !open_fields.contains(item.def.key.as_str()) {
+                Some("is not needed".to_owned())
+            } else {
+                None
+            };
+            if let Some(problem) = problem {
+                let message = format!("`// {API}` on {kind} `{name}` {problem}; remove the comment");
+                unfulfilled.push(report(UNFULFILLED, message));
+            }
         }
-        if item.expect_excess && !is_excess {
-            unfulfilled.push(report(UNFULFILLED, not_needed(EXPECT_EXCESS)));
-        }
-        if is_unused && !item.expect_unused {
-            let fix = format!("remove it, or mark it with `// {EXPECT_UNUSED}`");
+        if is_unused && !item.api {
             let what = match owner {
                 Some(owner) if item.part() => format!("{kind} `{name}` of pub {} `{}`", owner.def.kind, owner.def.name),
                 _ => format!("pub {kind} `{name}`"),
             };
-            let found = if item.tested { "is only used by tests" } else { "is not used in the workspace" };
-            unused.push(report(UNUSED_PUB, format!("{what} {found}; {fix}")));
+            let found = if item.tested { "is only used by tests or examples" } else { "is not used in the workspace" };
+            unused.push(report(UNUSED_PUB, format!("{what} {found}; remove it, or mark it with `// {API}`")));
         } else if is_excess && !item.keep {
             let visibility = written(sources.text(file), item.def);
             let fix = item.narrowing(needed, &visibility);
-            let message = format!("`{visibility}` {kind} `{name}` {fix}, or mark it with `// {EXPECT_EXCESS}`");
-            excess.push(report(EXCESS_VISIBILITY, message));
+            if item.outward() {
+                let message = format!("`{visibility}` {kind} `{name}` {fix}, or mark it with `// {API}`");
+                unused.push(report(UNUSED_PUB, message));
+            } else {
+                excess.push(report(EXCESS_VISIBILITY, format!("`{visibility}` {kind} `{name}` {fix}")));
+            }
         }
     }
     for diagnostics in [&mut unused, &mut excess, &mut unfulfilled] {
@@ -189,8 +231,11 @@ pub(super) fn check(units: &[Unit], sources: &Sources<'_>, api_tests: &[&str]) -
 }
 
 /// The items, modules and fields under each member's `src`, as declared and marked, with where each is by key.
-fn declared_items<'a>(units: &'a [Unit], sources: &Sources<'_>) -> (Vec<Item<'a>>, HashMap<&'a str, usize>) {
-    let support = test_support(sources.workspace);
+fn declared_items<'a>(
+    units: &'a [Unit],
+    sources: &Sources<'_>,
+    e2e_tests: &[&str],
+) -> (Vec<Item<'a>>, HashMap<&'a str, usize>) {
     let mut items: Vec<Item<'_>> = Vec::new();
     let mut index: HashMap<&str, usize> = HashMap::new();
     for unit in units.iter().filter(|unit| !unit.test) {
@@ -210,15 +255,16 @@ fn declared_items<'a>(units: &'a [Unit], sources: &Sources<'_>) -> (Vec<Item<'a>
                 def,
                 root: &unit.root,
                 declared,
-                expect_unused: marked(EXPECT_UNUSED),
-                expect_excess: marked(EXPECT_EXCESS),
+                library,
+                api: marked(API),
                 keep: entry_point,
                 exported: declared == Level::Public
                     && library
                     && !matches!(def.kind.as_str(), "field" | "module")
                     && !entry_point,
                 used: Level::Private,
-                support: support.contains(member.path.as_path()),
+                tested_from: Level::Private,
+                support: is_e2e(member, e2e_tests),
                 real: false,
                 tested: false,
                 live: false,
@@ -227,14 +273,14 @@ fn declared_items<'a>(units: &'a [Unit], sources: &Sources<'_>) -> (Vec<Item<'a>
         }
     }
     for id in 0..items.len() {
-        // API for other workspaces keeps its fields open too, and all of its variants and trait items
-        let api = |item: &Item<'_>| item.declared == Level::Public && item.expect_unused;
+        // an item marked as API keeps `pub`, and so do its `pub` fields, its variants and its trait items
+        let api = |item: &Item<'_>| item.api && item.outward();
         let owner = items[id].def.owner.as_deref().and_then(|owner| index.get(owner));
         let open = items[id].declared == Level::Public && owner.is_some_and(|owner| api(&items[*owner]));
         let part = items[id].part();
-        items[id].keep |= items[id].expect_excess || api(&items[id]) || open || part;
+        items[id].keep |= api(&items[id]) || open || part;
         // what is unused with its enum or trait is reported there
-        let owned = owner.is_none_or(|owner| !items[*owner].expect_unused && items[*owner].exported);
+        let owned = owner.is_none_or(|owner| !items[*owner].api && items[*owner].exported);
         items[id].exported &= !part || owned;
     }
     (items, index)
@@ -285,8 +331,7 @@ fn keep_api_modules(items: &mut [Item<'_>], handed: &[(usize, &str)]) {
     let mut paths: Vec<(&str, &str)> = Vec::new();
     for (id, item) in items.iter().enumerate() {
         // a field, variant or trait item is reached through its owner
-        let marked = item.def.owner.is_none() && (item.expect_unused || item.expect_excess);
-        if item.declared == Level::Public && marked {
+        if item.outward() && item.api && item.def.owner.is_none() {
             let before = paths.len();
             paths.extend(handed.iter().filter(|(to, _)| *to == id).map(|(_, module)| (item.root, *module)));
             if paths.len() == before {
@@ -301,22 +346,8 @@ fn keep_api_modules(items: &mut [Item<'_>], handed: &[(usize, &str)]) {
     }
 }
 
-/// The members others depend on only for their tests, by manifest path.
-fn test_support(workspace: &Workspace) -> HashSet<&Path> {
-    let mut only_dev: HashMap<&Path, bool> = HashMap::new();
-    for member in &workspace.members {
-        let own = member.absolute_path.parent();
-        for dependency in &member.package.dependencies {
-            // a crate may depend on itself for its tests, to turn on features
-            if let Some(path) = dependency.path.as_deref().filter(|path| Some(*path) != own) {
-                *only_dev.entry(path).or_insert(true) &= dependency.kind.as_deref() == Some("dev");
-            }
-        }
-    }
-    let members = workspace.members.iter();
-    let depended =
-        members.filter(|member| member.absolute_path.parent().is_some_and(|dir| only_dev.get(dir) == Some(&true)));
-    depended.map(|member| member.path.as_path()).collect()
+fn is_e2e(member: &Manifest, e2e_tests: &[&str]) -> bool {
+    e2e_tests.iter().any(|directory| member.path.starts_with(directory))
 }
 
 /// The visibility as written, which the probe gives only as `pub` or restricted.

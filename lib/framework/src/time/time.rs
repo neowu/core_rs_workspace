@@ -26,12 +26,14 @@ impl Time {
         }
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn parse(value: &str) -> Result<Time, Exception> {
         time::Time::parse(value, format_description!("[hour]:[minute]:[second][optional [.[subsecond]]]"))
             .map(Time)
             .map_err(|err| exception!(source = err, "failed to parse time, value={value}"))
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn to_rfc3339(self) -> String {
         if self.0.nanosecond() == 0 {
             self.0.format(format_description!("[hour]:[minute]:[second]")).expect("format cannot fail")
@@ -41,6 +43,7 @@ impl Time {
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn to_hms_nanos(self) -> (u8, u8, u8, u32) {
         self.0.as_hms_nano()
     }

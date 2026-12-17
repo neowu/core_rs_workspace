@@ -79,10 +79,8 @@ pub(crate) async fn action_log_message_handler(
     // insert first, storing the logs matters more than alerting;
     // a failed insert still alerts, a clickhouse outage must not silence app errors
     let result = insert_to_clickhouse(&state.clickhouse, &messages).await;
-    if let Some(service) = &state.alert_service {
-        for message in &messages {
-            alert(service, &message.payload);
-        }
+    for message in &messages {
+        alert(&state.alert_service, &message.payload);
     }
     result
 }

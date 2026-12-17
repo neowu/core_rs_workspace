@@ -1,16 +1,8 @@
 {
-  "nats_uri": "nats://dev.internal:4222",
+  "nats_uri": "nats://nats.test:4222",
   "clickhouse": {
-    "uri": "http://dev.internal:8123",
+    "uri": "http://clickhouse.test:8123",
     "user": "root",
     "password": "env:CLICKHOUSE_PASSWORD"
-  },
-  "alert": {
-    "env": "dev",
-    "slack_token": "env:SLACK_TOKEN",
-    "notifications": [
-      {"channel": "C01649N90SG", "severity": "ERROR"},
-      {"channel": "C0163881VDY", "severity": "WARN"}
-    ]
   }
 }

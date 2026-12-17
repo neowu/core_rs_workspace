@@ -25,6 +25,7 @@ pub enum Severity {
 }
 
 impl Severity {
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn as_str(self) -> &'static str {
         match self {
             Severity::Info => "INFO",

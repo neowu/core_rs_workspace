@@ -18,6 +18,7 @@ use crate::stats;
 
 /// One server-sent event, written by `SseChannel` and read by `EventSource`.
 #[derive(Debug)]
+// lint: expect(unused_pub) api for other workspaces
 pub struct Event {
     pub id: Option<String>,
     pub event_type: Option<String>,
@@ -25,10 +26,12 @@ pub struct Event {
 }
 
 impl Event {
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn new(data: String) -> Event {
         Event { id: None, event_type: None, data }
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn json<T>(data: &T) -> Result<Event, Exception>
     where
         T: serde::Serialize + Debug,
@@ -73,6 +76,7 @@ impl EventSource {
     }
 
     /// The last `retry` the server sent, the reconnection delay it asks for; no auto reconnect.
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn retry(&self) -> Option<Duration> {
         self.retry
     }

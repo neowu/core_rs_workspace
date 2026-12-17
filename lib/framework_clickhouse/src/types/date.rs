@@ -14,6 +14,7 @@ use serde::ser;
 // maps to clickhouse Date: u16 days since 1970-01-01 in RowBinary, 'YYYY-MM-DD' as a query param, switching on
 // the format so no #[serde(with = ...)] is needed at call sites, see spec/clickhouse.md
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+// lint: expect(unused_pub) api for other workspaces
 pub struct Date16(Date);
 
 const BASE_DATE: Date = Date::new(1970, 1, 1);

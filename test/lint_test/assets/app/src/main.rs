@@ -121,6 +121,9 @@ fn plain(value: Option<u32>) -> Option<u64> {
     value.map(Into::into)
 }
 
+// called by no one, which rustc does not see for a `pub` item of a binary
+pub fn idle() {}
+
 #[cfg(test)]
 mod tests {
     #[test]

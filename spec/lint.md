@@ -17,7 +17,7 @@ same way this one does. Each workspace keeps a thin `xtask` binary member that c
 `lint::run(&LintConfig { .. })`, plus the Cargo alias
 `lint = "run --quiet -p xtask -- lint"`. Customization is passed in code through
 `LintConfig` (`max_file_lines`, default 500; `max_nesting`, default 3; `max_comment_lines`, default 2;
-`max_closure_lines`, default 50; `api_tests` and `e2e_tests`, default none), not a config file. Other
+`max_closure_lines`, default 50; `e2e_tests`, default none), not a config file. Other
 workspaces depend on it via git, like the other framework crates.
 
 The workspace is located at runtime: the library reads `CARGO_MANIFEST_DIR` and
@@ -58,16 +58,17 @@ local path dependencies alike.
 | --- | --- |
 | `inherit_workspace_dependency` | A member does not declare directly a package that the root declares. |
 | `duplicate_dependency` | A package declared directly by more than one member moves to the root. |
-| `unused_workspace_dependency` | Each root declaration is inherited by at least one member. |
 | `unshared_workspace_dependency` | Each root declaration is inherited by at least two members; otherwise it belongs in that member. |
 | `wildcard_dependency` | Registry dependencies in the root and members specify a version other than `*` (or an equivalent such as `x`, or none). Path and Git dependencies are exempt. |
 
 `wildcard_dependency` replaces Clippy's `wildcard_dependencies`, which reads neither the root declarations nor a
 missing version.
 
-Path dependencies on workspace members are exempt from the `unused_workspace_dependency`
-and `unshared_workspace_dependency` rules, so the root can list every workspace crate
-(such as `lint`, used only by `xtask`) and members always inherit them.
+A root declaration no member inherits is reported by Cargo's `unused_workspace_dependencies`, on by default,
+so there is no rule for it here.
+
+Path dependencies on workspace members are exempt from `unshared_workspace_dependency`, so a workspace
+crate with a single user (such as `lint`, used only by `xtask`) is still named in the root and inherited.
 
 A package overridden in any root `[patch.<source>]` table counts the patch as a root use,
 so it is exempt from `unshared_workspace_dependency` and may stay in the root with a
@@ -78,30 +79,53 @@ single inheriting member, keeping the declaration next to its patch.
 | Rule | Requirement |
 | --- | --- |
 | `dev_dependency` | Only an e2e test crate has dev-dependencies. |
-| `integration_test_outside_e2e` | Only an e2e test crate has integration tests (`tests/`, `[[test]]`). |
+| `integration_test_outside_e2e` | Only an e2e test crate has `#[integration_test]` tests. |
 
-A test is a unit test, inside its crate's `src`, or an e2e test, in a crate that holds nothing else. The two rules
-keep the line from both sides, by what a test needs and by where it is: an integration test beside a library
-needs no dev-dependency to exist, and a dev-dependency needs no `tests/` to be used.
+A test is a unit test, which only needs its own crate, or an e2e test, in a crate that holds nothing else. The
+two rules keep the line from both sides, by what a test needs and by what it runs: a dev-dependency brings in
+another crate, and `#[integration_test]` starts the system and may call services.
 
-A unit test checks its crate with what the crate depends on anyway. A test that needs another library, or
+A unit test checks its crate with what the crate depends on anyway, in `#[cfg(test)] mod tests`, where it
+reaches private items; the files it reads are in the crate's `tests/assets/`. A test file in the crate's
+`tests/` is another crate, which gains nothing here and needs `pub`. A test that needs another library, or
 another workspace crate, is an e2e test and lives in a crate of its own, so the manifest of a library or
-application lists only what it ships with. `unused_crate_dependencies` closes the other way in: a crate
+application lists only what it ships with. `unused_dependency` closes the other way in: a crate
 only tests use cannot be a normal dependency. Dev-dependencies are also the one place Cargo allows a
 circle between crates, which goes with them.
+
+A test justifies nothing in the crate it tests: no dependency, no `pub` and no item. The same holds for
+examples and benches. `unused_dependency` and `unused_pub` read "used" as used by a library or binary built
+without `cfg(test)`, outside the e2e test crates. Visibility inside a crate is the one thing a unit test
+may hold, since it is no API and rustc's `dead_code` already ignores tests there.
 
 `LintConfig::e2e_tests` names the member directories, relative to the workspace root, of the e2e test
 crates; every `[dev-dependencies]` declaration of another member is reported, target-specific ones
 included, and so is one that only adds features to a normal dependency. Examples and benches build with
-dev-dependencies too, and are left with the normal ones. A directory no member is under is an error.
-There is no exception; the test moves.
+dev-dependencies too; they use what the library or binary uses, or move to a crate of their own. A directory
+no member is under is an error. There is no exception; the test moves.
 
-Integration tests are the test targets Cargo reports for a member, so `[[test]] path` is seen wherever it points;
-each is reported at its root file. One that only needs its own crate becomes a unit test. Examples and benches
-are not tests and stay.
+`#[integration_test]` is found as written, by the last segment of the attribute path, in `src`, `tests`,
+`examples` and `benches` of every member that is not an e2e test crate, and reported at the function.
 
-`e2e_tests` says where tests may bring dependencies, `api_tests` whose tests hold a public API; an
-application workspace has the first without the second.
+An e2e test crate is all test code, so its own tests are the callers of its helpers.
+
+## Unused dependencies
+
+| Rule | Requirement |
+| --- | --- |
+| `unused_dependency` | A normal dependency is used by the library or binary of its package, built without `cfg(test)`. A dev-dependency is used by one of the package's targets. |
+
+Cargo's `unused_dependencies` reports a dependency no target uses, and skips dev-dependencies. That lets a
+normal dependency stay when only `#[cfg(test)]` code, `tests/`, an example or a bench uses it, and lets an
+e2e test crate keep a dev-dependency nothing uses. This rule covers both, from the probe's facts: the
+dependencies Cargo passed to each compilation, and the ones a path of the crate named.
+
+- A dependency only tests, examples or benches use is removed, or what needs it moves to an e2e test crate.
+  In an e2e test crate, what only `tests/` uses is a dev-dependency.
+- A dependency declared only to turn on a feature of another is named once, `use name as _;`.
+- Build dependencies are left to Cargo. Only the configuration compiled is seen: an optional dependency
+  whose feature is off, and one for another platform, are not checked.
+- Reported at the declaration in the member's manifest. There is no exception.
 
 ## Dependency identity
 
@@ -109,9 +133,8 @@ Packages are identified by their `package` name, so renamed dependencies count a
 the same package. Root use is counted by root key and distinct member; a member
 declaring the same dependency in several sections or targets counts once, and
 optional or inactive platform-specific declarations count as uses. These checks
-read manifest references; the Rust `unused_crate_dependencies` lint separately
-checks usage in source code. Diagnostics identify the manifest, line, column, and
-rule; violations produce a nonzero exit status.
+read manifest references; `unused_dependency` separately checks usage in source code. Diagnostics identify
+the manifest, line, column, and rule; violations produce a nonzero exit status.
 
 ## File length
 
@@ -334,8 +357,8 @@ and lowers it as they are moved.
 
 ## Probe
 
-`unused_pub`, `excess_visibility`, `field_write`, `wildcard_match`, `misplaced_item`, `module_cycle`,
-`foreign_reexport` and `track_caller_fn_value` read what the compiler resolved, not
+`unused_dependency`, `unused_pub`, `excess_visibility`, `field_write`, `wildcard_match`, `misplaced_item`,
+`module_cycle`, `foreign_reexport` and `track_caller_fn_value` read what the compiler resolved, not
 names, so two items of the same name are never confused. They run in two phases:
 
 1. **Facts.** `tool/probe` is a rustc driver, built with the latest nightly (its
@@ -346,7 +369,8 @@ names, so two items of the same name are never confused. They run in two phases:
    type it is in, and how it is used: called, constructed, matched in a pattern, written,
    mutably borrowed, or only named. A catch-all arm of a match on an enum is recorded as a
    use of the enum. Every `use` that is not private is written with what it names, also outside the
-   workspace, and so is every `#[track_caller]` function named as a value. The probe holds no rule.
+   workspace, and so is every `#[track_caller]` function named as a value, and every dependency passed to the
+   compilation with whether a path named it. The probe holds no rule.
 2. **Rules.** `lint`, on stable, reads the files and reports.
 
 The probe is not a workspace member and nothing depends on it, so stable builds, Clippy
@@ -379,8 +403,9 @@ How the facts are read:
   module must be visible, not as a use of the module by `module_cycle`, since the module
   may only re-export the item.
 - A use of an item inside its own definition, inside an impl of it, or in what a derive
-  wrote for it, is the item using itself. A field is its type's own. `use` declarations are imports. Neither makes
-  an item used, but both count for where it must be visible.
+  wrote for it, is the item using itself. A field is its type's own, and so is a variant a derive names
+  without making it from other data. `use` declarations are imports. Neither makes an item used, but both
+  count for where it must be visible.
 
 Checked: functions, inherent methods and associated consts, structs, enums, unions,
 traits, type aliases, consts, statics, modules, and named and tuple struct fields under a
@@ -409,82 +434,79 @@ reason. There is no exception wider than an item.
 
 Every comment of the form `// lint: <verb>(<rule>)` is checked, so none is left behind
 when a rule or the code under it goes. The markers are `expect(unused_pub)`,
-`expect(excess_visibility)`, `expect(misplaced_item)`, `expect(module_cycle)`,
+`expect(misplaced_item)`, `expect(module_cycle)`,
 `expect(wildcard_match)`, `expect(foreign_reexport)` and
 `enforce(field_write)`; any other
 verb or rule is reported as `unknown_lints`. One that is not directly above something its
 rule checks, such as a private item, is reported as `unfulfilled_lint_expectations`.
 
-## Unused pub items
+## Visibility
 
 | Rule | Requirement |
 | --- | --- |
-| `unused_pub` | A `pub` item of a library is used somewhere in the workspace by something other than itself and `use` declarations. |
+| `unused_pub` | The `pub` of a library's item, module or field is used by another library or binary of the workspace, as something other than itself and `use` declarations. |
+| `excess_visibility` | Inside its crate an item, module or field is no more visible than its uses need: `pub(crate)` only if a module outside the defining module and its children uses it. Nothing in a binary is `pub`. |
 
-rustc's `dead_code` covers everything not exported from a crate (`pub(crate)`, private
-items, and `pub` items in binaries), and `unreachable_pub` forces unexported items to be
-`pub(crate)`. This rule covers the rest: items a library exports that no one uses.
-A library is the member's library target as Cargo reports it, so `[lib] path` may put its root anywhere.
-The workspace is treated as the universe, so a library's public API must be used by code
-that is not a test: an item only tests use is dead, and is reported as only used by tests.
-That is the default because it is right for an application workspace. A type that only has
-impls, or that is only re-exported, is unused. Fields and modules are not checked.
+The crate is the boundary, and each rule has one side of it. `pub` on a library is a promise to other
+crates, so `unused_pub` asks the workspace who takes it up, and it alone has a marker. Inside a crate
+visibility is organisation, which `excess_visibility` holds to what the uses need, with no exception.
+rustc's `dead_code` covers what is not `pub` and nothing uses, and `unreachable_pub` the `pub` a crate does
+not export. Neither sees a `pub` item of a binary, or a field or module no one needs open.
 
-Tests count as callers in two cases:
-
-- `LintConfig::api_tests` names member directories, relative to the workspace root, whose
-  tests stand for the callers of a public API. A framework workspace names its e2e tests
-  there, so its API is held by them instead of a marker on every item; a unit test still
-  holds nothing. A directory no member is under is an error.
-- A library that other members have only as a dev-dependency is there for tests, so tests
-  are the callers of its items.
-
-A variant of a `pub` enum must be named, and a method or constant of a `pub` trait called
-or read, somewhere outside what a derive wrote; implementing a trait method is not using
-it. rustc's `dead_code` covers both for enums and traits a crate does not export. They are
-reported once, on the enum or trait, when that is unused itself.
-
-Exception: `// lint: expect(unused_pub)`, for API meant for callers outside the workspace.
-It is not needed, and reported, once something in the workspace uses the item. On an enum
-or trait it covers its variants and items.
-
-## Excess visibility
-
-| Rule | Requirement |
-| --- | --- |
-| `excess_visibility` | An item, module or field is no more visible than its uses need: `pub` only if another crate uses it, `pub(crate)` only if a module outside the defining module and its children does. |
-
-The goal is the smallest open surface: whatever stays `pub` or `pub(crate)` is what other
-code really depends on. `unused_pub` asks whether an exported item is used at all; this
-rule asks from where, and covers binaries, `pub(crate)` and fields as well. rustc has no
-equivalent: `unreachable_pub` only catches `pub` that the crate does not export.
+Both rules:
 
 - The defining module is the one the item is private to: for a method, the module of its
   impl. `pub(super)` and `pub(in path)` are treated as `pub(crate)`.
 - A name in an interface (signature, field type, bound, alias, enum variant, trait
   definition) must stay as visible as that interface needs to be, matching rustc's
   `private_interfaces`. This is solved to a fixed point, so one run reports a whole chain.
-  An associated type in a trait impl is as visible as the impl's self type.
+  An associated type in a trait impl is as visible as the impl's self type. Only its own crate holds an
+  item this way: a signature in another crate is a caller's use or it is not, so a helper of an e2e test
+  crate keeps nothing `pub`.
 - Advice never asks for what rustc rejects. Only an interface that is itself reported is
   taken at the visibility it needs; one that is unused, only used by tests or marked stays
   as declared, and so does what it names, until it is removed or narrowed.
-- An item that would no longer be `pub` is reported with the lines of its `pub use`
-  declarations in its crate, which rustc rejects unless they are narrowed with it.
-- An item nothing uses is left to `unused_pub` and rustc's `dead_code`, and so is one only
-  tests use, since narrowing it makes it dead code. Fields and modules are reported either
-  way, since neither rule sees them.
 - A module needs to be as visible as the paths written through it. One that its parent
   only re-exports from is private, which makes the parent the single way in.
 
-Exceptions:
+### `unused_pub`
 
-- `// lint: expect(excess_visibility)` on an item or a field, for one that is used in the
-  workspace but meant to be more visible than those uses need.
-- `pub` items marked `// lint: expect(unused_pub)`, together with their `pub` fields, are
-  API for other workspaces and keep `pub`.
-- The `pub` modules above a `pub` item with either marker keep `pub`, since other workspaces
-  reach it through them. When the item has a `pub use`, the modules above that declaration are
-  kept instead.
+- A library is the member's library target as Cargo reports it, so `[lib] path` may put its root anywhere.
+- The workspace is treated as the universe, so `pub` must be used by code that ships. What nothing uses
+  is removed. What only its own crate uses is narrowed, to `pub(crate)` or private. What only tests,
+  examples or benches of another crate use is reported as used only by them: the test moves into the
+  crate, or the item is removed.
+- A type that only has impls, or that is only re-exported, is unused. A `pub use` is a way to the item, not
+  a use of it: the item is reported with the lines of its `pub use` declarations in its crate, which rustc
+  rejects unless they are narrowed with it.
+- A variant of a `pub` enum must be named, and a method or constant of a `pub` trait called
+  or read; implementing a trait method is not using it. What a derive writes names every variant, which
+  is no use of one, unless it makes the variant from other data, as `Deserialize` and `Default` do and
+  `Clone` does not. They are reported once, on the enum or trait, when that is unused itself.
+- Tests are callers only of an e2e test crate, a member under a directory `LintConfig::e2e_tests` names: it
+  is all test code, so its tests are the callers of its own items, not of what they test. A helper library
+  for tests lives there too; how other members depend on a library decides nothing.
+
+Exception: `// lint: expect(unused_pub)`, for API meant for callers outside the workspace, the one reason
+for `pub` the workspace cannot show. A framework workspace marks the API its own applications do not use;
+no test holds it.
+
+- On a struct, enum or trait it covers the `pub` fields, variants and items, and a marker on one of those
+  is then reported. On a struct it is needed when the struct or one of its fields would be reported.
+- The `pub` modules above a marked item keep `pub`, since other workspaces reach it through them. When
+  the item has a `pub use`, the modules above that declaration are kept instead.
+- It is reported once another crate of the workspace uses the item, and when it is not above the `pub` of
+  a library.
+
+### `excess_visibility`
+
+- Every use in the crate counts, a unit test in the `mod tests` of another module included: it can only
+  hold `pub(crate)`, and the item is reported again once the test is gone.
+- A binary exports nothing, so a `pub` item in one is reported whether or not it is used; rustc's
+  `dead_code` sees it once it is narrowed.
+- Any other item nothing uses outside tests is left to rustc's `dead_code`, since narrowing it makes it
+  dead code. Fields and modules are reported either way.
+- There is no marker: what is wider than its uses is narrowed.
 
 ## Field writes
 
@@ -560,7 +582,7 @@ An item is reported when all of these hold:
 
 Not checked: methods and types, which bring their impls along, items used by another
 crate, its tests included, which could not reach a private item, items marked
-`// lint: expect(excess_visibility)`, which are meant to be wider than their uses, and constants of
+`// lint: expect(unused_pub)`, which stay `pub` for other workspaces, and constants of
 a module named `error_code`, which `error_code_outside_module` keeps there.
 
 ## Module cycles

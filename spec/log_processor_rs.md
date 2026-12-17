@@ -6,7 +6,8 @@
 built on `framework` publishes its action logs and metrics to NATS JetStream through
 `framework_nats::appender`. This service is the single consumer on the other end: it drains those
 subjects, writes them into ClickHouse for querying, raises Slack alerts on the WARN/ERROR ones, and
-archives actions to GCS daily.
+archives actions to GCS daily. It also hosts the monitors ported from the core-ng monitor, which watch
+infrastructure no app reports on: kube pods, Elasticsearch and NATS so far (§8).
 
 It is a background service only — no API surface beyond the loopback `/_sys/` routes (diagnostic and job trigger). Its contract is
 entirely defined by the NATS subjects it consumes and the ClickHouse tables it owns.
@@ -54,6 +55,10 @@ handler. One batch becomes one ClickHouse insert.
 | `src/alert.rs`                | alert config, channel routing, throttling state and message formatting       |
 | `src/alert/slack.rs`          | `chat.postMessage` client                                                     |
 | `src/job.rs`                  | daily `action_rs` archive to GCS                                              |
+| `src/monitor.rs`              | monitor config, job scheduling, publishing what monitors find as metrics      |
+| `src/monitor/kube.rs`         | pod failure check, kube api client (in-cluster service account) and pod model |
+| `src/monitor/es.rs`           | Elasticsearch node stats, high usage check, node stats api client and model   |
+| `src/monitor/nats.rs`         | NATS server / stream / consumer stats, high usage and consumer lag check      |
 
 The crate uses the `foo.rs` + `foo/` module layout (no `mod.rs`), as the workspace `mod_module_files`
 lint requires.
@@ -62,7 +67,8 @@ lint requires.
 
 `main()` runs in this order, and every step fails fast — a misconfigured service must not start half-alive:
 
-1. `load_config!("assets/conf.json")` resolves each `env:NAME` reference; a missing variable panics.
+1. `load_config!` loads `assets/conf.json`, `assets/alert.json` and `assets/monitor.json` (§9), resolving
+   each `env:NAME` reference; a missing file or variable panics.
 2. `System::init`.
 3. `start_logger(ConsoleAppender)` — **not** the NATS appender. This service consumes the same stream
    it would publish to, so logging to NATS would make it amplify its own actions into a feedback loop.
@@ -164,7 +170,7 @@ still alerts before the handler returns the error: a ClickHouse outage must not 
 
 ### 7.2 Routing
 
-Ported from the core-ng monitor. `alert.notifications` is an ordered list of rules, each a channel plus
+Ported from the core-ng monitor. `notifications` in `alert.json` is an ordered list of rules, each a channel plus
 optional conditions:
 
 | condition     | matches                                             |
@@ -244,13 +250,124 @@ A port of the Java `SlackClient`, minus the weekly colour rotation. It posts a s
 Slack answers `200` with `{"ok": false}` on business errors (`invalid_auth`, `channel_not_found`), so the
 response body is parsed and checked, not just the status code.
 
-## 8. Configuration
+## 8. Monitor
 
-`assets/conf.json` is the only config source, a deployment mounts its own file over it (see `config.md`).
-Secrets are `env:` references.
+Ported from the core-ng monitor. Each monitor under `src/monitor/` is a scheduled job watching
+infrastructure no app reports on. More monitors are expected, they all follow the same rules:
+
+- What a monitor finds is published to `log.metrics` as a `MetricsMessage`, not stored or alerted in
+  process: it then takes the same path as the metrics of any app, stored in `metrics_rs` and routed /
+  throttled by §7. `Monitor` owns the one producer every monitor publishes through.
+- If a monitor itself fails (target down, no permission), the job publishes an ERROR `FAILED_TO_COLLECT`
+  with the exception as `info.stack_trace`. The service logs to console only, so its failed job action
+  would never alert.
+- A monitor is scheduled only when configured (§9), `Monitor::schedule` adds the jobs.
+- Every replica runs the jobs, so more than one replica publishes everything more than once; the alert
+  throttling absorbs it only when one replica consumes the metrics (§7.3).
+
+### 8.1 Kube
+
+`kube_monitor_job` runs every 30 s, lists the pods of each configured namespace and reports a pod when:
+
+| state                                                                  | error message                    |
+| ---------------------------------------------------------------------- | -------------------------------- |
+| deletion requested 5 minutes ago and still present                     | `pod is still in deletion`       |
+| phase `Failed` / `Unknown`                                             | `unexpected pod phase`           |
+| `Pending`, a container waiting on `ImagePullBackOff`                   | `ImagePullBackOff: {message}`    |
+| `Pending`, `PodScheduled` is `False` for 5 minutes                     | `{reason}: {message}`            |
+| `Running`, a container waiting on `CrashLoopBackOff`                   | `CrashLoopBackOff: {message}`    |
+| `Running`, a container not ready whose last state is terminated        | `pod was terminated`             |
+| anything else not all-ready 5 minutes after start (or creation)        | `pod is not in ready state`      |
+
+`Succeeded` pods and pods within the 5 minute grace period are fine.
+
+- A failing pod is an ERROR with `error_code` `POD_FAILURE`, `info.pod` holds the pod as json.
+- `app` is the pod's `app` label, the pod name without one; `host` is the pod name. Throttling is per
+  app, so the failing pods of one deployment make one alert.
+- `FAILED_TO_COLLECT` is published under this app's own name.
+
+`KubeClient` only supports in-cluster auth: it trusts the service account `ca.crt` only, and sends the
+service account token, read on every call since kube rotates it. The service account needs `list` on
+`pods` in each monitored namespace. A missing `ca.crt` fails startup.
+
+Not ported: core-ng cached the token for 10 minutes; a file read every 30 s is not worth the state.
+
+### 8.2 Elasticsearch
+
+`es_monitor_job` runs every 10 s and calls `GET {uri}/_nodes/stats` of each configured cluster, one
+node's uri is enough to get the stats of all. It publishes one message per node, `app` is the configured
+cluster name and `host` the node name. A cluster that fails is published as `FAILED_TO_COLLECT` under
+its own name and does not stop the others.
+
+| stat                                             | value                                              |
+| ------------------------------------------------ | -------------------------------------------------- |
+| `es_disk_used`, `es_disk_max`                    | bytes                                              |
+| `es_cpu_usage`                                   | percent, of the host unless the pod has a cpu limit |
+| `es_heap_used`, `es_heap_max`, `es_non_heap_used` | bytes                                              |
+| `es_docs`                                        | document count                                     |
+
+Stats are integers like every other metric, so `es_cpu_usage` is a percent where core-ng had a ratio.
+
+High usage is checked against a threshold per resource (defaults: disk 0.7, cpu 0.5, heap 0.8) and
+reported as a WARN `HIGH_DISK_USAGE` / `HIGH_CPU_USAGE` / `HIGH_HEAP_USAGE`. Only the first resource in
+that order is reported: a full disk has to be expanded immediately.
+
+The monitor keeps no state between runs. Not ported from core-ng: the gc stats, which were deltas of
+counters, and the escalation of a usage staying high from WARN to ERROR.
+
+### 8.3 NATS
+
+`nats_monitor_job` runs every 10 s and calls the monitoring port of every configured server, `GET {uri}/varz`
+and `GET {uri}/jsz?consumers=true`. A server only reports itself, so unlike es every server of a cluster
+is listed. `app` is the configured cluster name and `host` the server name. A server that fails is
+published as `FAILED_TO_COLLECT` with its uri as host and does not stop the others.
+
+One message per server:
+
+| stat                                                        | value                                                    |
+| ----------------------------------------------------------- | -------------------------------------------------------- |
+| `nats_disk_used`, `nats_disk_max`                           | bytes, the JetStream store and its `max_storage`         |
+| `nats_mem_used`, `nats_mem_max`                             | bytes, rss and `GOMEMLIMIT`; no max if it is not set     |
+| `nats_cpu_usage`                                            | percent of the cores nats can use (`gomaxprocs`)         |
+| `nats_connections`, `nats_subscriptions`                    | current count                                            |
+| `nats_slow_consumers`, `nats_in_msgs`, `nats_out_msgs`, `nats_in_bytes`, `nats_out_bytes`, `nats_jetstream_api_errors` | counters since the server started |
+
+High usage is checked like es (defaults: disk 0.7, mem 0.8, cpu 0.5) and reported as a WARN
+`HIGH_DISK_USAGE` / `HIGH_MEM_USAGE` / `HIGH_CPU_USAGE`, only the first in that order: JetStream rejects
+publish once its store is full.
+
+- Disk is the JetStream store against `max_storage`, nats does not report the filesystem. Without
+  `max_store` in the server conf nats sets it to the disk free at startup, so set it explicitly when
+  the volume is shared or resized.
+- Memory is only checked when the server runs with `GOMEMLIMIT` (the helm chart derives it from the pod
+  memory limit), nats knows no other max.
+
+One message per stream the server hosts, `info.stream` is the stream: `nats_stream_messages`,
+`nats_stream_bytes`.
+
+One message per consumer, `info.stream` / `info.consumer`: `nats_consumer_pending` (not yet delivered),
+`nats_consumer_ack_pending`, `nats_consumer_redelivered`. Pending over `high_consumer_pending_threshold`
+(default 100 000) is a WARN `HIGH_CONSUMER_PENDING`: the consumer is falling behind and the stream drops
+what it has not consumed by `max_age`. This watches every consumer on the server, the two of this
+service included, but not this service being down, since the monitor is down with it.
+
+In a cluster every server hosting a replica reports the stream and its consumers, the alert throttling
+absorbs the repeats. The counters are published as is, the monitor keeps no state to turn them into rates.
+
+## 9. Configuration
+
+Config is split into three files under `assets/`, each the only source of its part and all required;
+a deployment mounts its own file over any of them (see `config.md`). The split lets alert routing and
+monitors change without touching the connection config. Secrets are `env:` references.
+
+- `conf.json`: `nats_uri` and `clickhouse`.
+- `alert.json`: alert routing (§7).
+- `monitor.json`: monitors (§8).
+
+`alert.json`:
 
 ```json
-"alert": {
+{
   "env": "prod",
   "slack_token": "env:SLACK_TOKEN",
   "notifications": [
@@ -261,12 +378,31 @@ Secrets are `env:` references.
 }
 ```
 
-`alert` is optional: without it the handlers skip alerting entirely, which keeps the service runnable
-with no Slack workspace. When present, an empty token, an empty notification list or an empty channel
-fails startup. `env` is optional and prefixes the app name in the message, to tell environments apart
+`monitor.json`:
+
+```json
+{
+  "kube": {"namespaces": ["default", "app"]},
+  "es": {
+    "log-es": {"uri": "http://es-0.es:9200", "high_disk_usage_threshold": 0.8}
+  },
+  "nats": {
+    "nats": {"uris": ["http://nats-0.nats:8222", "http://nats-1.nats:8222"], "high_consumer_pending_threshold": 500000}
+  }
+}
+```
+
+Each monitor is optional, `{}` runs none. `kube` only works within a cluster, so the dev config
+leaves it out; an empty namespace list fails startup. `es` maps a cluster name to its config, the three
+`high_{cpu,heap,disk}_usage_threshold` are optional ratios within 0..=1. `nats` maps a cluster name to
+the monitoring uris of its servers, with optional `high_{cpu,mem,disk}_usage_threshold` and
+`high_consumer_pending_threshold` (a message count). Unknown fields are rejected.
+
+Alerting is always on: an empty token, an empty notification list or an empty channel fails startup.
+`env` is required and prefixes the app name in the message, to tell environments apart
 in a shared workspace.
 
-## 9. Deployment
+## 10. Deployment
 
 Two-stage Dockerfile: `rust:trixie` builds the release binary, `debian:trixie-slim` runs it as uid 1000
 with only the binary, `assets/`, and the CA bundle (needed for the outbound HTTPS call to Slack).
@@ -274,14 +410,19 @@ with only the binary, `assets/`, and the CA bundle (needed for the outbound HTTP
 The service is horizontally scalable for ingestion — both consumers are durable pull consumers, so
 adding replicas splits the batches — but see §7.3 for the alerting caveat.
 
-## 10. Testing
+## 11. Testing
 
 Unit tests cover the pure logic, which is where the behaviour actually lives:
 
 - `to_action_row` — context and ref_id splitting in all four shapes.
-- `alert_key` / `message` — key composition, the `UNASSIGNED` fallback, presence and absence of the count and env.
+- `alert_key` / `message` — key composition, the `UNASSIGNED` fallback, presence and absence of the count.
 - `AlertService::check` — first alert, suppression inside the interval, suppressed count on the next
   notification, the longer WARN interval, per-severity independence, and eviction when full.
+- `monitor::kube::check` — each pod failure state and the grace periods, against a fixed `now`.
+- `monitor::es::collect` — stats, high usage and resource priority;
+  `parse_response` — a response with failed nodes is an error.
+- `monitor::nats::collect` — server / stream / consumer messages, high usage and resource priority,
+  memory without `GOMEMLIMIT`, consumer lag.
 - `AlertService::channels` — routing by severity, source, app and error code, channel dedup, and the
   rejection of unknown config fields.
 

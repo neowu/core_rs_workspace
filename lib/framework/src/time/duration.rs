@@ -7,6 +7,7 @@ pub struct SignedDuration(pub(crate) time::SignedDuration);
 
 impl SignedDuration {
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn from_days(days: i64) -> SignedDuration {
         SignedDuration(time::SignedDuration::days(days))
     }
@@ -32,16 +33,19 @@ impl SignedDuration {
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn as_days(self) -> i64 {
         self.0.whole_days()
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn as_hours(self) -> i64 {
         self.0.whole_hours()
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn as_mins(self) -> i64 {
         self.0.whole_minutes()
     }
@@ -52,6 +56,7 @@ impl SignedDuration {
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn as_millis(self) -> i128 {
         self.0.whole_milliseconds()
     }
@@ -62,16 +67,19 @@ impl SignedDuration {
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn is_zero(self) -> bool {
         self.0.is_zero()
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn is_negative(self) -> bool {
         self.0.is_negative()
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn is_positive(self) -> bool {
         self.0.is_positive()
     }

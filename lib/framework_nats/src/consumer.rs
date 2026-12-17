@@ -20,6 +20,7 @@ pub use single::ConsumerConfig;
 
 // decoded message handed to call-site handlers; the framework works with the raw jetstream message.
 pub struct Message<T> {
+    // lint: expect(unused_pub) api for other workspaces
     pub subject: String,
     pub payload: T,
 }

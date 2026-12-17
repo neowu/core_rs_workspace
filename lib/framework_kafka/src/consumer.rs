@@ -49,6 +49,7 @@ use crate::error_code::KAFKA_INVALID_MESSAGE;
 
 // decoded message handed to call-site handlers; the framework works with the raw record.
 pub struct Message<T> {
+    // lint: expect(unused_pub) api for other workspaces
     pub key: Option<String>,
     pub payload: T,
 }
@@ -134,6 +135,7 @@ where
         }
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn add_handler<H, Fut, M>(&mut self, topic: &Topic<M>, handler: H)
     where
         H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
@@ -176,6 +178,7 @@ where
         self.handlers.insert(topic, wrapper);
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn start(self, state: S, shutdown_signal: CancellationToken) {
         let topics: Vec<&str> = self.handlers.keys().copied().collect();
         console!("start kafka consumer, broker={}, topics={:?}", self.bootstrap_servers, topics);

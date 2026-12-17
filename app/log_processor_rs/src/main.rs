@@ -29,19 +29,20 @@ use serde::Deserialize;
 use crate::alert::AlertConfig;
 use crate::alert::AlertService;
 use crate::job::archive_to_gcs_job;
+use crate::monitor::Monitor;
+use crate::monitor::MonitorConfig;
 use crate::nats::action_handler::action_message_handler;
 use crate::nats::metrics_handler::metrics_message_handler;
 
 mod alert;
 mod job;
+mod monitor;
 mod nats;
 
 #[derive(Debug, Deserialize)]
 struct AppConfig {
     nats_uri: String,
     clickhouse: ClickhouseConfig,
-    // alerting stays off when absent
-    alert: Option<AlertConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,12 +54,15 @@ struct ClickhouseConfig {
 
 pub(crate) struct AppState {
     clickhouse: ClickHouse,
-    alert_service: Option<AlertService>,
+    alert_service: AlertService,
+    monitor: Monitor,
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Exception> {
     let config: AppConfig = load_config!("assets/conf.json");
+    let alert_config: AlertConfig = load_config!("assets/alert.json");
+    let monitor_config: MonitorConfig = load_config!("assets/monitor.json");
 
     let system = System::init(env!("CARGO_PKG_NAME"), CloudRunEnv).await;
 
@@ -74,13 +78,15 @@ async fn main() -> Result<(), Exception> {
 
     let state = Arc::new(AppState {
         clickhouse: ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, Some("log")),
-        alert_service: config.alert.map(AlertService::new),
+        alert_service: AlertService::new(alert_config),
+        monitor: Monitor::new(monitor_config, client.clone()),
     });
 
     let mut scheduler = Scheduler::new(Offset::UTC);
     // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
     // which clickhouse partitions by
     scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
+    state.monitor.schedule(&mut scheduler);
     system.start_scheduler(scheduler, Arc::clone(&state));
 
     // one batch per consumer becomes one clickhouse insert, so favor larger batches over latency

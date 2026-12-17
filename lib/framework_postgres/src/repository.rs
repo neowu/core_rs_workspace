@@ -42,6 +42,7 @@ pub async fn insert_ignore<T: Insert>(mut database: impl Executor, entity: &T) -
 }
 
 // return true if inserted
+// lint: expect(unused_pub) api for other workspaces
 pub async fn upsert<T: Insert>(mut database: impl Executor, entity: &T) -> Result<bool, Exception> {
     let _span = span!("db");
     let mut conn = database.__conn().await?;
@@ -57,6 +58,7 @@ pub async fn upsert<T: Insert>(mut database: impl Executor, entity: &T) -> Resul
     Ok(inserted)
 }
 
+// lint: expect(unused_pub) api for other workspaces
 pub async fn insert_with_auto_increment_id<T: InsertWithAutoIncrementId>(
     mut database: impl Executor,
     entity: &T,
@@ -89,6 +91,7 @@ where
     row.map(T::try_from).transpose().map_err(|err| exception!(code = DB_ERROR, source = err, "failed to map row"))
 }
 
+// lint: expect(unused_pub) api for other workspaces
 pub async fn select_all<T>(mut database: impl Executor, conditions: Vec<Cond<T>>) -> Result<Vec<T>, Exception>
 where
     T: Entity + FromRow,
@@ -129,6 +132,7 @@ pub async fn update<T: Entity>(
     Ok(rows)
 }
 
+// lint: expect(unused_pub) api for other workspaces
 pub async fn delete<T: Entity>(mut database: impl Executor, conditions: Vec<Cond<T>>) -> Result<u64, Exception> {
     let _span = span!("db");
     let mut conn = database.__conn().await?;

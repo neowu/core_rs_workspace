@@ -17,10 +17,12 @@ impl<const S: u8> Decimal64<S> {
     const SCALE: f64 = Decimal64::<S>::SCALE_UNIT as f64;
 
     // f64 keeps 15-16 significant digits, exact for amounts up to ~10^9 with 6 decimal places
+    // lint: expect(unused_pub) api for other workspaces
     pub fn from_f64(amount: f64) -> Decimal64<S> {
         Decimal64((amount * Decimal64::<S>::SCALE).round() as i64)
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn to_f64(self) -> f64 {
         self.0 as f64 / Decimal64::<S>::SCALE
     }

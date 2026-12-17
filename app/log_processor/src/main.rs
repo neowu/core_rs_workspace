@@ -28,18 +28,20 @@ use crate::alert::AlertService;
 use crate::job::archive_to_gcs_job;
 use crate::kafka::action_log_handler::action_log_message_handler;
 use crate::kafka::event_handler::event_message_handler;
+use crate::kafka::stat_handler::STAT_TOPIC;
 use crate::kafka::stat_handler::stat_message_handler;
+use crate::monitor::Monitor;
+use crate::monitor::MonitorConfig;
 
 mod alert;
 mod job;
 mod kafka;
+mod monitor;
 
 #[derive(Debug, Deserialize)]
 struct AppConfig {
     kafka_uri: String,
     clickhouse: ClickhouseConfig,
-    // alerting stays off when absent
-    alert: Option<AlertConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -51,12 +53,15 @@ struct ClickhouseConfig {
 
 pub(crate) struct AppState {
     clickhouse: ClickHouse,
-    alert_service: Option<AlertService>,
+    alert_service: AlertService,
+    monitor: Monitor,
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Exception> {
     let config: AppConfig = load_config!("assets/conf.json");
+    let alert_config: AlertConfig = load_config!("assets/alert.json");
+    let monitor_config: MonitorConfig = load_config!("assets/monitor.json");
 
     let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
     let mut system = system.start_logger(ConsoleAppender);
@@ -66,22 +71,24 @@ async fn main() -> Result<(), Exception> {
 
     let state = Arc::new(AppState {
         clickhouse: ClickHouse::new(&clickhouse.uri, &clickhouse.user, &clickhouse.password, Some("log")),
-        alert_service: config.alert.map(AlertService::new),
+        alert_service: AlertService::new(alert_config),
+        monitor: Monitor::new(monitor_config, config.kafka_uri.clone()),
     });
 
     let mut scheduler = Scheduler::new(Offset::UTC);
     // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
     // which clickhouse partitions by
     scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
+    state.monitor.schedule(&mut scheduler);
     system.start_scheduler(scheduler, Arc::clone(&state));
 
     let mut consumer = MessageConsumer::new(
         config.kafka_uri,
-        env!("CARGO_BIN_NAME"),
+        env!("CARGO_PKG_NAME"),
         &ConsumerConfig { poll_max_wait_time: Duration::from_secs(3), poll_max_records: 5_000, ..Default::default() },
     );
     consumer.add_bulk_handler(&Topic::new("action-log-v2"), action_log_message_handler);
-    consumer.add_bulk_handler(&Topic::new("stat"), stat_message_handler);
+    consumer.add_bulk_handler(&STAT_TOPIC, stat_message_handler);
     consumer.add_bulk_handler(&EVENT_TOPIC, event_message_handler);
     system.start_kafka_consumer(consumer, state);
 

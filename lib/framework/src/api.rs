@@ -39,6 +39,7 @@ pub struct ApiDefinition {
 }
 
 impl ApiDefinition {
+    // lint: expect(unused_pub) api for other workspaces
     pub fn new(app: &'static str) -> ApiDefinition {
         ApiDefinition {
             app,
@@ -79,6 +80,7 @@ impl ApiDefinition {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+// lint: expect(unused_pub) api for other workspaces
 pub struct ErrorResponse {
     pub severity: Severity,
     pub code: Option<ErrorCode>,

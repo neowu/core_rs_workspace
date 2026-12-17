@@ -1509,13 +1509,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
 
 [[package]]
-name = "number_test"
-version = "1.0.0"
-dependencies = [
- "framework",
-]
-
-[[package]]
 name = "objc2-core-foundation"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2391,13 +2384,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "time_test"
-version = "1.0.0"
-dependencies = [
- "framework",
-]
-
-[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2687,14 +2673,6 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "validator_test"
-version = "1.0.0"
-dependencies = [
- "framework",
- "framework_macro",
 ]
 
 [[package]]

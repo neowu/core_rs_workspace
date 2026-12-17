@@ -9,11 +9,13 @@ doctest = false
 [dependencies]
 framework.workspace = true
 framework_macro.workspace = true
+serde.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
 futures.workspace = true
 h2 = "0"
 http.workspace = true
-serde.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

@@ -34,31 +34,37 @@ pub(super) struct Package {
     pub(super) name: String,
     pub(super) manifest_path: PathBuf,
     pub(super) targets: Vec<Target>,
-    #[serde(default)]
-    pub(super) dependencies: Vec<Dependency>,
-}
-
-#[derive(Clone, Deserialize)]
-pub(super) struct Dependency {
-    /// `dev` or `build`, none for a normal dependency.
-    pub(super) kind: Option<String>,
-    /// The directory of a path dependency.
-    pub(super) path: Option<PathBuf>,
 }
 
 #[derive(Clone, Deserialize)]
 pub(super) struct Target {
-    pub(super) name: String,
-    pub(super) kind: Vec<String>,
-    pub(super) src_path: PathBuf,
+    name: String,
+    kind: Vec<String>,
+    src_path: PathBuf,
 }
 
 impl Package {
+    fn library(&self) -> Option<&Target> {
+        let other = ["bin", "example", "test", "bench", "custom-build"];
+        self.targets.iter().find(|target| !target.kind.iter().any(|kind| other.contains(&kind.as_str())))
+    }
+
     /// The root file of its library, wherever `[lib] path` puts it.
     pub(super) fn library_root(&self) -> Option<&Path> {
-        let other = ["bin", "example", "test", "bench", "custom-build"];
-        let library = self.targets.iter().find(|target| !target.kind.iter().any(|kind| other.contains(&kind.as_str())));
-        library.map(|target| target.src_path.as_path())
+        self.library().map(|target| target.src_path.as_path())
+    }
+
+    /// The name its other targets use its library by.
+    pub(super) fn library_name(&self) -> Option<String> {
+        self.library().map(|target| target.name.replace('-', "_"))
+    }
+
+    /// Whether the target with this root file is what the package ships: a library or binary, not a test,
+    /// example or bench.
+    pub(super) fn ships(&self, root: &Path) -> bool {
+        let other = ["example", "test", "bench", "custom-build"];
+        let mut targets = self.targets.iter().filter(|target| target.src_path == root);
+        targets.any(|target| !target.kind.iter().any(|kind| other.contains(&kind.as_str())))
     }
 
     pub(super) fn proc_macro(&self) -> bool {

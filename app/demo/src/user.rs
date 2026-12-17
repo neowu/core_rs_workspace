@@ -28,6 +28,7 @@ struct User {
 }
 
 #[derive(Debug, Deserialize, Serialize, Validate, ApiType)]
+// lint: expect(unused_pub) used by examples
 pub struct CreateUserRequest {
     #[not_blank]
     pub name: String,
@@ -36,6 +37,7 @@ pub struct CreateUserRequest {
 }
 
 #[derive(Debug, Deserialize, Serialize, Validate, ApiType)]
+// lint: expect(unused_pub) used by examples
 pub struct GetUserByNameRequest {
     #[not_blank]
     pub name: String,
@@ -50,6 +52,7 @@ pub struct GetUserResponse {
 }
 
 #[derive(Debug, Deserialize, Serialize, Validate, ApiType)]
+// lint: expect(unused_pub) used by examples
 pub struct UpdateUserRequest {
     pub id: Uuid,
     pub rating: Option<i32>,
@@ -57,6 +60,7 @@ pub struct UpdateUserRequest {
 }
 
 #[api]
+// lint: expect(unused_pub) used by examples
 pub trait UserService {
     #[post]
     #[path("/user/create")]

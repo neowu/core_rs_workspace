@@ -8,7 +8,7 @@ use super::UNFULFILLED;
 use super::Unit;
 use super::Use;
 use super::in_src;
-use super::visibility::EXPECT_EXCESS;
+use super::visibility::API;
 use super::visibility::written;
 use super::within;
 use crate::diagnostic::Diagnostic;
@@ -136,8 +136,8 @@ fn report(
             continue;
         }
         let kept = value(def) && tables.contains(&(*root, def.module.as_str()));
-        // one meant to be more visible than its uses need cannot become private
-        let wider = sources.marked(&def.file, def.item_line, def.line, EXPECT_EXCESS);
+        // API for other workspaces cannot become private
+        let wider = sources.marked(&def.file, def.item_line, def.line, API);
         let user = movable.get(def.key.as_str()).filter(|_| !kept && !wider);
         let marked = sources.marked(&def.file, def.item_line, def.line, EXPECT);
         let (rule, message) = match user {

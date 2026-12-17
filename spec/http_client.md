@@ -37,7 +37,7 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
 - Protocol: https negotiates `h2` / `http/1.1` via ALPN; plain http uses h2c only with
   `prefer_http2`, otherwise HTTP/1.
 - Certs: platform verifier (`rustls-platform-verifier`) by default; `accept_certs` trusts only the
-  given certs; `accept_invalid_cert` skips verification.
+  given certs, `PemObject` is re-exported to parse them from pem; `accept_invalid_cert` skips verification.
 - `timeout` covers connect, request and reading the body of `execute`; for `sse` it only covers until
   response headers, plus the body of a non-SSE response, which is read only for logging: the error is
   always `invalid sse response` with status and content type, a failed read adds `body=timeout` /

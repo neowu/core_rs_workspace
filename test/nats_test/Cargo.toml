@@ -9,11 +9,11 @@ doctest = false
 [dependencies]
 framework.workspace = true
 framework_nats.workspace = true
-serde.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
 framework_macro.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

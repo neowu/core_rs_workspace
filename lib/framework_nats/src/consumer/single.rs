@@ -45,6 +45,7 @@ use crate::consumer::timestamp;
 use crate::error_code::NATS_ACK_FAILED;
 
 #[derive(Clone, Copy)]
+// lint: expect(unused_pub) api for other workspaces
 pub struct ConsumerConfig {
     // max in-flight message handlers (semaphore size).
     pub max_concurrency: usize,
@@ -77,6 +78,7 @@ impl<S> Consumer<S>
 where
     S: Clone + Send + Sync + 'static,
 {
+    // lint: expect(unused_pub) api for other workspaces
     pub fn new(client: Client, stream: &'static str, durable: &'static str, config: ConsumerConfig) -> Consumer<S> {
         Consumer {
             context: jetstream::new(client),
@@ -89,6 +91,7 @@ where
         }
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn add_handler<H, Fut, M>(&mut self, subject: &Subject<M>, handler: H)
     where
         H: Fn(S, Message<M>) -> Fut + Copy + Send + Sync + 'static,
@@ -108,6 +111,7 @@ where
         move |metrics| metrics.add_stat("active_message_handlers", counter.max() as u64)
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
         let types = self.types.clone();
         move |api| {
@@ -117,6 +121,7 @@ where
         }
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn start(self, state: S, shutdown_signal: CancellationToken) {
         let Consumer { context, stream, durable, handlers, config, .. } = self;
         let subjects: Vec<String> = handlers.keys().map(|subject| (*subject).to_owned()).collect();

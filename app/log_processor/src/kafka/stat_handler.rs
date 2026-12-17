@@ -7,6 +7,7 @@ use framework_clickhouse::ClickHouse;
 use framework_clickhouse::clickhouse;
 use framework_clickhouse::clickhouse::Row;
 use framework_clickhouse::types::DateTime64;
+use framework_kafka::Topic;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
 use framework_macro::Enum8;
@@ -22,18 +23,20 @@ use crate::alert::severity;
 use crate::kafka::OptionMap;
 use crate::kafka::Stats;
 
-// stat message schema from java core-ng framework
-#[derive(Debug, Deserialize, ApiType, Validate)]
+pub(crate) const STAT_TOPIC: Topic<StatMessage> = Topic::new("stat");
+
+// stat message schema from java core-ng framework, monitors publish it as well
+#[derive(Debug, Serialize, Deserialize, ApiType, Validate)]
 pub(crate) struct StatMessage {
-    id: String,
-    date: DateTime,
-    app: String,
-    host: Option<String>,
-    result: String,
-    error_code: Option<String>,
-    error_message: Option<String>,
-    stats: Option<HashMap<String, f64>>,
-    info: Option<HashMap<String, String>>,
+    pub(crate) id: String,
+    pub(crate) date: DateTime,
+    pub(crate) app: String,
+    pub(crate) host: Option<String>,
+    pub(crate) result: String,
+    pub(crate) error_code: Option<String>,
+    pub(crate) error_message: Option<String>,
+    pub(crate) stats: Option<HashMap<String, f64>>,
+    pub(crate) info: Option<HashMap<String, String>>,
 }
 
 pub(crate) async fn stat_message_handler(
@@ -43,10 +46,8 @@ pub(crate) async fn stat_message_handler(
     // insert first, storing the logs matters more than alerting;
     // a failed insert still alerts, a clickhouse outage must not silence app errors
     let result = insert_to_clickhouse(&state.clickhouse, &messages).await;
-    if let Some(service) = &state.alert_service {
-        for message in &messages {
-            alert(service, &message.payload);
-        }
+    for message in &messages {
+        alert(&state.alert_service, &message.payload);
     }
     result
 }

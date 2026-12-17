@@ -192,6 +192,7 @@ impl System<Running> {
 
     /// The end of an app without services, e.g. a script; `run` calls it for a server.
     /// Gives the `spawn_action!` tasks 15s to finish, then flushes the logger, so what they log is not lost.
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn shutdown(self) {
         task::executor().shutdown(Duration::from_secs(15)).await;
         self.daemon_token.cancel();

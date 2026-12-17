@@ -28,6 +28,7 @@ pub struct Next {
 }
 
 impl Next {
+    // lint: expect(unused_pub) api for other workspaces
     pub fn run(self, request: Request) -> impl Future<Output = Result<Response, Exception>> + Send {
         (self.handler)(request)
     }
@@ -158,6 +159,7 @@ impl Router {
     }
 
     /// The `#[api]` services routed here, added by `System::add_api`.
+    // lint: expect(unused_pub) api for other workspaces
     pub fn api(&self) -> impl FnOnce(&mut ApiDefinition) + 'static {
         let services = self.services.clone();
         move |api| {
@@ -207,6 +209,7 @@ where
     /// Wraps all handlers registered on this router, before or after this call, in registration order:
     /// `async fn(state, request, next) -> Result<Response, Exception>`, calling `next.run(request)` to proceed.
     #[must_use]
+    // lint: expect(unused_pub) api for other workspaces
     pub fn intercept<F, Fut>(mut self, interceptor: F) -> StateRouter<S>
     where
         F: Fn(Arc<S>, Request, Next) -> Fut + Send + Sync + 'static,
@@ -256,6 +259,7 @@ where
     /// Routes requests whose path starts with `prefix`, for paths with a variable tail, e.g. `/event/{app}`,
     /// `prefix` must start and end with `/`, the handler reads the tail from `request.path()`.
     #[must_use]
+    // lint: expect(unused_pub) api for other workspaces
     pub fn prefix<F, Fut>(mut self, method: Method, prefix: &'static str, handler: F) -> StateRouter<S>
     where
         F: Fn(Arc<S>, Request) -> Fut + Send + Sync + 'static,

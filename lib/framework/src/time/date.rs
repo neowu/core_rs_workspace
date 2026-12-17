@@ -42,6 +42,7 @@ impl Date {
         }
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn parse(value: &str) -> Result<Date, Exception> {
         time::Date::parse(value, format_description!("[year]-[month]-[day]"))
             .map(Date)

@@ -28,6 +28,7 @@ pub(crate) struct AppState {
 
 #[allow(unused)]
 #[derive(Debug, Deserialize)]
+// lint: expect(unused_pub) used by examples
 pub struct AppConfig {
     nats_appender_url: String,
     pub db_url: String,

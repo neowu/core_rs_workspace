@@ -5,6 +5,7 @@ use crate::exception::Exception;
 use crate::log;
 use crate::span;
 
+// lint: expect(unused_pub) api for other workspaces
 pub async fn run(command: &str) -> Result<String, Exception> {
     let _span = span!("shell");
     let output = Command::new("sh").arg("-c").arg(command).output().await?;

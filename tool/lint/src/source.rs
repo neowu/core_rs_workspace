@@ -13,6 +13,7 @@ use super::diagnostic::Finding;
 use super::error_code;
 use super::field_name;
 use super::file_length;
+use super::integration_test;
 use super::item_order;
 use super::lexer;
 use super::macro_use;
@@ -22,28 +23,31 @@ use super::stateful_display;
 use super::test_module;
 use super::workspace::Workspace;
 
-/// The syntax rules read `.rs` files under each member's `src`; comments, string literals, item order and
-/// `#[macro_use]` are read in tests, examples and benches too. Files that fail to parse are left to the compiler.
+/// The syntax rules read `.rs` files under each member's `src`; some read tests, examples and benches too.
+/// Files that fail to parse are left to the compiler.
 pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
     let max_width = rustfmt_max_width(&workspace.root);
     let mut diagnostics = Vec::new();
     for member in &workspace.members {
         let Some(package_dir) = member.absolute_path.parent() else { continue };
+        let e2e = config.e2e_tests.iter().any(|directory| member.path.starts_with(directory));
         for directory in ["src", "tests", "examples", "benches"] {
             let mut files = Vec::new();
             rust_files(&package_dir.join(directory), &mut files)?;
             for file in files {
                 let source = fs::read_to_string(&file)?;
                 let path = file.strip_prefix(&workspace.root).unwrap_or(&file);
-                diagnostics.extend(check_file(&source, &file, directory == "src", config, max_width).into_iter().map(
-                    |finding| Diagnostic {
-                        path: path.to_path_buf(),
-                        line: finding.line,
-                        column: finding.column,
-                        rule: finding.rule,
-                        message: finding.message,
-                    },
-                ));
+                diagnostics.extend(
+                    check_file(&source, &file, directory == "src", e2e, config, max_width).into_iter().map(|finding| {
+                        Diagnostic {
+                            path: path.to_path_buf(),
+                            line: finding.line,
+                            column: finding.column,
+                            rule: finding.rule,
+                            message: finding.message,
+                        }
+                    }),
+                );
             }
         }
     }
@@ -51,13 +55,23 @@ pub(super) fn check(workspace: &Workspace, config: &LintConfig) -> Result<Vec<Di
     Ok(diagnostics)
 }
 
-fn check_file(source: &str, file: &Path, in_src: bool, config: &LintConfig, max_width: usize) -> Vec<Finding> {
+fn check_file(
+    source: &str,
+    file: &Path,
+    in_src: bool,
+    e2e: bool,
+    config: &LintConfig,
+    max_width: usize,
+) -> Vec<Finding> {
     let lexed = lexer::lex(source);
     let mut findings = comment::check(source, &lexed.comment, config.max_comment_lines, max_width);
     findings.extend(multiline_string::check(&lexed));
     let Ok(ast) = syn::parse_file(source) else { return findings };
     findings.extend(item_order::check(&ast));
     findings.extend(macro_use::check(&ast));
+    if !e2e {
+        findings.extend(integration_test::check(&ast));
+    }
     if in_src {
         findings.extend(test_module::check(source, &ast));
         findings.extend(field_name::check(&ast));

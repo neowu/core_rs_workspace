@@ -34,6 +34,7 @@ mod error_code {
 }
 
 pub struct JobContext {
+    // lint: expect(unused_pub) api for other workspaces
     pub name: &'static str,
     /// Scheduled time in the scheduler timezone.
     pub scheduled_time: DateTime,

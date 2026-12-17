@@ -22,7 +22,7 @@ log = { version = "*", features = ["release_max_level_off"] }
 ```
 
 Neither crate is used in code, only `use {::log as _, tracing as _};` to satisfy
-`unused_crate_dependencies`. The leading `::` is required and is not cosmetic: `framework::log` is a
+Cargo's `unused_dependencies`. The leading `::` is required and is not cosmetic: `framework::log` is a
 module of this crate, so a bare `use log as _;` in the crate root silently resolves to that module,
 leaves the `log` *crate* unused, and trips the very lint it was written to satisfy.
 

@@ -39,12 +39,14 @@ async fn api(definition: Arc<Mutex<ApiDefinition>>, _request: Request) -> Result
 }
 
 /// `GET /_sys/api`, what the app serves and consumes, see spec/api_definition.md.
+// lint: expect(unused_pub) api for other workspaces
 pub fn api_routes(definition: Arc<Mutex<ApiDefinition>>) -> Router {
     Router::state(definition).route(Method::GET, "/_sys/api", api).into()
 }
 
 /// `GET /_sys/action`, `/_sys/thread`, `/_sys/stats` and `/_sys/runtime`, see spec/action_inflight.md.
 /// No access control, the http server serving it must bind loopback.
+// lint: expect(unused_pub) api for other workspaces
 pub fn routes() -> Router {
     Router::state(Arc::new(()))
         .route(Method::GET, "/_sys/action", action)

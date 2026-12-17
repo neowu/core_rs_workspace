@@ -15,6 +15,7 @@ mod error_code {
 }
 
 pub struct Topic<T> {
+    // lint: expect(unused_pub) api for other workspaces
     pub name: &'static str,
     _marker: PhantomData<T>,
 }

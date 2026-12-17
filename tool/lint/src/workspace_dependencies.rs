@@ -27,15 +27,12 @@ const DUPLICATE_DEPENDENCY: Rule = Rule {
     ],
 };
 
-const UNUSED_WORKSPACE_DEPENDENCY: Rule =
-    Rule { name: "unused_workspace_dependency", help: &["no member inherits this root declaration; remove it."] };
-
 const UNSHARED_WORKSPACE_DEPENDENCY: Rule = Rule {
     name: "unshared_workspace_dependency",
     help: &[
         "the root `[workspace.dependencies]` holds only what two or more members share. Move the declaration,",
         "with its version and features, into the one member that uses it. Path dependencies on workspace",
-        "members, and packages a root `[patch]` overrides, are exempt.",
+        "members, and packages a root `[patch]` overrides, are exempt. Cargo reports one that no member inherits.",
     ],
 };
 
@@ -125,14 +122,14 @@ pub(super) fn check(workspace: &Workspace, e2e_tests: &[&str]) -> Vec<Diagnostic
     let patched = patched_packages(&root_manifest.document);
     for (name, dependency) in &root_dependencies {
         check_wildcard(root_manifest, name, dependency, &mut diagnostics);
-        // the root may list every workspace crate, however many members use it
-        if dependency.get("path").is_some() && member_names.contains(package_name(name, dependency)) {
-            continue;
-        }
+        // a workspace crate is named in the root however many members use it, and a [patch] entry is a root-level
+        // use; one that no member inherits is left to cargo's `unused_workspace_dependencies`
+        let package = package_name(name, dependency);
+        let member_crate = dependency.get("path").is_some() && member_names.contains(package);
         let members = inherited.get(name).map_or_default(|members| members.iter().collect::<Vec<_>>());
-        // a [patch] entry is a root-level use, so a single member inheriting it is enough
         if let [member] = members.as_slice()
-            && !patched.contains(package_name(name, dependency))
+            && !member_crate
+            && !patched.contains(package)
         {
             diagnostics.push(root_manifest.diagnostic(
                 dependency,
@@ -140,12 +137,6 @@ pub(super) fn check(workspace: &Workspace, e2e_tests: &[&str]) -> Vec<Diagnostic
                 format!(
                     "workspace dependency `{name}` is only inherited by `{member}`; declare it in that member instead"
                 ),
-            ));
-        } else if members.is_empty() {
-            diagnostics.push(root_manifest.diagnostic(
-                dependency,
-                UNUSED_WORKSPACE_DEPENDENCY,
-                format!("workspace dependency `{name}` is not inherited by any member"),
             ));
         }
     }
@@ -162,7 +153,7 @@ pub(super) fn check(workspace: &Workspace, e2e_tests: &[&str]) -> Vec<Diagnostic
 }
 
 /// Dependency declarations in the sections, including target-specific ones.
-fn dependencies<'a>(document: &'a Document<String>, sections: &[&str]) -> Vec<(&'a str, &'a Item)> {
+pub(super) fn dependencies<'a>(document: &'a Document<String>, sections: &[&str]) -> Vec<(&'a str, &'a Item)> {
     let mut tables: Vec<&dyn TableLike> = vec![document.as_table()];
     if let Some(targets) = document.get("target").and_then(Item::as_table_like) {
         tables.extend(targets.iter().filter_map(|(_, target)| target.as_table_like()));
@@ -227,7 +218,6 @@ mod tests {
                 name: name.to_owned(),
                 manifest_path: PathBuf::from("/fixture").join(path),
                 targets: Vec::new(),
-                dependencies: Vec::new(),
             },
             document: Document::parse(source.to_owned()).expect("valid fixture"),
         }
@@ -354,7 +344,7 @@ native = { version = "1", features = ["dynamic"] }
     }
 
     #[test]
-    fn reports_unused_and_unshared_root_dependencies() {
+    fn reports_unshared_root_dependencies() {
         let diagnostics = run(
             "[workspace.dependencies]\nunused = \"1\"\nsingle = \"1\"\nshared = \"1\"\n",
             &[
@@ -362,13 +352,14 @@ native = { version = "1", features = ["dynamic"] }
                 "[dependencies]\nshared.workspace = true\n",
             ],
         );
-        assert_eq!(rules(&diagnostics), vec!["unused_workspace_dependency", "unshared_workspace_dependency"]);
-        let unshared = diagnostics.get(1).expect("unshared diagnostic");
+        // `unused` is left to cargo
+        assert_eq!(rules(&diagnostics), vec!["unshared_workspace_dependency"]);
+        let unshared = diagnostics.first().expect("unshared diagnostic");
         assert!(unshared.message.contains("`single`") && unshared.message.contains("`m0`"));
     }
 
     #[test]
-    fn exempts_workspace_crates_from_sharing_rules() {
+    fn exempts_workspace_crates_from_sharing_rule() {
         let diagnostics = run(
             "[workspace.dependencies]\nm0 = { path = \"m0\" }\nm1 = { path = \"m1\" }\n",
             &["[dependencies]\nm1.workspace = true\n", ""],

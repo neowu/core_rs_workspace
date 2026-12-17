@@ -2,13 +2,18 @@
 
 Integration crates live under `test/`, one crate per service:
 [http](http.md) · [nats](nats.md) · [kafka](kafka.md) · [postgres](postgres.md) · [clickhouse](clickhouse.md).
-Framework features that need a downstream crate but no service also get a crate: `validator_test` exercises
-the code `#[derive(Validate)]` generates, `time_test`, `number_test` and `task_test` show `framework::time`, `framework::number` and `framework::task`
-usage and keep that public API used for the `unused_pub` lint, and `lint_test` runs `cargo lint` on the
-workspace in its `assets/` (see [lint](../lint.md)). They use plain `#[test]` and the rules below
-do not apply.
+`task_test` needs no service but starts the system, so it is here too. `lint_test` is the one crate with a
+plain `#[test]`, and the rules below do not apply to it: it runs `cargo lint` on the workspace in its
+`assets/` (see [lint](../lint.md)), which builds the nightly probe.
 
-`cargo e2e-local` runs the crates that need no external service (`http_test` and the plain `#[test]` crates),
+`test/` is for `#[integration_test]` tests and tests that need a downstream crate. A test that only needs
+its own crate is a unit test and stays there, in `#[cfg(test)] mod tests`: the usage tests of
+`framework::time` and `framework::number` are, and the tests of what `#[derive(Validate)]` generates, in
+`framework::validate`. A unit test that reads asset files keeps them in the crate's `tests/assets/`, as
+the api validator tests of `log_processor` do; the crate's `tests/` holds no test code. No test keeps an
+item `pub` or alive, see [lint](../lint.md).
+
+`cargo e2e-local` runs the crates that need no external service (`http_test`, `task_test` and `lint_test`),
 CI runs it too; the package list is in `.cargo/config.toml`, add new service-free crates there.
 
 - Every test uses `#[integration_test]`: it initializes `System`, runs the body in a log action
@@ -17,7 +22,8 @@ CI runs it too; the package list is in `.cargo/config.toml`, add new service-fre
 - Test crates inherit workspace lints. `#[integration_test]` allows `shadow_unrelated` (steps rebind
   `response` etc. so a later assert can't reach a stale value). Tests under `tests/` need no
   `#[cfg(test)]` module: `tests_outside_test_module` only checks `src` (see [lint](../lint.md)).
-- Deps used only by `tests/` go in `[dev-dependencies]`, `cargo::unused_dependencies` flags them otherwise.
+- Deps used only by `tests/` go in `[dev-dependencies]`, `unused_dependency` flags them otherwise, and a
+  dev-dependency no target uses.
 - Tests run on the multi thread tokio runtime, as apps do, so framework components are started
   with plain `tokio::spawn`.
 - Tests exercise real services and transports, own their shutdown signal (cancel, then join the

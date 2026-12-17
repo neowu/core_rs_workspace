@@ -50,18 +50,24 @@ pub use http::header;
 pub use sse::Event;
 pub use sse::EventSource;
 pub use tokio_rustls::rustls::pki_types::CertificateDer;
+pub use tokio_rustls::rustls::pki_types::pem::PemObject;
 pub use tokio_stream::StreamExt;
 
 pub mod error_code {
     use crate::exception::ErrorCode;
 
+    // lint: expect(unused_pub) api for other workspaces
     pub const HTTP_REQUEST_FAILED: ErrorCode = ErrorCode::new("HTTP_REQUEST_FAILED");
-    pub(crate) const DNS_RESOLVE_FAILED: ErrorCode = ErrorCode::new("DNS_RESOLVE_FAILED");
+    // lint: expect(unused_pub) api for other workspaces
+    pub const DNS_RESOLVE_FAILED: ErrorCode = ErrorCode::new("DNS_RESOLVE_FAILED");
 }
 
 pub const APPLICATION_JSON: HeaderValue = HeaderValue::from_static("application/json");
+// lint: expect(unused_pub) api for other workspaces
 pub const TEXT_PLAIN: HeaderValue = HeaderValue::from_static("text/plain; charset=utf-8");
+// lint: expect(unused_pub) api for other workspaces
 pub const TEXT_HTML: HeaderValue = HeaderValue::from_static("text/html; charset=utf-8");
+// lint: expect(unused_pub) api for other workspaces
 pub const TEXT_EVENT_STREAM: HeaderValue = HeaderValue::from_static("text/event-stream");
 
 const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -196,6 +202,7 @@ impl HttpRequest {
 
 pub struct HttpResponse {
     pub status: StatusCode,
+    // lint: expect(unused_pub) api for other workspaces
     pub headers: HeaderMap,
     pub body: Bytes,
 }
@@ -291,6 +298,7 @@ impl HttpClient {
         Ok(HttpResponse { status, headers, body })
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn sse(&self, mut request: HttpRequest) -> Result<EventSource, Exception> {
         let _span = span!("http");
         request.headers.insert(header::ACCEPT, TEXT_EVENT_STREAM);

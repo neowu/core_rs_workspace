@@ -30,5 +30,5 @@ pub fn options() -> Options {
 
 // lint: allow(unused_pub), a verb that does not exist
 // lint: expect(unused_code), a rule that does not exist
-// lint: expect(excess_visibility), but a private function is not checked
+// lint: expect(unused_pub), but a private function is not checked
 fn hidden() {}

@@ -17,4 +17,10 @@ mod tests {
     fn seven() {
         super::a::seven();
     }
+
+    #[test]
+    fn held() {
+        super::a::fifteen();
+        super::a::sixteen();
+    }
 }

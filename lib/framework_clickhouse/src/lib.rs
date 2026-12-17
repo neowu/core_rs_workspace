@@ -90,6 +90,7 @@ impl ClickHouse {
         })
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn select_one<T>(&self, sql: &str, params: &[&dyn QueryParam]) -> Result<Option<T>, Exception>
     where
         T: RowOwned + RowRead,
@@ -114,6 +115,7 @@ impl ClickHouse {
         Ok(row)
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn select_all<T>(&self, sql: &str, params: &[&dyn QueryParam]) -> Result<Vec<T>, Exception>
     where
         T: RowOwned + RowRead,

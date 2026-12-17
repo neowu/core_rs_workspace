@@ -18,6 +18,7 @@ pub async fn execute(mut database: impl Executor, statement: &str, params: &[&Qu
     Ok(rows)
 }
 
+// lint: expect(unused_pub) api for other workspaces
 pub async fn select_one<T>(
     mut database: impl Executor,
     statement: &str,
@@ -34,6 +35,7 @@ where
     row.map(T::try_from).transpose().map_err(|err| exception!(code = DB_ERROR, source = err, "failed to map row"))
 }
 
+// lint: expect(unused_pub) api for other workspaces
 pub async fn select<T>(
     mut database: impl Executor,
     statement: &str,

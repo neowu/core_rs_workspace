@@ -25,6 +25,7 @@ use super::workspace::Manifest;
 use super::workspace::Workspace;
 
 mod cycle;
+mod dependency;
 mod field;
 mod marker;
 mod misplaced;
@@ -57,6 +58,16 @@ struct Unit {
     uses: Vec<Use>,
     reexports: Vec<Reexport>,
     caller_values: Vec<CallerValue>,
+    externs: Vec<Extern>,
+}
+
+impl Unit {
+    /// Compiled as what its package ships: a library or binary without `cfg(test)`. A test, example or bench is
+    /// not, and justifies neither a dependency nor an item.
+    fn ships(&self, sources: &Sources<'_>) -> bool {
+        let root = sources.workspace.root.join(&self.root);
+        !self.test && sources.member(&self.root).is_some_and(|member| member.package.ships(&root))
+    }
 }
 
 /// A non-private item, module, struct field, enum variant, or method or constant of a trait. Files are relative
@@ -137,6 +148,14 @@ struct CallerValue {
     name: String,
 }
 
+/// A dependency cargo passed to the compilation, by the name the code uses it by.
+#[derive(Deserialize)]
+struct Extern {
+    name: String,
+    /// A path of the crate names it; being the dependency of another dependency is not a use.
+    used: bool,
+}
+
 /// The text of the workspace files that items and uses are in.
 struct Sources<'a> {
     workspace: &'a Workspace,
@@ -208,10 +227,11 @@ impl<'a> Sources<'a> {
 }
 
 /// Runs the rules that need what the compiler resolved rather than names.
-pub(super) fn check(workspace: &Workspace, api_tests: &[&str]) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
+pub(super) fn check(workspace: &Workspace, e2e_tests: &[&str]) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
     let units = collect(workspace)?;
     let sources = Sources::load(workspace, &units);
-    let mut diagnostics = visibility::check(&units, &sources, api_tests);
+    let mut diagnostics = dependency::check(&units, &sources);
+    diagnostics.extend(visibility::check(&units, &sources, e2e_tests));
     diagnostics.extend(field::check(&units, &sources));
     diagnostics.extend(cycle::check(&units, &sources));
     diagnostics.extend(wildcard::check(&units, &sources));

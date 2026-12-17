@@ -69,6 +69,7 @@ pub struct SseChannel {
 
 impl SseChannel {
     /// Waits for buffer space, returns `false` if the stream is closed (client disconnected or server shutdown).
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn send(&self, event: &Event) -> bool {
         let Ok(permit) = self.sender.reserve().await else { return false };
         self.write(permit, event);
@@ -76,6 +77,7 @@ impl SseChannel {
     }
 
     /// Returns `false` if the buffer is full or the stream is closed, for broadcasting without waiting on slow clients.
+    // lint: expect(unused_pub) api for other workspaces
     pub fn try_send(&self, event: &Event) -> bool {
         let Ok(permit) = self.sender.try_reserve() else { return false };
         self.write(permit, event);
@@ -90,10 +92,12 @@ impl SseChannel {
     }
 
     /// Completes when the stream is closed.
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn closed(&self) {
         self.sender.closed().await;
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn is_closed(&self) -> bool {
         self.sender.is_closed()
     }

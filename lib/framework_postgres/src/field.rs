@@ -19,11 +19,13 @@ impl<E, V: ToSql + Sync + Send + 'static> Field<E, V> {
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn is_null(&self) -> Cond<E> {
         Cond { column: self.column, inner: CondInner::IsNull, _entity: PhantomData }
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn not_null(&self) -> Cond<E> {
         Cond { column: self.column, inner: CondInner::NotNull, _entity: PhantomData }
     }
@@ -39,6 +41,7 @@ impl<E, V: ToSql + Sync + Send + 'static> Field<E, V> {
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub fn is_in(&self, values: Vec<V>) -> Result<Cond<E>, Exception> {
         if values.is_empty() {
             return Err(exception!("is_in values must not be empty, column={}", self.column));

@@ -36,6 +36,7 @@ impl DateTime {
         DateTime(OffsetDateTime::new_utc(date.0, time.0))
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub fn parse(value: &str) -> Result<DateTime, Exception> {
         OffsetDateTime::parse(value, &Rfc3339)
             .map(DateTime)
@@ -55,6 +56,7 @@ impl DateTime {
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn timezone(self) -> Offset {
         Offset(self.0.offset())
     }
@@ -65,24 +67,28 @@ impl DateTime {
     }
 
     #[inline]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn time(self) -> Time {
         Time(self.0.time())
     }
 
     #[inline]
     #[must_use]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn with_timezone(self, offset: Offset) -> DateTime {
         DateTime(self.0.to_offset(offset.0))
     }
 
     #[inline]
     #[must_use]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn with_date(self, date: Date) -> DateTime {
         DateTime(self.0.replace_date(date.0))
     }
 
     #[inline]
     #[must_use]
+    // lint: expect(unused_pub) api for other workspaces
     pub const fn with_time(self, time: Time) -> DateTime {
         DateTime(self.0.replace_time(time.0))
     }

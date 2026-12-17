@@ -1,0 +1,12 @@
+{
+  "es": {
+    "es": {
+      "uri": "http://es.test:9200"
+    }
+  },
+  "nats": {
+    "nats": {
+      "uris": ["http://nats.test:8222"]
+    }
+  }
+}

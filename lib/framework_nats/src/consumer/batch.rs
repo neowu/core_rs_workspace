@@ -103,6 +103,7 @@ where
         move |api| api.add_consumer(subject, M::type_ref)
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn start(self, state: S, shutdown_signal: CancellationToken) {
         let BatchConsumer { context, stream, durable, subject, handler, config, counter, .. } = self;
 

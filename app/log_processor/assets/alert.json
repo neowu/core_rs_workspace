@@ -1,0 +1,8 @@
+{
+  "env": "dev",
+  "slack_token": "env:SLACK_TOKEN",
+  "notifications": [
+    {"channel": "C01649N90SG", "severity": "ERROR"},
+    {"channel": "C0163881VDY", "severity": "WARN"}
+  ]
+}

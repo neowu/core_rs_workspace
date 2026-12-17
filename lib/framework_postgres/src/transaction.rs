@@ -27,6 +27,7 @@ impl<'a> Transaction<'a> {
         Ok(Transaction { conn, completed: false })
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn commit(mut self) -> Result<(), Exception> {
         let _span = span!("db");
         log!("commit transaction");
@@ -36,6 +37,7 @@ impl<'a> Transaction<'a> {
         Ok(())
     }
 
+    // lint: expect(unused_pub) api for other workspaces
     pub async fn rollback(mut self) -> Result<(), Exception> {
         let _span = span!("db");
         log!("rollback transaction");
