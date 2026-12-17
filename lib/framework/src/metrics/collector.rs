@@ -178,7 +178,7 @@ impl MemoryStats {
     }
 }
 
-// collects cpu/memory usage in docker with cgroup v2, falls back to cgroup v1
+// collects cpu/memory usage in docker with cgroup v2
 fn collect_cpu_usage(metrics: &mut Metrics, cpu_stats: &mut CpuStats) {
     let now = Instant::now();
     let wall_elapsed = now.duration_since(cpu_stats.previous_wall_time).as_micros() as u64;
@@ -208,7 +208,6 @@ fn collect_cpu_usage(metrics: &mut Metrics, cpu_stats: &mut CpuStats) {
             error_code::HIGH_CPU_USAGE,
             format!("cpu usage is high, usage={:.2}%", container_usage * 100.0),
         );
-        // pressure stall information is only exposed by cgroup v2
         metrics.add_info("cpu_pressure", fs::read_to_string("/sys/fs/cgroup/cpu.pressure").unwrap_or_default());
     }
 }
@@ -253,12 +252,7 @@ fn collect_mem_usage(metrics: &mut Metrics, mem_stats: &MemoryStats) {
                 format!("memory usage is high, usage={:.2}%", mem_usage * 100.0),
             );
             metrics.add_info("proc_status", fs::read_to_string("/proc/self/status").unwrap_or_default());
-            metrics.add_info(
-                "memory_stat",
-                fs::read_to_string("/sys/fs/cgroup/memory.stat")
-                    .or_else(|_| fs::read_to_string("/sys/fs/cgroup/memory/memory.stat"))
-                    .unwrap_or_default(),
-            );
+            metrics.add_info("memory_stat", fs::read_to_string("/sys/fs/cgroup/memory.stat").unwrap_or_default());
         }
     }
 }

@@ -72,11 +72,17 @@ Live cpu, memory, network and runtime readings are `GET /_sys/runtime`: [`runtim
 
 | key | source | meaning |
 |---|---|---|
-| `container_cpu_usage`, `process_cpu_usage` | cgroup `cpu.stat` / `/proc/self/stat` delta | percent of the cpu quota (of one core without a quota) |
+| `container_cpu_usage`, `process_cpu_usage` | cgroup `cpu.stat` / `/proc/self/stat` delta | percent of the cpu quota (of the node's cpus without a quota) |
 | `runtime_busy_usage` | tokio `worker_total_busy_duration` delta | percent of worker capacity (workers × window) spent polling |
 | `container_mem_max`, `container_mem_used`, `process_vm_rss` | cgroup memory files, `/proc/self/statm` | bytes, working set excludes inactive file cache |
 
-cgroup v2 first, v1 fallback; a stat whose files are missing is skipped.
+cgroup v2 only; a stat whose files are missing is skipped, so on a cgroup v1 host the container stats
+are absent. v1 is not read: apps deploy to GKE, whose nodes are cgroup v2.
+
+Without a cpu quota (no `limits.cpu`) 100% is the whole node, as `container_mem_max` is the node's
+memory without a limit. Pods sharing a node split it by their requests, so a busy pod can read well
+under 100% and never raise `HIGH_CPU_USAGE`; `cpu.pressure` of `GET /_sys/runtime` tells whether it
+waited for cpu.
 
 ## Telling whether the runtime is a bottleneck
 
