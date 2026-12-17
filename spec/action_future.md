@@ -181,12 +181,12 @@ job is to `.await` a `log::action(..)` re-adds 2x on top of it, for exactly the 
 second time. Such a function must be a plain `fn` returning the future:
 
 ```rust
-fn handle_message<H, S, M, Fut>(raw: jetstream::Message, handler: H, state: S) -> impl Future<Output = ()>
+fn handle_message<H, S, M>(handler: H, state: Arc<S>, raw: jetstream::Message, counter: Arc<Counter>) -> impl Future<Output = ()>
 where ...
 {
     let ref_id = header(&raw, REF_ID).map(|id| vec![id.to_owned()]);
     log::action("message", ref_id, async move {
-        let _counter = MESSAGE_COUNTER.get().map(Counter::increase);
+        let _counter = counter.increase();
         ...
     })
     .map(drop)
@@ -231,14 +231,14 @@ closure rather than around `log::action(..)` lets `handle` stay a plain `async f
 
 Every surviving `Box::pin` in the consumers erases a generic future at a
 `Box<dyn Fn(..) -> Pin<Box<dyn Future<..> + Send>>>` boundary. **None of them is a size workaround.**
-Each consumer keeps a `HashMap<&'static str, MessageHandler<S>>` of handlers registered with
-different `H`/`M`/`Fut`; the map forces one concrete return type and `Pin<Box<dyn Future>>` is it.
+NATS single-message consumers and Kafka consumers store handlers for different message types in
+one map per consumer. Their wrappers and dispatch helpers pass state before the message or batch,
+matching `Handler::handle`. The wrappers box the future so every entry has the same return type.
 
-| site | boundary |
-|---|---|
-| `framework_nats/src/consumer.rs:100` | `MessageHandler<S>` (`consumer.rs:73`), inside `add_handler`'s closure |
-| `framework_kafka/src/consumer.rs:124` | `MessageHandler<S>` (`consumer.rs:51`), inside `add_handler`'s closure |
-| `framework_kafka/src/consumer.rs:141` | same, inside `add_bulk_handler`'s closure |
+| consumer | boxed handler | registration |
+|---|---|---|
+| NATS single | `SubjectHandler<S>` | `add_handler` |
+| Kafka | `TopicHandler<S>` | `add_handler`, `add_bulk_handler` |
 
 Removing them was tried and does not compile: kafka gives
 `error[E0271]: expected closure to return Pin<Box<dyn Future<..>>>, but it returns impl Future`,

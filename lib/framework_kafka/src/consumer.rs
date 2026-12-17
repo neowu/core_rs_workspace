@@ -151,7 +151,7 @@ where
         let counter = Arc::clone(&self.counter);
         let semaphore = Arc::clone(&self.semaphore);
         let wrapper: TopicHandler<S> = Box::new(move |state: Arc<S>, messages: Vec<Record>| {
-            Box::pin(handle_messages(topic, messages, handler, state, Arc::clone(&counter), Arc::clone(&semaphore)))
+            Box::pin(handle_messages(topic, handler, state, messages, Arc::clone(&counter), Arc::clone(&semaphore)))
         });
 
         self.handlers.insert(topic, wrapper);
@@ -170,9 +170,9 @@ where
         let wrapper: TopicHandler<S> = Box::new(move |state: Arc<S>, messages: Vec<Record>| {
             Box::pin(handle_bulk_messages(
                 topic,
-                messages,
                 handler,
                 state,
+                messages,
                 Arc::clone(&counter),
                 Arc::clone(&semaphore),
             ))
@@ -217,7 +217,7 @@ where
 
             // messages polled before an error are still handled, otherwise the next commit would skip them
             if !topic_messages.is_empty() {
-                dispatch(&self.handlers, topic_messages, &state).await;
+                dispatch(&self.handlers, &state, topic_messages).await;
                 // sends the commit without waiting for the broker, close waits for the last one
                 if let Err(e) = consumer.commit_async_with_callback(Arc::clone(&commit_callback)).await {
                     console!("ERROR failed to commit messages, error={e:?}");
@@ -240,8 +240,8 @@ where
 
 async fn dispatch<S>(
     handlers: &HashMap<&'static str, TopicHandler<S>>,
-    topic_messages: HashMap<String, Vec<Record>>,
     state: &Arc<S>,
+    topic_messages: HashMap<String, Vec<Record>>,
 ) {
     let mut handles = Vec::with_capacity(topic_messages.len());
     for (topic, messages) in topic_messages {
@@ -289,9 +289,9 @@ async fn poll_message_groups(
 // the bulk handler holds one permit, as a key group does
 async fn handle_bulk_messages<H, S, M>(
     topic: &'static str,
-    raw_messages: Vec<Record>,
     handler: H,
     state: Arc<S>,
+    raw_messages: Vec<Record>,
     counter: Arc<Counter>,
     semaphore: Arc<Semaphore>,
 ) where
@@ -334,9 +334,9 @@ async fn handle_bulk_messages<H, S, M>(
 // own task, bounded by the consumer semaphore
 async fn handle_messages<H, S, M>(
     topic: &'static str,
-    messages: Vec<Record>,
     handler: H,
     state: Arc<S>,
+    messages: Vec<Record>,
     counter: Arc<Counter>,
     semaphore: Arc<Semaphore>,
 ) where
@@ -364,7 +364,7 @@ async fn handle_messages<H, S, M>(
             let _permit = permit;
             let _counter = counter.increase();
             for message in group {
-                handle_message(topic, message, handler, state.as_ref()).await;
+                handle_message(topic, handler, state.as_ref(), message).await;
             }
         });
     }
@@ -376,7 +376,7 @@ async fn handle_messages<H, S, M>(
     }
 }
 
-fn handle_message<H, S, M>(topic: &'static str, raw_message: Record, handler: H, state: &S) -> impl Future<Output = ()>
+fn handle_message<H, S, M>(topic: &'static str, handler: H, state: &S, raw_message: Record) -> impl Future<Output = ()>
 where
     H: for<'a> Handler<'a, S, Message<M>>,
     M: DeserializeOwned + Validator,

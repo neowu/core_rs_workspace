@@ -143,7 +143,7 @@ where
                 Ok(batch) => {
                     let raw_messages = read_batch(batch, subject).await;
                     if !raw_messages.is_empty() {
-                        handle_batch(subject, &raw_messages, &handler, state.as_ref(), &counter).await;
+                        handle_batch(subject, &handler, state.as_ref(), &raw_messages, &counter).await;
                     }
                 }
                 Err(e) => {
@@ -172,9 +172,9 @@ async fn read_batch(mut batch: Batch, subject: &str) -> Vec<jetstream::Message> 
 
 fn handle_batch<H, S, M>(
     subject: &'static str,
-    raw_messages: &[jetstream::Message],
     handler: &H,
     state: &S,
+    raw_messages: &[jetstream::Message],
     counter: &Counter,
 ) -> impl Future<Output = ()>
 where

@@ -61,7 +61,7 @@ impl Default for ConsumerConfig {
 }
 
 type SubjectHandler<S> =
-    Box<dyn Fn(jetstream::Message, Arc<S>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+    Box<dyn Fn(Arc<S>, jetstream::Message) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 type Queued<'a, S> = (&'static str, &'a SubjectHandler<S>, jetstream::Message);
 
 // one durable pull consumer over a stream that may carry several subject types, each with its own handler;
@@ -103,7 +103,7 @@ where
         self.types.push((subject.name, M::type_ref));
         let counter = Arc::clone(&self.counter);
         let wrapper: SubjectHandler<S> =
-            Box::new(move |raw, state| Box::pin(handle_message(raw, handler, state, Arc::clone(&counter))));
+            Box::new(move |state, raw| Box::pin(handle_message(handler, state, raw, Arc::clone(&counter))));
         self.handlers.insert(subject.name, wrapper);
     }
 
@@ -153,7 +153,7 @@ where
         let semaphore = Arc::new(Semaphore::new(config.max_concurrency));
         let executor = TaskExecutor::default();
         let dispatch = |permit: OwnedSemaphorePermit, (subject, handler, raw): Queued<'_, S>| {
-            let task = handler(raw, Arc::clone(&state));
+            let task = handler(Arc::clone(&state), raw);
             // never rejected: the executor is shut down after dispatching ends
             let _ = executor.spawn(subject, async move {
                 let _permit = permit; // held until the handler (and its ack) completes
@@ -229,9 +229,9 @@ where
 }
 
 fn handle_message<H, S, M>(
-    raw: jetstream::Message,
     handler: H,
     state: Arc<S>,
+    raw: jetstream::Message,
     counter: Arc<Counter>,
 ) -> impl Future<Output = ()>
 where
