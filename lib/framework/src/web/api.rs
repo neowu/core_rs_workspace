@@ -74,7 +74,7 @@ fn link_context(http_request: &mut HttpRequest) -> Result<(), Exception> {
         http_request.header(CLIENT, info.app)?;
     }
     if let Some(ref_id) = log::current_action_id() {
-        http_request.header(REF_ID, &ref_id)?;
+        http_request.header(REF_ID, ref_id.as_str())?;
     }
     Ok(())
 }

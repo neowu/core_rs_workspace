@@ -15,6 +15,7 @@ use crate::exception::ErrorCode;
 use crate::exception::Exception;
 use crate::exception::Severity;
 use crate::log::action::Action;
+use crate::log::id_generator::Id;
 use crate::log::inflight::ActionCell;
 use crate::log::inflight::with_current;
 use crate::log::stats::PollStart;
@@ -66,8 +67,8 @@ macro_rules! console {
     };
 }
 
-pub fn current_action_id() -> Option<String> {
-    with_current(|action| action.id.as_str().to_owned())
+pub fn current_action_id() -> Option<Id> {
+    with_current(|action| action.id)
 }
 
 /// Trigger trace for current action.
@@ -306,9 +307,10 @@ mod tests {
     use crate::exception::Exception;
     use crate::log::action;
     use crate::log::current_action_id;
+    use crate::log::id_generator::Id;
 
     // records the current action when dropped
-    struct DropGuard(Arc<Mutex<Option<String>>>);
+    struct DropGuard(Arc<Mutex<Option<Id>>>);
 
     impl Drop for DropGuard {
         fn drop(&mut self) {
@@ -322,7 +324,7 @@ mod tests {
     }
 
     impl Future for Retains {
-        type Output = Result<Option<String>, Exception>;
+        type Output = Result<Option<Id>, Exception>;
 
         fn poll(self: Pin<&mut Retains>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
             Poll::Ready(Ok(current_action_id()))
@@ -348,7 +350,7 @@ mod tests {
         }))
         .expect("outer action must complete");
 
-        let child_id = child_id.lock().unwrap().clone();
+        let child_id = *child_id.lock().unwrap();
         assert!(child_id.is_some());
         assert_ne!(child_id, outer_id);
         assert_eq!(*dropped_in.lock().unwrap(), child_id);

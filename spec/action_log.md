@@ -28,7 +28,7 @@ buffer, and the whole thing leaves the request path over a channel.
 
 | field                                     | source                                         | notes                                                                                                    |
 | ----------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `id`                                      | `id_generator::next_id`                        | 20 hex chars, timestamp + machine id + counter                                                           |
+| `id`                                      | `id_generator::next_id`                        | 24 hex chars, Unix seconds + process random value + counter                                              |
 | `kind`                                    | `log::action(kind, ..)`                        | `"http"`, `"sse"`, `"message"`, `"task"`, `"test"`                                                       |
 | `timestamp`, `stats.elapsed`              | the action's own clock                         | `elapsed` is nanos, always stats slot 0                                                                  |
 | `severity`, `error_code`, `error_message` | promoted from log lines and exceptions         | see severity promotion                                                                                   |
@@ -273,14 +273,14 @@ messages die with the runtime.
 `SENDER` is a `OnceLock` set by `start_logger`. Before it is set — early startup, unit tests — the
 action is simply not emitted; nothing panics.
 
-### The action id encodes where and when, not randomness
+### Action ids follow the ObjectId layout
 
-20 hex chars: 5 bytes of millisecond timestamp, 3 bytes of machine id (hostname hash mixed with a
-random word, so two pods on one host still differ), 2 bytes of a wrapping counter. Ids are roughly
-time-ordered, which is what makes them usable as a sort key and as a gcloud trace id, and they are
-built into a fixed 20-byte buffer with no formatting machinery.
+Action and metrics ids use 24 uppercase hex characters. The first 4 bytes encode Unix seconds,
+followed by 5 random bytes generated once per process and a 3-byte counter with a random starting
+value. The counter wraps every 16,777,216 ids. Uniqueness across processes is probabilistic.
+Ids sort by second. Use the separate millisecond timestamp for finer ordering.
 
-The id stays that buffer (`id_generator::Id`, `Copy`) for the life of the action and only becomes a
+The id stays in a fixed buffer (`id_generator::Id`, `Copy`) for the life of the action and only becomes a
 `String` in the message. The in-flight dump reads it while the
 action is mutably borrowed, which a copy outside the action allows and a heap string does not.
 

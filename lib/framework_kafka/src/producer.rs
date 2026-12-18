@@ -54,7 +54,7 @@ impl Producer {
             headers.add_with_key_value(CLIENT, Some(app.as_bytes()))?;
         }
         if let Some(ref_id) = log::current_action_id() {
-            headers.add_with_key_value(REF_ID, Some(ref_id.as_bytes()))?;
+            headers.add_with_key_value(REF_ID, Some(ref_id.as_str().as_bytes()))?;
         }
         // the producer stamps the record with the current time
         let record = ProducerRecord::with_partition_key_headers(

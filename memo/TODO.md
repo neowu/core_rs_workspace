@@ -11,8 +11,8 @@
 # log
 - port monitor, no need for kafka monitoring?
 
-# gcloud
-- remove CloudRunEnv
-
 # db
 - support gcloud auth on postgres
+
+# redis
+- add valkey support

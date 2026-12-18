@@ -64,7 +64,7 @@ impl Executor {
     where
         T: Future<Output = Result<(), Exception>> + Send + 'static,
     {
-        let ref_ids = log::current_action_id().map(|id| vec![id]);
+        let ref_ids = log::current_action_id().map(|id| vec![id.as_str().to_owned()]);
 
         let spawned = self.executor.spawn(task_name, async move {
             let _counter = self.counter.increase();

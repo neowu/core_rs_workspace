@@ -11,7 +11,6 @@ use framework::shell;
 use framework::span;
 use framework::spawn_action;
 use framework::stats;
-use framework::system::DefaultEnv;
 use framework::system::System;
 use framework::warn;
 use tokio::task::yield_now;
@@ -21,7 +20,7 @@ const E001: ErrorCode = ErrorCode::new("E001");
 
 #[tokio::main]
 async fn main() {
-    let system = System::init(env!("CARGO_BIN_NAME"), DefaultEnv).await.start_logger(ConsoleAppender);
+    let system = System::init(env!("CARGO_BIN_NAME")).start_logger(ConsoleAppender);
     test_action();
 
     system.shutdown().await;

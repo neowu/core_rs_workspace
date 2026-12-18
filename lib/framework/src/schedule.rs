@@ -157,7 +157,7 @@ where
     S: Send + Sync + 'static,
     J: for<'a> Handler<'a, S, JobContext>,
 {
-    let ref_ids = log::current_action_id().map(|id| vec![id]);
+    let ref_ids = log::current_action_id().map(|id| vec![id.as_str().to_owned()]);
     let triggered = ref_ids.is_some(); // must be triggered thru the sys route
     action("job", ref_ids, async move {
         context!(

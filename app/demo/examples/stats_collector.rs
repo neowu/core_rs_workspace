@@ -3,13 +3,12 @@ use std::time::Duration;
 use framework::appender::ConsoleAppender;
 use framework::console;
 use framework::spawn_action;
-use framework::system::DefaultEnv;
 use framework::system::System;
 use tokio::time;
 
 #[tokio::main]
 async fn main() {
-    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let system = System::init(env!("CARGO_PKG_NAME"));
 
     let system = system.start_logger(ConsoleAppender);
 

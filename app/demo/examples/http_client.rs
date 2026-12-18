@@ -10,7 +10,6 @@ use framework::http::StreamExt as _;
 use framework::log;
 use framework::log::trace;
 use framework::stats;
-use framework::system::DefaultEnv;
 use framework::system::System;
 use framework::warn;
 
@@ -18,7 +17,7 @@ const TRIGGER: ErrorCode = ErrorCode::new("TRIGGER");
 
 #[tokio::main]
 async fn main() {
-    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let system = System::init(env!("CARGO_PKG_NAME"));
     let system = system.start_logger(ConsoleAppender);
 
     let _result = log::action("test_http_client", None, async {

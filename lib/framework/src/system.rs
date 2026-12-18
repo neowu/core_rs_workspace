@@ -52,24 +52,9 @@ pub struct Running {
     appender_handle: JoinHandle<()>,
 }
 
-/// Resolves the host name from the runtime env, as the os hostname says nothing on managed platforms (gcloud run
-/// reports "localhost"). Must not fail the startup: falls back to [hostname] when nothing resolves.
-pub trait Env {
-    fn host(&self) -> impl Future<Output = String> + Send;
-}
-
-/// Default env, uses the os hostname.
-pub struct DefaultEnv;
-
-impl Env for DefaultEnv {
-    async fn host(&self) -> String {
-        hostname()
-    }
-}
-
 impl System<Init> {
-    pub async fn init(app: &'static str, env: impl Env) -> System<Init> {
-        let host = env.host().await;
+    pub fn init(app: &'static str) -> System<Init> {
+        let host = hostname();
 
         let token = CancellationToken::new();
         let _result = APP_INFO.set(AppInfo { app, host });

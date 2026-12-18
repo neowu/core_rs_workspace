@@ -5,7 +5,6 @@ use framework::appender::ConsoleAppender;
 use framework::config::EnvString;
 use framework::load_config;
 use framework::schedule::Scheduler;
-use framework::system::DefaultEnv;
 use framework::system::System;
 use framework::time::Offset;
 use framework::time::SignedDuration;
@@ -41,7 +40,7 @@ pub struct AppConfig {
 pub async fn run() {
     let config: AppConfig = load_config!("assets/conf.json");
 
-    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let system = System::init(env!("CARGO_PKG_NAME"));
     // let system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
     let mut system = system.start_logger(ConsoleAppender);
 

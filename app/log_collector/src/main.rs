@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use framework::load_config;
-use framework::system::DefaultEnv;
 use framework::system::System;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
@@ -40,7 +39,7 @@ struct Topics {
 async fn main() {
     let config: AppConfig = load_config!("assets/conf.json");
 
-    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let system = System::init(env!("CARGO_PKG_NAME"));
     let mut system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
 
     let state =

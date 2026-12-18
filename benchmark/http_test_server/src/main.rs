@@ -4,7 +4,6 @@ use std::sync::LazyLock;
 use framework::appender::TraceAppender;
 use framework::exception::Exception;
 use framework::http::Method;
-use framework::system::DefaultEnv;
 use framework::system::System;
 use framework::web::request::Request;
 use framework::web::response::Response;
@@ -31,7 +30,7 @@ mod db;
 /// The target under test, a framework app with nothing but the http server wired up.
 #[tokio::main]
 async fn main() {
-    let mut system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let mut system = System::init(env!("CARGO_PKG_NAME"));
 
     // collected before serving, so the shell commands behind it never run during a measured phase
     LazyLock::force(&MACHINE);

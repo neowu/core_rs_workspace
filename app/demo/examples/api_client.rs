@@ -10,12 +10,11 @@ use framework::http::HttpClient;
 use framework::http::HttpClientConfig;
 use framework::log;
 use framework::spawn_action;
-use framework::system::DefaultEnv;
 use framework::system::System;
 
 #[tokio::main]
 async fn main() {
-    let system = System::init(env!("CARGO_BIN_NAME"), DefaultEnv).await;
+    let system = System::init(env!("CARGO_BIN_NAME"));
 
     let system = system.start_logger(ConsoleAppender);
 

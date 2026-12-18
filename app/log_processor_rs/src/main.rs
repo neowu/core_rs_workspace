@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use framework::appender::ConsoleAppender;
 use framework::asset_path;
-use framework::cloud::CloudRunEnv;
 use framework::config::EnvString;
 use framework::console;
 use framework::context;
@@ -64,7 +63,7 @@ async fn main() -> Result<(), Exception> {
     let alert_config: AlertConfig = load_config!("assets/alert.json");
     let monitor_config: MonitorConfig = load_config!("assets/monitor.json");
 
-    let system = System::init(env!("CARGO_PKG_NAME"), CloudRunEnv).await;
+    let system = System::init(env!("CARGO_PKG_NAME"));
 
     // slack notification runs on the executor, out of the consumer path
     // the app must not log to nats itself, it consumes the same stream and would amplify its own actions

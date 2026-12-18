@@ -9,7 +9,6 @@ extern crate self as framework;
 pub mod api;
 pub mod appender;
 pub mod asset;
-pub mod cloud;
 pub mod config;
 pub mod exception;
 pub mod handler;
@@ -17,6 +16,7 @@ pub mod http;
 pub mod json;
 pub mod log;
 pub mod metrics;
+// lint: expect(unused_pub) exposes hostname to the HTTP integration tests
 pub mod network;
 pub mod number;
 pub mod pool;

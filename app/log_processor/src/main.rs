@@ -11,7 +11,6 @@ use framework::exception::Exception;
 use framework::load_config;
 use framework::log;
 use framework::schedule::Scheduler;
-use framework::system::DefaultEnv;
 use framework::system::System;
 use framework::time::Offset;
 use framework::time::Time;
@@ -63,7 +62,7 @@ async fn main() -> Result<(), Exception> {
     let alert_config: AlertConfig = load_config!("assets/alert.json");
     let monitor_config: MonitorConfig = load_config!("assets/monitor.json");
 
-    let system = System::init(env!("CARGO_PKG_NAME"), DefaultEnv).await;
+    let system = System::init(env!("CARGO_PKG_NAME"));
     let mut system = system.start_logger(ConsoleAppender);
 
     let clickhouse = &config.clickhouse;

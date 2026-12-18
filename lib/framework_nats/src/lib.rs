@@ -71,7 +71,7 @@ fn link_context() -> HeaderMap {
         headers.insert(CLIENT, app);
     }
     if let Some(ref_id) = log::current_action_id() {
-        headers.insert(REF_ID, ref_id);
+        headers.insert(REF_ID, ref_id.as_str());
     }
     headers
 }

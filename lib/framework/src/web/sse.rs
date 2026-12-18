@@ -147,7 +147,7 @@ impl SseBody {
         let stream = CancellationToken::new();
         let channel = SseChannel { sender, written: Arc::default() };
         // Capture the http action id now, spawn only after the server accepts the body.
-        let ref_ids = log::current_action_id().map(|id| vec![id]);
+        let ref_ids = log::current_action_id().map(|id| vec![id.as_str().to_owned()]);
         let spawn = Box::new(move |context| {
             tokio::spawn(log::action("sse", ref_ids, run(context, channel, handler)));
         });
