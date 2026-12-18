@@ -136,6 +136,7 @@ impl Database {
             config.pool_max_size,
             Duration::from_secs(30),
             Duration::from_hours(1),
+            Duration::from_mins(10),
             Duration::from_secs(5),
         ));
 

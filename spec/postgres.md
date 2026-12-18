@@ -66,6 +66,16 @@ is idle time since the last return, past it the resource is validated before reu
 Within `max_valid_window` validation is skipped unless the resource was closed while idle
 (`is_closed`), then it goes through `is_valid` and is dropped.
 
+### Pool reuses the most recently returned, idle ones are evicted at release
+
+Checkout takes the most recently returned resource (LIFO). Rotating through all of them (FIFO)
+leaves each idle past `max_valid_window` under low traffic, so most checkouts pay a validation
+round trip, and keeps every connection opened by a burst in use until `max_life_time`. With LIFO a
+hot set stays within the window and the rest go cold at the front of the queue. Each release drops
+the resources idle for `max_idle_time` (10 min for postgres) from the front, so the pool shrinks
+after a burst. There is no background task: with no release at all nothing is evicted, the idle
+ones stay open until the next release, bounded by server side timeouts.
+
 ### Checkout timeout covers the whole checkout
 
 `checkout_timeout` bounds permit wait, creation and validation together. A connect stalled in auth
@@ -74,9 +84,9 @@ or a validation hung on a half-open socket fails the checkout instead of holding
 ### Pool capacity is a cap, connections open lazily
 
 `DbConfig::pool_max_size` (default 50) caps concurrent connections, connections are created on
-checkout, so a sequential caller holds about one. Idle connections are not evicted in the
-background, `max_life_time` is enforced at checkout and release. Validation window, life time and
-checkout timeout stay fixed until a case needs them.
+checkout, so a sequential caller holds about one. `max_life_time` is enforced at checkout and
+release. Validation window, life time, idle time and checkout timeout stay fixed until a case
+needs them.
 
 ### One pool per database, caching is the application's
 

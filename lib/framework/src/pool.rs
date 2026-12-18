@@ -46,6 +46,7 @@ where
     manager: R,
     max_valid_window: Duration,
     max_life_time: Duration,
+    max_idle_time: Duration,
     checkout_timeout: Duration,
 }
 
@@ -58,6 +59,7 @@ where
         capacity: usize,
         max_valid_window: Duration,
         max_life_time: Duration,
+        max_idle_time: Duration,
         checkout_timeout: Duration,
     ) -> ResourcePool<R> {
         ResourcePool {
@@ -67,6 +69,7 @@ where
             manager,
             max_valid_window,
             max_life_time,
+            max_idle_time,
             checkout_timeout,
         }
     }
@@ -86,9 +89,10 @@ where
         let counter = self.counter.increase();
 
         let resource = loop {
+            // most recently returned first, so the cold ones idle out at the front
             let candidate = {
                 let mut storage = self.storage.lock().unwrap();
-                storage.pop_front()
+                storage.pop_back()
             };
 
             match candidate {
@@ -116,6 +120,19 @@ where
         };
 
         Ok(ResourceGuard { resource: Some(resource), pool: self, _permit: permit, _counter: counter })
+    }
+
+    // storage is ordered by return time, resources idle too long are at the front
+    fn evict_idle(&self) {
+        loop {
+            let evicted = {
+                let mut storage = self.storage.lock().unwrap();
+                storage.pop_front_if(|resource| resource.return_time.elapsed() >= self.max_idle_time)
+            };
+            if evicted.is_none() {
+                break;
+            }
+        }
     }
 
     pub fn active_count(&self) -> u32 {
@@ -166,5 +183,88 @@ where
             let mut storage = self.pool.storage.lock().unwrap();
             storage.push_back(resource);
         }
+        self.pool.evict_idle();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicU32;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    use tokio::time;
+
+    use super::ResourceManager;
+    use super::ResourcePool;
+    use crate::exception::Exception;
+
+    #[derive(Default)]
+    struct TestManager {
+        next_id: AtomicU32,
+    }
+
+    impl ResourceManager for TestManager {
+        type Target = u32;
+
+        async fn create(&self) -> Result<u32, Exception> {
+            Ok(self.next_id.fetch_add(1, Ordering::Relaxed))
+        }
+
+        async fn is_valid(_item: &u32) -> bool {
+            true
+        }
+
+        fn is_closed(_item: &u32) -> bool {
+            false
+        }
+    }
+
+    fn pool(max_idle_time: Duration) -> ResourcePool<TestManager> {
+        ResourcePool::new(
+            TestManager::default(),
+            4,
+            Duration::from_secs(30),
+            Duration::from_hours(1),
+            max_idle_time,
+            Duration::from_secs(5),
+        )
+    }
+
+    fn idle_count(pool: &ResourcePool<TestManager>) -> usize {
+        pool.storage.lock().unwrap().len()
+    }
+
+    #[tokio::test]
+    async fn checkout_reuses_most_recently_returned() {
+        let pool = pool(Duration::from_hours(1));
+        let first = pool.checkout().await.unwrap();
+        let second = pool.checkout().await.unwrap();
+        let (first_id, second_id) = (*first, *second);
+        drop(second);
+        drop(first);
+
+        assert_eq!(*pool.checkout().await.unwrap(), first_id);
+        let first = pool.checkout().await.unwrap();
+        assert_eq!(*pool.checkout().await.unwrap(), second_id);
+        drop(first);
+    }
+
+    #[tokio::test]
+    async fn release_evicts_idle_resources() {
+        let pool = pool(Duration::from_millis(50));
+        let first = pool.checkout().await.unwrap();
+        let second = pool.checkout().await.unwrap();
+        let third = pool.checkout().await.unwrap();
+        let third_id = *third;
+        drop(first);
+        drop(second);
+        assert_eq!(idle_count(&pool), 2);
+
+        time::sleep(Duration::from_millis(100)).await;
+        drop(third);
+
+        assert_eq!(idle_count(&pool), 1);
+        assert_eq!(*pool.checkout().await.unwrap(), third_id);
     }
 }
