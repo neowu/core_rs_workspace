@@ -149,7 +149,7 @@ selected by a fn pointer.
 ### Dependency
 
 `pin-project-lite`, already in the lockfile via tokio/tower. A hand-rolled
-`map_unchecked_mut` projection would work (the repo uses `unsafe` in `network.rs`,
+`map_unchecked_mut` projection would work (the repo uses `unsafe` in `system.rs`,
 `metrics/collector.rs`) but pin-project-lite is the safer default for a single-field structural pin.
 
 ## Behaviour and invariants

@@ -16,7 +16,6 @@ use framework::http::TEXT_HTML;
 use framework::http::TEXT_PLAIN;
 use framework::http::header;
 use framework::json;
-use framework::network::hostname;
 use framework::web::error_code;
 use framework::web::request::Request;
 use framework::web::response::Response;
@@ -54,8 +53,7 @@ async fn whoami(_state: &AppState, request: Request) -> Result<Response, Excepti
     let query = request.query_string().unwrap_or_default();
     let peer_addr = HeaderValue::from_str(&request.peer_addr().to_string())?;
     let response = Response::text(format!("{}|{session}|{agent}|{query}", request.client_ip()))
-        .header(HeaderName::from_static("x-peer-addr"), peer_addr)
-        .header(HeaderName::from_static("x-host"), HeaderValue::from_str(&hostname())?);
+        .header(HeaderName::from_static("x-peer-addr"), peer_addr);
     Ok(response)
 }
 
@@ -185,7 +183,6 @@ async fn request_response() -> Result<(), Exception> {
     let response = client.execute(request).await?;
     // client ip comes from x-forwarded-for, peer addr is the tcp connection
     assert_eq!(response.headers["x-peer-addr"], "127.0.0.1");
-    assert_eq!(response.headers["x-host"], hostname());
     assert_eq!(response.text()?, "108.0.0.1|abc def|test-agent|a=1&b");
 
     let mut request = HttpRequest::new(Method::POST, server.url("/inspect?a=1"))?;

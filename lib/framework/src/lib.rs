@@ -16,8 +16,6 @@ pub mod http;
 pub mod json;
 pub mod log;
 pub mod metrics;
-// lint: expect(unused_pub) exposes hostname to the HTTP integration tests
-pub mod network;
 pub mod number;
 pub mod pool;
 mod runtime;
