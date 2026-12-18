@@ -204,6 +204,10 @@ pub fn app() -> Option<&'static str> {
     APP_INFO.get().map(|info| info.app)
 }
 
+pub fn host() -> Option<&'static str> {
+    APP_INFO.get().map(|info| info.host.as_str())
+}
+
 fn listen_shutdown_signal(token: CancellationToken) {
     tokio::spawn(async move {
         let ctrl_c = async {
