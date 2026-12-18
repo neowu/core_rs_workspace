@@ -16,7 +16,7 @@ use crate::field::Update;
 use crate::field::build_conditions;
 use crate::field::build_update;
 
-pub async fn insert<T: Insert>(mut database: impl Executor, entity: &T) -> Result<(), Exception> {
+pub async fn insert<T: Insert>(database: impl Executor, entity: &T) -> Result<(), Exception> {
     let _span = span!("db");
     let mut conn = database.__conn().await?;
     let sql = T::__insert_sql();
@@ -29,7 +29,7 @@ pub async fn insert<T: Insert>(mut database: impl Executor, entity: &T) -> Resul
 }
 
 // return true if inserted
-pub async fn insert_ignore<T: Insert>(mut database: impl Executor, entity: &T) -> Result<bool, Exception> {
+pub async fn insert_ignore<T: Insert>(database: impl Executor, entity: &T) -> Result<bool, Exception> {
     let _span = span!("db");
     let mut conn = database.__conn().await?;
     let sql = T::__insert_ignore_sql();
@@ -43,7 +43,7 @@ pub async fn insert_ignore<T: Insert>(mut database: impl Executor, entity: &T) -
 
 // return true if inserted
 // lint: expect(unused_pub) api for other workspaces
-pub async fn upsert<T: Insert>(mut database: impl Executor, entity: &T) -> Result<bool, Exception> {
+pub async fn upsert<T: Insert>(database: impl Executor, entity: &T) -> Result<bool, Exception> {
     let _span = span!("db");
     let mut conn = database.__conn().await?;
     let sql = T::__upsert_sql();
@@ -60,7 +60,7 @@ pub async fn upsert<T: Insert>(mut database: impl Executor, entity: &T) -> Resul
 
 // lint: expect(unused_pub) api for other workspaces
 pub async fn insert_with_auto_increment_id<T: InsertWithAutoIncrementId>(
-    mut database: impl Executor,
+    database: impl Executor,
     entity: &T,
 ) -> Result<i64, Exception> {
     let _span = span!("db");
@@ -75,7 +75,7 @@ pub async fn insert_with_auto_increment_id<T: InsertWithAutoIncrementId>(
     Ok(id)
 }
 
-pub async fn select_one<T>(mut database: impl Executor, conditions: Vec<Cond<T>>) -> Result<Option<T>, Exception>
+pub async fn select_one<T>(database: impl Executor, conditions: Vec<Cond<T>>) -> Result<Option<T>, Exception>
 where
     T: Entity + FromRow,
 {
@@ -92,7 +92,7 @@ where
 }
 
 // lint: expect(unused_pub) api for other workspaces
-pub async fn select_all<T>(mut database: impl Executor, conditions: Vec<Cond<T>>) -> Result<Vec<T>, Exception>
+pub async fn select_all<T>(database: impl Executor, conditions: Vec<Cond<T>>) -> Result<Vec<T>, Exception>
 where
     T: Entity + FromRow,
 {
@@ -112,7 +112,7 @@ where
 }
 
 pub async fn update<T: Entity>(
-    mut database: impl Executor,
+    database: impl Executor,
     updates: Vec<Update<T>>,
     conditions: Vec<Cond<T>>,
 ) -> Result<u64, Exception> {
@@ -133,7 +133,7 @@ pub async fn update<T: Entity>(
 }
 
 // lint: expect(unused_pub) api for other workspaces
-pub async fn delete<T: Entity>(mut database: impl Executor, conditions: Vec<Cond<T>>) -> Result<u64, Exception> {
+pub async fn delete<T: Entity>(database: impl Executor, conditions: Vec<Cond<T>>) -> Result<u64, Exception> {
     let _span = span!("db");
     let mut conn = database.__conn().await?;
     let mut sql = format!("DELETE FROM \"{}\"", T::__table_name());

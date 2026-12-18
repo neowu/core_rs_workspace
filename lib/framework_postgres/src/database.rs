@@ -9,7 +9,7 @@ use crate::FromRow;
 use crate::QueryParam;
 use crate::error_code::DB_ERROR;
 
-pub async fn execute(mut database: impl Executor, statement: &str, params: &[&QueryParam]) -> Result<u64, Exception> {
+pub async fn execute(database: impl Executor, statement: &str, params: &[&QueryParam]) -> Result<u64, Exception> {
     let _span = span!("db");
     let conn = database.__conn().await?;
     log!("execute, sql={statement}, params={params:?}");
@@ -20,7 +20,7 @@ pub async fn execute(mut database: impl Executor, statement: &str, params: &[&Qu
 
 // lint: expect(unused_pub) api for other workspaces
 pub async fn select_one<T>(
-    mut database: impl Executor,
+    database: impl Executor,
     statement: &str,
     params: &[&QueryParam],
 ) -> Result<Option<T>, Exception>
@@ -36,11 +36,7 @@ where
 }
 
 // lint: expect(unused_pub) api for other workspaces
-pub async fn select<T>(
-    mut database: impl Executor,
-    statement: &str,
-    params: &[&QueryParam],
-) -> Result<Vec<T>, Exception>
+pub async fn select<T>(database: impl Executor, statement: &str, params: &[&QueryParam]) -> Result<Vec<T>, Exception>
 where
     T: FromRow,
 {

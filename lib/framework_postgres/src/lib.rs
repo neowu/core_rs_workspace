@@ -81,13 +81,11 @@ pub trait Entity {
 // run statements on `&Database` (one pooled connection per call) or `&mut Transaction` (pinned connection)
 pub trait Executor {
     #[doc(hidden)]
-    fn __conn(
-        &mut self,
-    ) -> impl Future<Output = Result<impl DerefMut<Target = Connection> + Send + '_, Exception>> + Send;
+    fn __conn(self) -> impl Future<Output = Result<impl DerefMut<Target = Connection> + Send, Exception>> + Send;
 }
 
 impl Executor for &Database {
-    async fn __conn(&mut self) -> Result<impl DerefMut<Target = Connection> + Send + '_, Exception> {
+    async fn __conn(self) -> Result<impl DerefMut<Target = Connection> + Send, Exception> {
         self.checkout().await
     }
 }

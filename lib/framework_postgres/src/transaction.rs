@@ -60,7 +60,7 @@ impl<'a> Transaction<'a> {
 }
 
 impl Executor for &mut Transaction<'_> {
-    async fn __conn(&mut self) -> Result<impl DerefMut<Target = Connection> + Send + '_, Exception> {
+    async fn __conn(self) -> Result<impl DerefMut<Target = Connection> + Send, Exception> {
         self.check_broken()?;
         Ok(&mut *self.conn)
     }
