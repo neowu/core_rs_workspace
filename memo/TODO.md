@@ -15,10 +15,6 @@
 # db
 - support gcloud auth on postgres
 
-# pool
-- review
-- make http client use same pool?
-
 # action
 - add git commit in trace
 - emit start/stop action?
