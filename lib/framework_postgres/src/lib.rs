@@ -126,6 +126,12 @@ impl Database {
         postgres_config.user(config.user);
         postgres_config.password(config.password);
         postgres_config.connect_timeout(Duration::from_secs(5));
+        // keeps idle connections tracked by the network, a silent peer closes the socket in about 30s
+        postgres_config.keepalives_idle(Duration::from_secs(25));
+        postgres_config.keepalives_interval(Duration::from_secs(2));
+        postgres_config.keepalives_retries(3);
+        // keepalive does not probe while sent data is unacked, this bounds a statement written to a dead peer
+        postgres_config.tcp_user_timeout(Duration::from_secs(30));
         if !config.client.is_empty() {
             postgres_config.application_name(config.client);
         }
@@ -134,7 +140,7 @@ impl Database {
         let pool = Arc::new(ResourcePool::new(
             ConnectionManager { config: postgres_config, query_timeout: config.query_timeout, url },
             config.pool_max_size,
-            Duration::from_secs(30),
+            Duration::from_mins(5),
             Duration::from_hours(1),
             Duration::from_secs(5),
         ));

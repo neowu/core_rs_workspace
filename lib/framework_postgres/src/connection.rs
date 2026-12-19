@@ -130,10 +130,6 @@ impl ResourceManager for ConnectionManager {
         })
     }
 
-    async fn is_valid(item: &Self::Target) -> bool {
-        item.client.check_connection().await.is_ok()
-    }
-
     fn is_closed(item: &Self::Target) -> bool {
         item.client.is_closed() || item.is_broken()
     }

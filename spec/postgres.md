@@ -58,25 +58,53 @@ future. No nested transactions / savepoints, no isolation level options yet.
   the discarded connection is rolled back by the server.
 - A transaction holds its connection until it ends, avoid awaiting non-db work inside it.
 
-### Pool lifetime counts from creation
+### Pool trusts an idle resource up to `max_idle_time`, no validation
 
-A resource keeps its `created_time` across checkouts. `max_life_time` is its physical age: an
-expired resource is dropped at checkout and not returned to the pool at release. `max_valid_window`
-is idle time since the last return, past it the resource is validated before reuse.
-Within `max_valid_window` validation is skipped unless the resource was closed while idle
-(`is_closed`), then it goes through `is_valid` and is dropped.
+A resource keeps its `created_time` across checkouts. `max_life_time` (1 hour) is its physical age,
+`max_idle_time` (5 min) is the time since its last return. At checkout a resource closed while idle
+(`is_closed`), past `max_life_time` or idle past `max_idle_time` is dropped, anything else is reused
+without a validation round trip. At release a closed or expired resource is not returned.
+
+There is no validation query: a server shutdown closes the socket and shows as `is_closed`, and a
+probe on a silently dropped connection only hangs until the checkout timeout. A connection that
+dies right before use fails one statement, is marked broken and discarded.
+
+### Pool reuses the most recently returned, idle ones are evicted at release
+
+Checkout takes the most recently returned resource, so a hot set serves steady traffic and the rest
+go cold at the front of the queue. Each release drops the ones idle past `max_idle_time` from the
+front, the pool shrinks after a burst. There is no background task: with no release at all nothing
+is evicted, the idle ones stay open and are dropped by the next checkout or release.
+
+### TCP keepalive detects dead peers
+
+Connections probe after 25s of silence, then every 2s, and close after 3 unanswered probes (the
+driver default is 2 hours idle, the OS default 75s interval and 9 retries). The probes keep idle
+connections tracked by the network (GCP VPC forgets a TCP connection idle for about 10 min), and a
+peer gone without closing (failover, host crash) closes the socket within about 30s, which the pool
+sees as `is_closed`. Probes are sent by the kernel and answered by the peer kernel, so they also
+run while a statement waits for its result: a slow query on a live server is never closed, and one
+on a dead server fails in about 30s instead of at the query timeout. 3 probes, not 1: a single lost
+packet must not fail a long running statement, the short interval keeps detection at about 30s.
+
+### TCP user timeout bounds a statement written to a dead peer
+
+Keepalive does not probe while sent data is unacknowledged, the kernel retransmits for about 15
+min. A statement written to a connection that died moments ago (the pool reuses the most recently
+returned) would hang until the query timeout, which may be minutes for a warehouse workload.
+`tcp_user_timeout` of 30s closes the socket instead, the same bound as keepalive. Linux only, the
+driver ignores it elsewhere.
 
 ### Checkout timeout covers the whole checkout
 
-`checkout_timeout` bounds permit wait, creation and validation together. A connect stalled in auth
-or a validation hung on a half-open socket fails the checkout instead of holding a permit forever.
+`checkout_timeout` bounds permit wait and creation together. A connect stalled in auth fails the
+checkout instead of holding a permit forever.
 
 ### Pool capacity is a cap, connections open lazily
 
 `DbConfig::pool_max_size` (default 50) caps concurrent connections, connections are created on
-checkout, so a sequential caller holds about one. Idle connections are not evicted in the
-background, `max_life_time` is enforced at checkout and release. Validation window, life time and
-checkout timeout stay fixed until a case needs them.
+checkout, so a sequential caller holds about one. Idle time, life time, keepalive and checkout
+timeout stay fixed until a case needs them.
 
 ### One pool per database, caching is the application's
 
