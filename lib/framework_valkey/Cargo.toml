@@ -1,0 +1,15 @@
+[package]
+name = "framework_valkey"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+framework.workspace = true
+socket2 = { workspace = true, features = ["all"] }
+tokio.workspace = true
+
+[lints]
+workspace = true

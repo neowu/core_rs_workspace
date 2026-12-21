@@ -19,6 +19,7 @@ shape. Only the executor (`active_tasks`) is added for the app.
 | kafka `MessageConsumer` | `start_kafka_consumer` | `active_message_handlers` | per consumer, summed |
 | nats `Consumer` / `BatchConsumer` | `start_nats_consumer` / `start_nats_batch_consumer` | `active_message_handlers` | per consumer, summed |
 | postgres `Database` | `add_metrics(db.metrics())` | `active_db_conns` | per pool |
+| valkey `Valkey` | `add_metrics(valkey.metrics())` | `active_valkey_conns` | per pool |
 
 `Metrics::add_stat` is additive: instances that report the same key are summed into one stat of the record,
 e.g. the consumers of an app, or two db pools. So every stat is counted per instance, no crate keeps a

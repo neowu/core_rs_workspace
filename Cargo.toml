@@ -14,6 +14,7 @@ framework_kafka = { path = "lib/framework_kafka" }
 framework_macro = { path = "lib/framework_macro" }
 framework_nats = { path = "lib/framework_nats" }
 framework_postgres = { path = "lib/framework_postgres" }
+framework_valkey = { path = "lib/framework_valkey" }
 log_interface = { path = "app/log_interface" }
 lint = { path = "tool/lint" }
 
@@ -25,6 +26,7 @@ libc = "0"
 proc-macro2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+socket2 = "0"
 syn = "3"
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0"
