@@ -1,7 +1,7 @@
 # End-to-end tests
 
 E2e test crates live under `test/`, one crate per service:
-[http](http.md) · [nats](nats.md) · [kafka](kafka.md) · [postgres](postgres.md) · [clickhouse](clickhouse.md).
+[http](http.md) · [nats](nats.md) · [kafka](kafka.md) · [postgres](postgres.md) · [clickhouse](clickhouse.md) · [valkey](valkey.md).
 `task_test` and [`scheduler_test`](scheduler.md) need no service but start the system, so they are here too. `lint_test` is the one crate with a
 plain `#[test]`, and the rules below do not apply to it: it runs `cargo lint` on the workspace in its
 `assets/` (see [lint](../lint.md)), which builds the nightly probe.

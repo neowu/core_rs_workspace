@@ -2,3 +2,4 @@ clickhouse
 gcloud
 jetstream
 nats
+valkey

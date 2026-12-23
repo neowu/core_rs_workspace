@@ -773,6 +773,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "framework_valkey"
+version = "0.16.0"
+dependencies = [
+ "framework",
+ "socket2",
+ "tokio",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2682,6 +2691,16 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "valkey_test"
+version = "1.0.0"
+dependencies = [
+ "framework",
+ "framework_macro",
+ "framework_valkey",
+ "tokio",
 ]
 
 [[package]]
