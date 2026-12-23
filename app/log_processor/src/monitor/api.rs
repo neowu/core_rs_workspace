@@ -9,18 +9,16 @@ use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::http::StatusCode;
 use framework::json;
-use framework::schedule::JobContext;
 use serde::Deserialize;
 use serde::Deserializer;
 use serde::de::DeserializeOwned;
 
-use crate::AppState;
-use crate::kafka::stat_handler::StatMessage;
 use crate::monitor::Monitor;
 use crate::monitor::api::api_validator::validate_api;
 use crate::monitor::api::message_api_validator::validate_message_api;
 use crate::monitor::api::warnings::ApiWarnings;
 use crate::monitor::stat_message;
+use crate::stat::StatMessage;
 
 mod api_validator;
 mod message_api_validator;
@@ -81,18 +79,19 @@ impl ApiMonitor {
     }
 }
 
-pub(crate) async fn api_monitor_job(state: &AppState, _context: JobContext) -> Result<(), Exception> {
-    let monitor = &state.monitor;
-    let api = monitor.api.as_ref().expect("job is only scheduled with api config");
-    let mut result = Ok(());
-    // one service failing must not stop the others from being checked
-    for service in &api.services {
-        if let Err(err) = api.check(monitor, service).await {
-            monitor.publish_failure(env!("CARGO_PKG_NAME"), service, &err).await?;
-            result = Err(err);
+impl Monitor {
+    pub(crate) async fn check_apis(&self) -> Result<(), Exception> {
+        let api = self.api.as_ref().expect("job is only scheduled with api config");
+        let mut result = Ok(());
+        // one service failing must not stop the others from being checked
+        for service in &api.services {
+            if let Err(err) = api.check(self, service).await {
+                self.publish_failure(env!("CARGO_PKG_NAME"), service, &err).await?;
+                result = Err(err);
+            }
         }
+        result
     }
-    result
 }
 
 fn check_api(previous: &mut HashMap<String, ApiDefinition>, current: ApiDefinition) -> Option<StatMessage> {

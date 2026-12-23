@@ -16,15 +16,13 @@ use framework_postgres::DbConfig;
 use serde::Deserialize;
 
 use crate::job::demo_job;
+use crate::state::AppState;
 
 mod job;
 mod operation;
+mod state;
 pub mod user;
 mod web;
-
-pub(crate) struct AppState {
-    db: Database,
-}
 
 #[allow(unused)]
 #[derive(Debug, Deserialize)]

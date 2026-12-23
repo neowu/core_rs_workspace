@@ -2,18 +2,14 @@ use std::collections::HashMap;
 
 use framework::exception::Exception;
 use framework::log::id_generator;
-use framework::schedule::Scheduler;
 use framework::time::DateTime;
-use framework::time::SignedDuration;
 use framework_kafka::producer::Producer;
 use serde::Deserialize;
 
-use crate::AppState;
-use crate::kafka::stat_handler::STAT_TOPIC;
-use crate::kafka::stat_handler::StatMessage;
 use crate::monitor::api::ApiConfig;
 use crate::monitor::api::ApiMonitor;
-use crate::monitor::api::api_monitor_job;
+use crate::stat::STAT_TOPIC;
+use crate::stat::StatMessage;
 
 mod api;
 
@@ -27,20 +23,13 @@ pub(crate) struct MonitorConfig {
 /// Watches what no java app reports on itself. What a monitor finds is published as stat,
 /// to be stored and alerted like the stat of any other app.
 pub(crate) struct Monitor {
+    pub(crate) api: Option<ApiMonitor>,
     producer: Producer,
-    api: Option<ApiMonitor>,
 }
 
 impl Monitor {
     pub(crate) fn new(config: MonitorConfig, kafka_servers: String) -> Monitor {
         Monitor { producer: Producer::new(kafka_servers), api: config.api.map(ApiMonitor::new) }
-    }
-
-    pub(crate) fn schedule(&self, scheduler: &mut Scheduler<AppState>) {
-        if self.api.is_some() {
-            // apis only change with a deployment, no need to check often
-            scheduler.schedule_fixed_rate("api_monitor_job", api_monitor_job, SignedDuration::from_mins(10));
-        }
     }
 
     async fn publish(&self, message: &StatMessage) -> Result<(), Exception> {

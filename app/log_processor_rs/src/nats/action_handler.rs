@@ -13,8 +13,8 @@ use serde::Serialize;
 use serde::Serializer;
 use serde::ser::SerializeMap as _;
 
-use crate::AppState;
 use crate::nats::Severity;
+use crate::state::AppState;
 
 // the row borrows from the message and its map columns serialize from the message's own ordered pairs,
 // so a batch is inserted without copying a string or building a HashMap per row

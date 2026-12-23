@@ -18,11 +18,11 @@ use serde::Serializer;
 use serde::ser::SerializeMap as _;
 use serde::ser::SerializeSeq as _;
 
-use crate::AppState;
 use crate::alert::Alert;
 use crate::alert::AlertService;
 use crate::alert::Source;
 use crate::alert::severity;
+use crate::state::AppState;
 
 // action log message schema from java core-ng framework
 #[derive(Debug, Deserialize, ApiType, Validate)]

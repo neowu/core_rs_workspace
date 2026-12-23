@@ -9,18 +9,22 @@ use framework::exception::Exception;
 use framework::metrics::Metrics;
 use framework::pool::ResourceGuard;
 use framework::pool::ResourcePool;
-use tokio_postgres::types::FromSqlOwned;
 
 use crate::connection::ConnectionManager;
 use crate::error_code::DB_ERROR;
 
 mod connection;
 pub mod database;
+mod entity;
+mod executor;
 mod field;
 pub mod repository;
 mod transaction;
 pub mod types;
 
+pub use executor::Executor;
+pub use executor::FromRow;
+pub use executor::QueryParam;
 pub use field::Cond;
 pub use field::Field;
 pub use field::Update;
@@ -33,55 +37,18 @@ pub use transaction::Transaction;
 
 #[doc(hidden)]
 pub use crate::connection::Connection;
+#[doc(hidden)]
+pub use crate::entity::Entity;
+#[doc(hidden)]
+pub use crate::entity::Insert;
+#[doc(hidden)]
+pub use crate::entity::InsertWithAutoIncrementId;
 
 pub mod error_code {
     use framework::exception::ErrorCode;
 
     // lint: expect(unused_pub) api for other workspaces
     pub const DB_ERROR: ErrorCode = ErrorCode::new("DB_ERROR");
-}
-
-// a borrowed query param, shaped exactly as tokio_postgres takes them: `&[&(dyn ToSql + Sync)]`.
-// `Send` cannot be added here, a `Vec<&(dyn ToSql + Sync + Send)>` does not coerce to that slice.
-pub type QueryParam = dyn ToSql + Sync;
-
-pub trait FromRow: Sized {
-    fn try_from(row: Row) -> Result<Self, PgError>;
-}
-
-impl<T> FromRow for T
-where
-    T: FromSqlOwned,
-{
-    fn try_from(row: Row) -> Result<T, PgError> {
-        row.try_get(0)
-    }
-}
-
-#[doc(hidden)] // disable auto complete, it's used by framework
-pub trait InsertWithAutoIncrementId {
-    fn __insert_sql() -> &'static str;
-    fn __insert_params(&self) -> Vec<&QueryParam>;
-}
-
-#[doc(hidden)] // disable auto complete, it's used by framework
-pub trait Insert {
-    fn __insert_sql() -> &'static str;
-    fn __insert_ignore_sql() -> &'static str;
-    fn __upsert_sql() -> &'static str;
-    fn __insert_params(&self) -> Vec<&QueryParam>;
-}
-
-#[doc(hidden)] // disable auto complete, it's used by framework
-pub trait Entity {
-    fn __table_name() -> &'static str;
-    fn __select_sql() -> &'static str;
-}
-
-// run statements on `&Database` (one pooled connection per call) or `&mut Transaction` (pinned connection)
-pub trait Executor {
-    #[doc(hidden)]
-    fn __conn(self) -> impl Future<Output = Result<impl DerefMut<Target = Connection> + Send, Exception>> + Send;
 }
 
 impl Executor for &Database {

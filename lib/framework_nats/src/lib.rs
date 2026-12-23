@@ -1,14 +1,9 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_nats::ConnectOptions;
-use async_nats::HeaderMap;
-use async_nats::HeaderName;
 use framework::api::ApiType;
 use framework::console;
 use framework::handler::Handler;
-use framework::log;
 use framework::system;
 use framework::system::Running;
 use framework::system::System;
@@ -21,11 +16,14 @@ use crate::consumer::Message;
 
 pub mod appender;
 pub mod consumer;
+mod header;
 pub mod producer;
+mod subject;
 
 // callers use these through framework_nats, without depending on async-nats directly
 pub use async_nats::Client;
 pub use async_nats::jetstream;
+pub use subject::Subject;
 
 mod error_code {
     use framework::exception::ErrorCode;
@@ -35,26 +33,6 @@ mod error_code {
     pub(crate) const NATS_LONG_CONSUMER_LAG: ErrorCode = ErrorCode::new("NATS_LONG_CONSUMER_LAG");
 }
 
-pub struct Subject<T> {
-    // lint: expect(unused_pub) api for other workspaces
-    pub name: &'static str,
-    _marker: PhantomData<T>,
-}
-
-impl<T> Subject<T> {
-    // lint: expect(unused_pub) api for other workspaces
-    pub const fn new(name: &'static str) -> Subject<T> {
-        Subject { name, _marker: PhantomData }
-    }
-}
-
-// HeaderName, not &str: a &str key is validated and copied into a new HeaderName on every lookup
-const REF_ID: HeaderName = HeaderName::from_static("ref_id");
-const CLIENT: HeaderName = HeaderName::from_static("client");
-
-// a message older than this when its handler starts is a warning, the consumer is falling behind
-const LONG_CONSUMER_LAG_THRESHOLD: Duration = Duration::from_secs(30);
-
 // one connection can be shared by consumers and producers within a process
 pub async fn connect(url: &str) -> Client {
     console!("connect to nats, url={url}");
@@ -63,17 +41,6 @@ pub async fn connect(url: &str) -> Client {
         options = options.name(app);
     }
     async_nats::connect_with_options(url, options).await.expect("failed to connect nats") // fail fast on startup
-}
-
-fn link_context() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    if let Some(app) = system::app() {
-        headers.insert(CLIENT, app);
-    }
-    if let Some(ref_id) = log::current_action_id() {
-        headers.insert(REF_ID, ref_id.as_str());
-    }
-    headers
 }
 
 /// Starts the consumer with its metrics and the subjects of its handlers listed in `GET /_sys/api`.

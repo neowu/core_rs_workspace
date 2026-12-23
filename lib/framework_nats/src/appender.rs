@@ -12,7 +12,7 @@ use framework::json::to_json;
 use framework::system;
 use serde::Serialize;
 
-use crate::Subject;
+use crate::subject::Subject;
 
 pub const ACTION_SUBJECT: Subject<ActionMessage> = Subject::new("log.action");
 pub const METRICS_SUBJECT: Subject<MetricsMessage> = Subject::new("log.metrics");

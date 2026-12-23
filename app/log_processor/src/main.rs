@@ -25,17 +25,21 @@ use serde::Deserialize;
 use crate::alert::AlertConfig;
 use crate::alert::AlertService;
 use crate::job::archive_to_gcs_job;
+use crate::job::schedule_monitors;
 use crate::kafka::action_log_handler::action_log_message_handler;
 use crate::kafka::event_handler::event_message_handler;
-use crate::kafka::stat_handler::STAT_TOPIC;
 use crate::kafka::stat_handler::stat_message_handler;
 use crate::monitor::Monitor;
 use crate::monitor::MonitorConfig;
+use crate::stat::STAT_TOPIC;
+use crate::state::AppState;
 
 mod alert;
 mod job;
 mod kafka;
 mod monitor;
+mod stat;
+mod state;
 
 #[derive(Debug, Deserialize)]
 struct AppConfig {
@@ -48,12 +52,6 @@ struct ClickhouseConfig {
     url: String,
     user: String,
     password: EnvString,
-}
-
-pub(crate) struct AppState {
-    clickhouse: ClickHouse,
-    alert_service: AlertService,
-    monitor: Monitor,
 }
 
 #[tokio::main]
@@ -78,7 +76,7 @@ async fn main() -> Result<(), Exception> {
     // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
     // which clickhouse partitions by
     scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
-    state.monitor.schedule(&mut scheduler);
+    schedule_monitors(&state.monitor, &mut scheduler);
     system.start_scheduler(scheduler, Arc::clone(&state));
 
     let mut consumer = MessageConsumer::new(

@@ -49,13 +49,14 @@ handler. One batch becomes one ClickHouse insert.
 | Path                          | Responsibility                                                                |
 | ----------------------------- | ----------------------------------------------------------------------------- |
 | `src/main.rs`                 | config, startup wiring, JetStream + ClickHouse schema init, graceful shutdown |
+| `src/state.rs`                | `AppState` shared by consumers and jobs                                       |
 | `src/nats.rs`                 | ClickHouse `Enum8` severity and its mapping from `framework::log::Severity`   |
 | `src/nats/action_handler.rs`  | `ActionMessage` batch → `action_rs` + `trace_rs` rows                         |
 | `src/nats/metrics_handler.rs` | `MetricsMessage` batch → `metrics_rs` rows                                    |
 | `src/alert.rs`                | alert config, channel routing, throttling state and message formatting       |
 | `src/alert/slack.rs`          | `chat.postMessage` client                                                     |
-| `src/job.rs`                  | daily `action_rs` archive to GCS                                              |
-| `src/monitor.rs`              | monitor config, job scheduling, publishing what monitors find as metrics      |
+| `src/job.rs`                  | scheduled jobs: daily `action_rs` archive to GCS, the configured monitors     |
+| `src/monitor.rs`              | monitor config, publishing what monitors find as metrics                      |
 | `src/monitor/kube.rs`         | pod failure check, kube api client (in-cluster service account) and pod model |
 | `src/monitor/es.rs`           | Elasticsearch node stats, high usage check, node stats api client and model   |
 | `src/monitor/nats.rs`         | NATS server stats and high usage check                                        |
@@ -261,7 +262,7 @@ infrastructure no app reports on. More monitors are expected, they all follow th
 - If a monitor itself fails (target down, no permission), the job publishes an ERROR `FAILED_TO_COLLECT`
   with the exception as `info.stack_trace`. The service logs to console only, so its failed job action
   would never alert.
-- A monitor is scheduled only when configured (§9), `Monitor::schedule` adds the jobs.
+- A monitor is scheduled only when configured (§9), `job::schedule_monitors` adds the jobs.
 - Every replica runs the jobs, so more than one replica publishes everything more than once; the alert
   throttling absorbs it only when one replica consumes the metrics (§7.3).
 

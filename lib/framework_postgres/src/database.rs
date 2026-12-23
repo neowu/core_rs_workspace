@@ -4,10 +4,10 @@ use framework::log;
 use framework::span;
 use framework::stats;
 
-use crate::Executor;
-use crate::FromRow;
-use crate::QueryParam;
 use crate::error_code::DB_ERROR;
+use crate::executor::Executor;
+use crate::executor::FromRow;
+use crate::executor::QueryParam;
 
 pub async fn execute(database: impl Executor, statement: &str, params: &[&QueryParam]) -> Result<u64, Exception> {
     let _span = span!("db");

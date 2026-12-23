@@ -16,9 +16,9 @@ use framework::stats;
 use framework::system;
 use serde::Serialize;
 
-use crate::CLIENT;
-use crate::REF_ID;
-use crate::Topic;
+use crate::header::CLIENT;
+use crate::header::REF_ID;
+use crate::topic::Topic;
 
 pub struct Producer {
     producer: KafkaProducer<Vec<u8>, Vec<u8>>,

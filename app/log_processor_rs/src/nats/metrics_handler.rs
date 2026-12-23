@@ -10,8 +10,8 @@ use framework_clickhouse::types::Map;
 use framework_nats::consumer::Message;
 use serde::Serialize;
 
-use crate::AppState;
 use crate::nats::Severity;
+use crate::state::AppState;
 
 // borrows from the message, same as ActionRow
 #[derive(Row, Serialize)]

@@ -28,14 +28,13 @@ use http_test_server::info::ServerInfo;
 use serde_json::json;
 
 use crate::args::Args;
+use crate::args::ID;
 use crate::args::Scenario;
 use crate::stats::Recorder;
 use crate::stats::Summary;
 
 mod args;
 mod stats;
-
-const ID: i64 = 7;
 
 /// Sent with every scenario request, what a browser behind a gateway sends: the framework's `client`
 /// and `ref-id` plus a desktop Safari navigation, so the server's header logging does real work.

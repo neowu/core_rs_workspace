@@ -28,15 +28,18 @@ use serde::Deserialize;
 use crate::alert::AlertConfig;
 use crate::alert::AlertService;
 use crate::job::archive_to_gcs_job;
+use crate::job::schedule_monitors;
 use crate::monitor::Monitor;
 use crate::monitor::MonitorConfig;
 use crate::nats::action_handler::action_message_handler;
 use crate::nats::metrics_handler::metrics_message_handler;
+use crate::state::AppState;
 
 mod alert;
 mod job;
 mod monitor;
 mod nats;
+mod state;
 
 #[derive(Debug, Deserialize)]
 struct AppConfig {
@@ -49,12 +52,6 @@ struct ClickhouseConfig {
     url: String,
     user: String,
     password: EnvString,
-}
-
-pub(crate) struct AppState {
-    clickhouse: ClickHouse,
-    alert_service: AlertService,
-    monitor: Monitor,
 }
 
 #[tokio::main]
@@ -85,7 +82,7 @@ async fn main() -> Result<(), Exception> {
     // 8:00am UTC leaves 8 hours for actions to finish: an action's timestamp is its start time,
     // which clickhouse partitions by
     scheduler.schedule_daily("archive_to_gcs_job", archive_to_gcs_job, Time::new(8, 0, 0));
-    state.monitor.schedule(&mut scheduler);
+    schedule_monitors(&state.monitor, &mut scheduler);
     system.start_scheduler(scheduler, Arc::clone(&state));
 
     // one batch per consumer becomes one clickhouse insert, so favor larger batches over latency

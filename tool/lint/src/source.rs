@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use toml_edit::Document;
 
-use super::LintConfig;
 use super::closure;
 use super::comment;
+use super::config::LintConfig;
 use super::diagnostic::Diagnostic;
 use super::diagnostic::Finding;
 use super::e2e_test;

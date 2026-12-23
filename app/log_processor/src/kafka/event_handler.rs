@@ -10,13 +10,13 @@ use framework_macro::Enum8;
 use log_interface::EventMessage;
 use serde::Serialize;
 
-use crate::AppState;
 use crate::alert::Alert;
 use crate::alert::AlertService;
 use crate::alert::Source;
 use crate::alert::severity;
 use crate::kafka::OptionMap;
 use crate::kafka::Stats;
+use crate::state::AppState;
 
 pub(crate) async fn event_message_handler(
     state: &AppState,

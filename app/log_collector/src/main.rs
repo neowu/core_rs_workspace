@@ -5,13 +5,15 @@ use framework::load_config;
 use framework::system::System;
 use framework::web::server::HttpServer;
 use framework::web::server::HttpServerConfig;
-use framework_kafka::Topic;
 use framework_kafka::producer::Producer;
 use framework_nats::appender::NatsAppender;
 use log_interface::EVENT_TOPIC;
-use log_interface::EventMessage;
 use serde::Deserialize;
 
+use crate::state::AppState;
+use crate::state::Topics;
+
+mod state;
 mod web;
 
 mod error_code {
@@ -24,15 +26,6 @@ mod error_code {
 struct AppConfig {
     nats_appender_url: String,
     kafka_servers: String,
-}
-
-pub(crate) struct AppState {
-    topics: Topics,
-    producer: Producer,
-}
-
-struct Topics {
-    event: Topic<EventMessage>,
 }
 
 #[tokio::main]

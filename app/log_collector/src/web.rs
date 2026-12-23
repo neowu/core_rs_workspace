@@ -24,8 +24,8 @@ use log_interface::EventMessage;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::AppState;
 use crate::error_code::INVALID_EVENT;
+use crate::state::AppState;
 
 pub(super) fn routes(state: Arc<AppState>) -> Router {
     Router::state(state)

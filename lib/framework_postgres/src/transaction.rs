@@ -7,10 +7,10 @@ use framework::pool::ResourceGuard;
 use framework::span;
 use framework::warn;
 
-use crate::Executor;
 use crate::connection::Connection;
 use crate::connection::ConnectionManager;
 use crate::error_code::DB_ERROR;
+use crate::executor::Executor;
 
 // rollback if dropped without commit/rollback, e.g. returned early by `?`
 pub struct Transaction<'a> {

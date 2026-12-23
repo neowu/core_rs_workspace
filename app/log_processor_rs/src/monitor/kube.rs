@@ -17,14 +17,12 @@ use framework::http::RetryConfig;
 use framework::http::StatusCode;
 use framework::http::header;
 use framework::json;
-use framework::schedule::JobContext;
 use framework::system;
 use framework::time::DateTime;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::fs::read_to_string;
 
-use crate::AppState;
 use crate::monitor::Monitor;
 use crate::monitor::metrics_message;
 
@@ -66,14 +64,15 @@ impl KubeMonitor {
     }
 }
 
-pub(crate) async fn kube_monitor_job(state: &AppState, _context: JobContext) -> Result<(), Exception> {
-    let monitor = &state.monitor;
-    let kube = monitor.kube.as_ref().expect("job is only scheduled with kube config");
+impl Monitor {
+    pub(crate) async fn check_kube(&self) -> Result<(), Exception> {
+        let kube = self.kube.as_ref().expect("job is only scheduled with kube config");
 
-    let Err(err) = kube.check_pods(monitor).await else { return Ok(()) };
-    let host = system::host().expect("system is created before the job runs");
-    monitor.publish_failure(env!("CARGO_PKG_NAME"), host, &err).await?;
-    Err(err)
+        let Err(err) = kube.check_pods(self).await else { return Ok(()) };
+        let host = system::host().expect("system is created before the job runs");
+        self.publish_failure(env!("CARGO_PKG_NAME"), host, &err).await?;
+        Err(err)
+    }
 }
 
 /// Returns the error message if the pod is in a failure state.

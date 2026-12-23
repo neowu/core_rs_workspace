@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use async_nats::HeaderName;
 use async_nats::HeaderValue;
 use async_nats::jetstream;
@@ -11,7 +13,6 @@ use framework::validate::Validator;
 use framework::warn;
 use serde::de::DeserializeOwned;
 
-use crate::LONG_CONSUMER_LAG_THRESHOLD;
 use crate::error_code::NATS_INVALID_MESSAGE;
 use crate::error_code::NATS_LONG_CONSUMER_LAG;
 
@@ -29,6 +30,9 @@ pub struct Message<T> {
     pub subject: String,
     pub payload: T,
 }
+
+// a message older than this when its handler starts is a warning, the consumer is falling behind
+const LONG_CONSUMER_LAG_THRESHOLD: Duration = Duration::from_secs(30);
 
 // the framework bounds in-flight messages itself, the server must not throttle below that.
 const UNLIMITED: i64 = -1;

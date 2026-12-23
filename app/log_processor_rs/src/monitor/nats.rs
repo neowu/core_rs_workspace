@@ -7,11 +7,9 @@ use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::http::StatusCode;
 use framework::json;
-use framework::schedule::JobContext;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::AppState;
 use crate::monitor::Monitor;
 use crate::monitor::add_stat;
 use crate::monitor::check_high_usage;
@@ -67,19 +65,20 @@ impl NatsMonitor {
     }
 }
 
-pub(crate) async fn nats_monitor_job(state: &AppState, _context: JobContext) -> Result<(), Exception> {
-    let monitor = &state.monitor;
-    let mut result = Ok(());
-    // one server failing must not stop the others from being collected
-    for nats in &monitor.nats {
-        for url in &nats.urls {
-            if let Err(err) = nats.collect(monitor, url).await {
-                monitor.publish_failure(&nats.app, host(url), &err).await?;
-                result = Err(err);
+impl Monitor {
+    pub(crate) async fn collect_nats(&self) -> Result<(), Exception> {
+        let mut result = Ok(());
+        // one server failing must not stop the others from being collected
+        for nats in &self.nats {
+            for url in &nats.urls {
+                if let Err(err) = nats.collect(self, url).await {
+                    self.publish_failure(&nats.app, host(url), &err).await?;
+                    result = Err(err);
+                }
             }
         }
+        result
     }
-    result
 }
 
 // the host of the monitoring url, e.g. nats-0.nats of http://nats-0.nats:8222, identifies the server:

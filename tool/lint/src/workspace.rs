@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Command;
 
 use serde::Deserialize;
 use toml_edit::Document;
@@ -107,8 +108,7 @@ pub(super) fn load() -> Result<Workspace, Box<dyn Error>> {
     let runner_dir =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("cargo lint must be started by `cargo run`")?);
     let runner_manifest = runner_dir.join("Cargo.toml");
-    let output =
-        super::cargo().args(["metadata", "--no-deps", "--format-version", "1"]).current_dir(&runner_dir).output()?;
+    let output = cargo().args(["metadata", "--no-deps", "--format-version", "1"]).current_dir(&runner_dir).output()?;
     if !output.status.success() {
         return Err(format!("cargo metadata failed:\n{}", String::from_utf8_lossy(&output.stderr)).into());
     }
@@ -129,4 +129,9 @@ pub(super) fn load() -> Result<Workspace, Box<dyn Error>> {
     }
     members.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(Workspace { root, target_directory: metadata.target_directory, manifest, members })
+}
+
+/// Read at runtime, since a library compiled from a git checkout cannot rely on its own build environment.
+pub(super) fn cargo() -> Command {
+    Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
 }

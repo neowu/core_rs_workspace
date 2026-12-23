@@ -3,6 +3,9 @@ use std::process::exit;
 use std::thread::available_parallelism;
 use std::time::Duration;
 
+/// The row every get and select asks for, so a db scenario must seed at least this many.
+pub(crate) const ID: i64 = 7;
+
 const USAGE: &str = "\
 usage: http_test_client [options]
 
@@ -138,8 +141,8 @@ impl Args {
         }
 
         // db_select reads the fixed id, it must be among the seeded rows
-        if args.scenario.is_db() && args.rows < crate::ID {
-            fail::<()>(&format!("rows must be at least {}", crate::ID));
+        if args.scenario.is_db() && args.rows < ID {
+            fail::<()>(&format!("rows must be at least {}", ID));
         }
 
         args

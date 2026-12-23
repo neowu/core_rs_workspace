@@ -6,8 +6,11 @@ use std::path::Path;
 use std::process::Command;
 use std::process::ExitCode;
 
+use crate::workspace::cargo;
+
 mod closure;
 mod comment;
+mod config;
 mod diagnostic;
 mod e2e_test;
 mod error_code;
@@ -25,27 +28,9 @@ mod test_module;
 mod workspace;
 mod workspace_dependencies;
 
+pub use config::LintConfig;
+
 const USAGE: &str = "Usage: cargo lint [--custom-only]";
-
-pub struct LintConfig {
-    /// Maximum lines per Rust source file, not counting top-level `#[cfg(test)]` items.
-    pub max_file_lines: usize,
-    /// Maximum levels of `if`, `match` and loops nested in a function.
-    pub max_nesting: usize,
-    /// Member directories, relative to the workspace root, of the e2e test crates: only they have dev-dependencies
-    /// and `#[e2e_test]` tests.
-    pub e2e_tests: Vec<&'static str>,
-    /// Maximum lines of a comment.
-    pub max_comment_lines: usize,
-    /// Maximum lines of code in a closure or `async` block.
-    pub max_closure_lines: usize,
-}
-
-impl Default for LintConfig {
-    fn default() -> Self {
-        Self { max_file_lines: 500, max_nesting: 3, e2e_tests: Vec::new(), max_comment_lines: 2, max_closure_lines: 50 }
-    }
-}
 
 /// Entry point for the workspace's lint binary, which must be started by `cargo run` from a workspace member,
 /// e.g. through the alias `lint = "run --quiet -p xtask -- lint"`.
@@ -66,11 +51,6 @@ pub fn run(config: &LintConfig) -> Result<ExitCode, Box<dyn Error>> {
         }
     }
     lint(config, custom_only)
-}
-
-/// Read at runtime, since a library compiled from a git checkout cannot rely on its own build environment.
-fn cargo() -> Command {
-    Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
 }
 
 fn lint(config: &LintConfig, custom_only: bool) -> Result<ExitCode, Box<dyn Error>> {

@@ -358,8 +358,8 @@ and lowers it as they are moved.
 ## Probe
 
 `unused_dependency`, `unused_pub`, `excess_visibility`, `field_write`, `wildcard_match`, `misplaced_item`,
-`module_cycle`, `direct_import`, `foreign_reexport` and `track_caller_fn_value` read what the compiler resolved, not
-names, so two items of the same name are never confused. They run in two phases:
+`module_cycle`, `crate_root_use`, `direct_import`, `foreign_reexport` and `track_caller_fn_value` read what the
+compiler resolved, not names, so two items of the same name are never confused. They run in two phases:
 
 1. **Facts.** `tool/probe` is a rustc driver, built with the latest nightly (its
    `rust-toolchain.toml` names the unpinned `nightly` channel), which that toolchain's `cargo check --workspace --all-targets`
@@ -609,19 +609,46 @@ one is cut.
 Exception: `// lint: expect(module_cycle)` directly above a use leaves it out of the graph.
 It covers the uses on that line, and is not needed unless one of them is part of a circle.
 
+## Crate root
+
+| Rule | Requirement |
+| --- | --- |
+| `crate_root_use` | No module of a crate uses an item the crate root defines. |
+
+The root declares and wires every module, so a module that uses an item of the root closes a circle, and
+`module_cycle` does not see it: uses between a module and its descendants do not count. An application state in
+`main.rs` hides that the state holds a service whose module takes the state. In a module of its own, `state`, the
+same uses are between siblings and are checked.
+
+- An item is judged by where it is defined, so what the root only re-exports is free. A type or trait is reported
+  once, with the uses of its fields, variants and methods.
+- Imports alone are not uses, and neither is what tests do.
+- Only the crate root is held to this. A module below it may own a type its children implement.
+
+There is no exception: the item moves to the module that owns the concept, or to one of its own, and the root
+re-exports what is the crate's API.
+
 ## Direct imports
 
 | Rule | Requirement |
 | --- | --- |
-| `direct_import` | A private named import within a crate takes the item from its defining module whenever the defining path is accessible. |
+| `direct_import` | Inside a module, a private import names an item where it is defined; from outside, by the module's re-export. |
 
-Check visibility from the importing module through every ancestor of the definition. If any part
-is inaccessible, any accessible re-export is fine. For example, if `order` re-exports `domain::Order`
-from a private child, `order::service` imports `super::domain::Order` and a sibling of `order` can
-import `crate::order::Order`.
+A re-export is the way into the module that holds it, and is not for the module's own use. So where the import
+stands decides the path, not what happens to be visible: if a module around the definition, but not around the
+import, re-exports the item to there, the import takes a re-export, else the defining module. For example, if
+`order` re-exports `domain::Order`, `order::service` imports `super::domain::Order` and a sibling of `order`
+imports `crate::order::Order`, also when `domain` is open. `excess_visibility` then closes `domain`.
+
+If several modules around the definition re-export the item, any of them will do. One the import cannot see does
+not count. The crate root is around every import, so its re-exports are for other crates.
 
 Each name in a group is checked separately. A local `as` alias is fine. Tests, glob imports, macros,
-generated imports and explicit re-exports are outside this rule.
+generated imports, explicit re-exports and paths written outside a `use` are outside this rule.
+
+Only the configuration compiled is seen, so modules that differ by platform or feature share one name, with
+`#[path]` when they are files (`#[cfg(unix)] #[path = "sys/unix.rs"] mod os;`). The direct path is then the
+same in each. There is no exception.
 
 ## Foreign re-exports
 

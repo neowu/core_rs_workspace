@@ -29,9 +29,6 @@ use serde::de::DeserializeOwned;
 use tokio::time;
 use tokio_util::sync::CancellationToken;
 
-use crate::CLIENT;
-use crate::REF_ID;
-use crate::Subject;
 use crate::consumer::Message;
 use crate::consumer::UNLIMITED;
 use crate::consumer::check_lag;
@@ -39,6 +36,9 @@ use crate::consumer::decode;
 use crate::consumer::header;
 use crate::consumer::timestamp;
 use crate::error_code::NATS_ACK_FAILED;
+use crate::header::CLIENT;
+use crate::header::REF_ID;
+use crate::subject::Subject;
 
 #[derive(Clone, Copy)]
 pub struct BatchConsumerConfig {

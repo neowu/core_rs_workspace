@@ -8,7 +8,7 @@ use framework_postgres::repository;
 use framework_postgres::types::Timestamp;
 use uuid::Uuid;
 
-use crate::AppState;
+use crate::state::AppState;
 use crate::user::CreateUserRequest;
 use crate::user::GetUserByNameRequest;
 use crate::user::GetUserResponse;

@@ -47,6 +47,7 @@ use rustc_span::ExpnKind;
 use rustc_span::FileName;
 use rustc_span::MacroKind;
 use rustc_span::Span;
+use rustc_span::Symbol;
 use rustc_span::sym;
 
 fn main() -> ExitCode {
@@ -201,6 +202,8 @@ struct Detail {
     column: usize,
     /// For an item of this crate: its name and the module that owns it.
     target: Option<(String, String)>,
+    /// For a field, variant, or method of this crate, the key of the type or trait it is part of.
+    whole: Option<String>,
 }
 
 impl Place {
@@ -226,6 +229,9 @@ impl Place {
         }
         if let Some((name, module)) = &detail.target {
             write!(json, ",\"name\":{},\"to_module\":{}", quote(name), quote(module)).expect("write to string");
+        }
+        if let Some(whole) = &detail.whole {
+            write!(json, ",\"whole\":{}", quote(whole)).expect("write to string");
         }
         json.push('}');
         json
@@ -408,6 +414,26 @@ impl<'tcx> Collector<'tcx> {
         }
     }
 
+    /// The type or trait a field, variant, or item of a trait or impl is part of, if the same module owns it.
+    fn whole(&self, def_id: DefId) -> Option<DefId> {
+        let tcx = self.tcx;
+        let parent = tcx.parent(def_id);
+        let whole = match tcx.def_kind(def_id) {
+            DefKind::Variant => parent,
+            DefKind::Field if tcx.def_kind(parent) == DefKind::Variant => tcx.parent(parent),
+            DefKind::Field => parent,
+            DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy if tcx.def_kind(parent) == DefKind::Trait => {
+                parent
+            }
+            DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy => {
+                tcx.type_of(parent).instantiate_identity().skip_normalization().ty_adt_def()?.did()
+            }
+            _ => return None,
+        };
+        let module = |id: DefId| id.as_local().map(|id| tcx.parent_module_from_def_id(id));
+        (module(whole)? == module(def_id)?).then_some(whole)
+    }
+
     fn add(&mut self, def_id: DefId, span: Span, hir_id: HirId, member: bool, kind: &'static str) {
         let tcx = self.tcx;
         let def_kind = tcx.def_kind(def_id);
@@ -456,7 +482,8 @@ impl<'tcx> Collector<'tcx> {
             from: self.context.from.clone(),
             interface: if self.context.in_body { None } else { self.context.interface.clone() },
         };
-        self.uses.entry(place).or_insert(Detail { column, target });
+        let whole = if target.is_some() { self.whole(def_id).and_then(|whole| self.key(whole)) } else { None };
+        self.uses.entry(place).or_insert(Detail { column, target, whole });
     }
 
     fn import(&mut self, tree: &hir::UseTree<'tcx>, from: DefId, mut parent: Option<DefId>) {
@@ -496,24 +523,43 @@ impl<'tcx> Collector<'tcx> {
             if !id.is_local() || matches!(kind, DefKind::Ctor(..) | DefKind::Macro(..)) || id.is_crate_root() {
                 continue;
             }
-            let mut current = id;
-            let mut accessible = true;
-            while !current.is_crate_root() {
-                if !tcx.visibility(current).is_accessible_from(from, tcx) {
-                    accessible = false;
-                    break;
-                }
-                current = tcx.parent(current);
-                if !matches!(tcx.def_kind(current), DefKind::Mod | DefKind::Enum) {
-                    accessible = false;
-                    break;
-                }
-            }
+            let Some(reexports) = self.reexports_outside(id, from) else { continue };
+            let reexports: Vec<String> = reexports.iter().map(|path| quote(path)).collect();
             self.imports.push(format!(
-                "{{\"file\":{},\"line\":{line},\"column\":{column},\"path\":{},\"direct\":{},\"accessible\":{accessible}}}",
-                quote(&file), quote(&self.module(id)), tcx.parent(id) == parent && tcx.item_name(id) == last.ident.name,
+                "{{\"file\":{},\"line\":{line},\"column\":{column},\"path\":{},\"named\":{},\"reexports\":[{}]}}",
+                quote(&file),
+                quote(&self.module(id)),
+                quote(&self.child(parent, last.ident.name)),
+                reexports.join(",")
             ));
         }
+    }
+
+    /// The paths by which the modules around a definition hand it on to `from`, which is not in them; the outermost
+    /// is last. Nothing for an item inside a body.
+    fn reexports_outside(&self, id: DefId, from: DefId) -> Option<Vec<String>> {
+        let tcx = self.tcx;
+        let mut paths = Vec::new();
+        let mut module = tcx.parent(id);
+        loop {
+            if !matches!(tcx.def_kind(module), DefKind::Mod | DefKind::Enum) {
+                return None;
+            }
+            // the crate root is around every import
+            let Some(around) = tcx.opt_parent(module) else { return Some(paths) };
+            if module != tcx.parent(id) && !tcx.is_descendant_of(from, module) {
+                let children = tcx.module_children_local(module.expect_local()).iter();
+                let handed = children.filter(|child| child.res.opt_def_id() == Some(id));
+                let visible = handed.filter(|child| child.vis.is_accessible_from(from, tcx));
+                paths.extend(visible.map(|child| self.child(module, child.ident.name)));
+            }
+            module = around;
+        }
+    }
+
+    fn child(&self, module: DefId, name: Symbol) -> String {
+        let module = self.module(module);
+        if module.is_empty() { name.to_string() } else { format!("{module}::{name}") }
     }
 
     /// A `use` that is not private, with each thing it names: the module that owns it for one of this crate, else

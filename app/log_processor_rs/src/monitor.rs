@@ -7,24 +7,18 @@ use framework::exception::Severity;
 use framework::http::HttpClient;
 use framework::http::HttpClientConfig;
 use framework::log::id_generator;
-use framework::schedule::Scheduler;
 use framework::time::DateTime;
-use framework::time::SignedDuration;
 use framework_nats::Client;
 use framework_nats::appender::METRICS_SUBJECT;
 use framework_nats::producer::Producer;
 use serde::Deserialize;
 
-use crate::AppState;
 use crate::monitor::es::EsConfig;
 use crate::monitor::es::EsMonitor;
-use crate::monitor::es::es_monitor_job;
 use crate::monitor::kube::KubeConfig;
 use crate::monitor::kube::KubeMonitor;
-use crate::monitor::kube::kube_monitor_job;
 use crate::monitor::nats::NatsConfig;
 use crate::monitor::nats::NatsMonitor;
-use crate::monitor::nats::nats_monitor_job;
 
 mod es;
 mod kube;
@@ -49,9 +43,9 @@ pub(crate) struct Monitor {
     producer: Producer,
     // shared by es and nats monitors, kube has its own for the cluster ca cert
     http_client: HttpClient,
-    kube: Option<KubeMonitor>,
-    es: Vec<EsMonitor>,
-    nats: Vec<NatsMonitor>,
+    pub(crate) kube: Option<KubeMonitor>,
+    pub(crate) es: Vec<EsMonitor>,
+    pub(crate) nats: Vec<NatsMonitor>,
 }
 
 impl Monitor {
@@ -62,18 +56,6 @@ impl Monitor {
             kube: config.kube.map(KubeMonitor::new),
             es: config.es.into_iter().map(|(app, config)| EsMonitor::new(app, config)).collect(),
             nats: config.nats.into_iter().map(|(app, config)| NatsMonitor::new(app, config)).collect(),
-        }
-    }
-
-    pub(crate) fn schedule(&self, scheduler: &mut Scheduler<AppState>) {
-        if self.kube.is_some() {
-            scheduler.schedule_fixed_rate("kube_monitor_job", kube_monitor_job, SignedDuration::from_secs(30));
-        }
-        if !self.es.is_empty() {
-            scheduler.schedule_fixed_rate("es_monitor_job", es_monitor_job, SignedDuration::from_secs(10));
-        }
-        if !self.nats.is_empty() {
-            scheduler.schedule_fixed_rate("nats_monitor_job", nats_monitor_job, SignedDuration::from_secs(10));
         }
     }
 

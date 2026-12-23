@@ -1,6 +1,7 @@
 use std::fmt::Debug;
 
 use async_nats::Client;
+use async_nats::HeaderMap;
 use async_nats::jetstream;
 use async_nats::jetstream::Context;
 use async_nats::jetstream::context::PublishAckFuture;
@@ -10,10 +11,12 @@ use framework::json::to_json;
 use framework::log;
 use framework::span;
 use framework::stats;
+use framework::system;
 use serde::Serialize;
 
-use crate::Subject;
-use crate::link_context;
+use crate::header::CLIENT;
+use crate::header::REF_ID;
+use crate::subject::Subject;
 
 pub struct Producer {
     context: Context,
@@ -39,4 +42,15 @@ impl Producer {
         stats!(nats_write_messages = 1, nats_write_bytes = len);
         Ok(ack)
     }
+}
+
+fn link_context() -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if let Some(app) = system::app() {
+        headers.insert(CLIENT, app);
+    }
+    if let Some(ref_id) = log::current_action_id() {
+        headers.insert(REF_ID, ref_id.as_str());
+    }
+    headers
 }

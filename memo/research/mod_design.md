@@ -83,12 +83,11 @@ pub(crate) use service::OrderService;
 ```
 
 The re-exported items must themselves permit that visibility. The `direct_import`
-rule uses Rust visibility to decide which path to require. It needs no separate
-classification of modules as components. Inside
-`order::service`, use `super::domain::Order`. Outside the `order` subtree, the private
-`domain` module blocks that path, so `crate::order::Order` is fine. If several
-re-exports are accessible there, the rule accepts any of them. This keeps the internal dependency visible while letting
-the feature reorganize its implementation. At the crate root, use `pub use`
+rule decides the path by where the import stands. Inside `order`, `order::service`
+uses `super::domain::Order`. Outside it, `crate::order::Order` is the way in, even
+if `domain` is open. If several modules re-export the item, the rule accepts any of
+them. This keeps the internal dependency visible while letting the feature
+reorganize its implementation. At the crate root, use `pub use`
 to select the API for other crates. Follow `foreign_reexport` when choosing
 which module can expose an item.
 
@@ -124,6 +123,8 @@ Two decisions still require review.
 2. An ancestor and descendant have no pair of diverging path segments.
    The lint accepts `a → parent::dispatch → b → a` because the only sibling
    edge is `b → a`. Moving a call into the parent can hide a real cycle.
+   At the crate root `crate_root_use` rules this out, since no module may use
+   what the root defines. Below it the call still needs review.
 
 Keep parent wiring short. If a child needs the parent to invoke a sibling,
 try returning the outcome to the parent and letting the parent decide what

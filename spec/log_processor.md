@@ -82,7 +82,7 @@ with the one of the previous run of the same `app` when its `version` (hash of t
 Differences from core-ng: changes are listed in definition order where core-ng had hash order, a type
 referring to itself is handled, and `Map<K, List<V>>` is printed with its closing bracket.
 
-The definitions, validators and job are the `monitor::api` module
+The definitions and validators are the `monitor::api` module
 ([`src/monitor/api.rs`](../app/log_processor/src/monitor/api.rs)). The validator tests are unit tests of
 their modules and read the api definitions of the core-ng monitor tests from
 [`tests/assets/`](../app/log_processor/tests/assets) (`app` and `version` added).

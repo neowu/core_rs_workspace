@@ -44,12 +44,14 @@ use tokio::time;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::CLIENT;
-use crate::LONG_CONSUMER_LAG_THRESHOLD;
-use crate::REF_ID;
-use crate::Topic;
 use crate::error_code::KAFKA_INVALID_MESSAGE;
 use crate::error_code::KAFKA_LONG_CONSUMER_LAG;
+use crate::header::CLIENT;
+use crate::header::REF_ID;
+use crate::topic::Topic;
+
+// a message older than this when its handler starts is a warning, the consumer is falling behind
+const LONG_CONSUMER_LAG_THRESHOLD: Duration = Duration::from_secs(30);
 
 // decoded message handed to call-site handlers; the framework works with the raw record.
 pub struct Message<T> {

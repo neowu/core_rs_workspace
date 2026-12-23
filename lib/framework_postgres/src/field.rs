@@ -5,7 +5,7 @@ use framework::exception::Exception;
 use framework::write_str;
 use tokio_postgres::types::ToSql;
 
-use crate::QueryParam;
+use crate::executor::QueryParam;
 
 pub struct Field<E, V> {
     column: &'static str,

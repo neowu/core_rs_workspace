@@ -9,10 +9,8 @@ use framework::http::HttpRequest;
 use framework::http::Method;
 use framework::http::StatusCode;
 use framework::json;
-use framework::schedule::JobContext;
 use serde::Deserialize;
 
-use crate::AppState;
 use crate::monitor::Monitor;
 use crate::monitor::add_stat;
 use crate::monitor::check_high_usage;
@@ -66,17 +64,18 @@ impl EsMonitor {
     }
 }
 
-pub(crate) async fn es_monitor_job(state: &AppState, _context: JobContext) -> Result<(), Exception> {
-    let monitor = &state.monitor;
-    let mut result = Ok(());
-    // one cluster failing must not stop the others from being collected
-    for es in &monitor.es {
-        if let Err(err) = es.collect(monitor).await {
-            monitor.publish_failure(&es.app, &es.url, &err).await?;
-            result = Err(err);
+impl Monitor {
+    pub(crate) async fn collect_es(&self) -> Result<(), Exception> {
+        let mut result = Ok(());
+        // one cluster failing must not stop the others from being collected
+        for es in &self.es {
+            if let Err(err) = es.collect(self).await {
+                self.publish_failure(&es.app, &es.url, &err).await?;
+                result = Err(err);
+            }
         }
+        result
     }
-    result
 }
 
 fn collect(app: &str, node: &Node, thresholds: &Thresholds) -> MetricsMessage {

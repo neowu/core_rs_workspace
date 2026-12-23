@@ -31,6 +31,7 @@ mod import;
 mod marker;
 mod misplaced;
 mod reexport;
+mod root;
 mod track_caller;
 mod visibility;
 mod wildcard;
@@ -119,16 +120,22 @@ struct Use {
     name: Option<String>,
     /// For an item of the same crate, the module that owns it.
     to_module: Option<String>,
+    /// For a field, variant, or item of a trait or impl, the key of its type or trait, if the same module owns that.
+    whole: Option<String>,
 }
 
+/// An item of the same crate named by a private `use`.
 #[derive(Deserialize)]
 struct Import {
     file: String,
     line: usize,
     column: usize,
+    /// The item, by the module that defines it.
     path: String,
-    direct: bool,
-    accessible: bool,
+    /// The item, by the module it is imported from.
+    named: String,
+    /// The item, by each module around the definition but not the `use` that re-exports it to there, outermost last.
+    reexports: Vec<String>,
 }
 
 /// A `use` that is not private, and one thing it names. The position is of the last name of its path.
@@ -246,6 +253,7 @@ pub(super) fn check(workspace: &Workspace, e2e_tests: &[&str]) -> Result<Vec<Dia
     diagnostics.extend(visibility::check(&units, &sources, e2e_tests));
     diagnostics.extend(field::check(&units, &sources));
     diagnostics.extend(cycle::check(&units, &sources));
+    diagnostics.extend(root::check(&units, &sources));
     diagnostics.extend(wildcard::check(&units, &sources));
     diagnostics.extend(misplaced::check(&units, &sources));
     diagnostics.extend(import::check(&units, &sources));
