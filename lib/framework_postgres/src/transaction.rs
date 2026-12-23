@@ -7,8 +7,8 @@ use framework::pool::ResourceGuard;
 use framework::span;
 use framework::warn;
 
-use crate::Connection;
 use crate::Executor;
+use crate::connection::Connection;
 use crate::connection::ConnectionManager;
 use crate::error_code::DB_ERROR;
 

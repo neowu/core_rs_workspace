@@ -16,10 +16,10 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::exception;
 use crate::exception::Exception;
-use crate::time::Date;
-use crate::time::Offset;
-use crate::time::SignedDuration;
-use crate::time::Time;
+use crate::time::date::Date;
+use crate::time::duration::SignedDuration;
+use crate::time::offset::Offset;
+use crate::time::time::Time;
 
 /// Timestamp in UTC, the type every app should use to store and transfer a point in time.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

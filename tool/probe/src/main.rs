@@ -115,6 +115,7 @@ fn write_facts(tcx: TyCtxt<'_>, out: &Path, root: PathBuf, externs: &[(String, S
         context: Context::default(),
         defs: Vec::new(),
         uses: BTreeMap::new(),
+        imports: Vec::new(),
         reexports: Vec::new(),
         caller_values: Vec::new(),
     };
@@ -135,6 +136,8 @@ fn write_facts(tcx: TyCtxt<'_>, out: &Path, root: PathBuf, externs: &[(String, S
     json.push_str("],\"uses\":[");
     let uses: Vec<String> = collector.uses.iter().map(|(place, detail)| place.json(detail)).collect();
     json.push_str(&uses.join(","));
+    json.push_str("],\"imports\":[");
+    json.push_str(&collector.imports.join(","));
     json.push_str("],\"reexports\":[");
     json.push_str(&collector.reexports.join(","));
     json.push_str("],\"caller_values\":[");
@@ -261,6 +264,7 @@ struct Collector<'tcx> {
     context: Context,
     defs: Vec<String>,
     uses: BTreeMap<Place, Detail>,
+    imports: Vec<String>,
     reexports: Vec<String>,
     caller_values: Vec<String>,
 }
@@ -455,6 +459,63 @@ impl<'tcx> Collector<'tcx> {
         self.uses.entry(place).or_insert(Detail { column, target });
     }
 
+    fn import(&mut self, tree: &hir::UseTree<'tcx>, from: DefId, mut parent: Option<DefId>) {
+        let tcx = self.tcx;
+        let mut prefix = tree.prefix.segments;
+        if let hir::UseKind::Single(_) = tree.kind {
+            prefix = prefix.split_last().expect("a named import has a name").1;
+        }
+        // rustc can leave `super` unresolved, including in the prefix of a grouped import.
+        for segment in prefix {
+            match segment.ident.as_str() {
+                "super" => parent = tcx.opt_parent(parent.unwrap_or(from)),
+                "self" => parent = Some(from),
+                "crate" => parent = Some(CRATE_DEF_ID.to_def_id()),
+                _ => {
+                    if let Res::Def(_, id) = segment.res {
+                        parent = Some(id);
+                    }
+                }
+            }
+        }
+        if let hir::UseKind::Nested { items } = tree.kind {
+            for (child, ..) in items {
+                self.import(child, from, parent);
+            }
+            return;
+        }
+        let hir::UseKind::Single(_) = tree.kind else { return };
+        let Some(last) = tree.prefix.segments.last() else { return };
+        if last.ident.span.from_expansion() || matches!(last.ident.as_str(), "self" | "super" | "crate") {
+            return;
+        }
+        let parent = parent.unwrap_or(CRATE_DEF_ID.to_def_id());
+        let Some((file, line, column)) = self.position(last.ident.span) else { return };
+        for res in tree.prefix.res.present_items() {
+            let Res::Def(kind, id) = res else { continue };
+            if !id.is_local() || matches!(kind, DefKind::Ctor(..) | DefKind::Macro(..)) || id.is_crate_root() {
+                continue;
+            }
+            let mut current = id;
+            let mut accessible = true;
+            while !current.is_crate_root() {
+                if !tcx.visibility(current).is_accessible_from(from, tcx) {
+                    accessible = false;
+                    break;
+                }
+                current = tcx.parent(current);
+                if !matches!(tcx.def_kind(current), DefKind::Mod | DefKind::Enum) {
+                    accessible = false;
+                    break;
+                }
+            }
+            self.imports.push(format!(
+                "{{\"file\":{},\"line\":{line},\"column\":{column},\"path\":{},\"direct\":{},\"accessible\":{accessible}}}",
+                quote(&file), quote(&self.module(id)), tcx.parent(id) == parent && tcx.item_name(id) == last.ident.name,
+            ));
+        }
+    }
+
     /// A `use` that is not private, with each thing it names: the module that owns it for one of this crate, else
     /// its crate, and whether that is of the workspace. Unlike uses, what is outside the workspace is recorded too.
     fn reexport(&mut self, item: &hir::Item<'tcx>, tree: &hir::UseTree<'tcx>) {
@@ -610,7 +671,11 @@ impl<'tcx> Visitor<'tcx> for Collector<'tcx> {
             _ => None,
         };
         if let hir::ItemKind::Use(tree) = &item.kind {
-            self.reexport(item, tree);
+            if !self.test && item.vis_span.is_empty() {
+                self.import(tree, self.tcx.parent_module_from_def_id(def_id).to_def_id(), None);
+            } else {
+                self.reexport(item, tree);
+            }
         }
         self.nested(|this| {
             this.context.in_use = matches!(item.kind, hir::ItemKind::Use(..));

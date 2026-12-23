@@ -27,6 +27,7 @@ use super::workspace::Workspace;
 mod cycle;
 mod dependency;
 mod field;
+mod import;
 mod marker;
 mod misplaced;
 mod reexport;
@@ -56,6 +57,7 @@ struct Unit {
     test: bool,
     defs: Vec<Def>,
     uses: Vec<Use>,
+    imports: Vec<Import>,
     reexports: Vec<Reexport>,
     caller_values: Vec<CallerValue>,
     externs: Vec<Extern>,
@@ -117,6 +119,16 @@ struct Use {
     name: Option<String>,
     /// For an item of the same crate, the module that owns it.
     to_module: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Import {
+    file: String,
+    line: usize,
+    column: usize,
+    path: String,
+    direct: bool,
+    accessible: bool,
 }
 
 /// A `use` that is not private, and one thing it names. The position is of the last name of its path.
@@ -236,6 +248,7 @@ pub(super) fn check(workspace: &Workspace, e2e_tests: &[&str]) -> Result<Vec<Dia
     diagnostics.extend(cycle::check(&units, &sources));
     diagnostics.extend(wildcard::check(&units, &sources));
     diagnostics.extend(misplaced::check(&units, &sources));
+    diagnostics.extend(import::check(&units, &sources));
     diagnostics.extend(reexport::check(&units, &sources));
     diagnostics.extend(track_caller::check(&units, &sources));
     diagnostics.extend(marker::check(&units, &sources));

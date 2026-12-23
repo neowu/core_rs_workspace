@@ -358,7 +358,7 @@ and lowers it as they are moved.
 ## Probe
 
 `unused_dependency`, `unused_pub`, `excess_visibility`, `field_write`, `wildcard_match`, `misplaced_item`,
-`module_cycle`, `foreign_reexport` and `track_caller_fn_value` read what the compiler resolved, not
+`module_cycle`, `direct_import`, `foreign_reexport` and `track_caller_fn_value` read what the compiler resolved, not
 names, so two items of the same name are never confused. They run in two phases:
 
 1. **Facts.** `tool/probe` is a rustc driver, built with the latest nightly (its
@@ -608,6 +608,20 @@ one is cut.
 
 Exception: `// lint: expect(module_cycle)` directly above a use leaves it out of the graph.
 It covers the uses on that line, and is not needed unless one of them is part of a circle.
+
+## Direct imports
+
+| Rule | Requirement |
+| --- | --- |
+| `direct_import` | A private named import within a crate takes the item from its defining module whenever the defining path is accessible. |
+
+Check visibility from the importing module through every ancestor of the definition. If any part
+is inaccessible, any accessible re-export is fine. For example, if `order` re-exports `domain::Order`
+from a private child, `order::service` imports `super::domain::Order` and a sibling of `order` can
+import `crate::order::Order`.
+
+Each name in a group is checked separately. A local `as` alias is fine. Tests, glob imports, macros,
+generated imports and explicit re-exports are outside this rule.
 
 ## Foreign re-exports
 

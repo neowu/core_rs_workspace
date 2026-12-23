@@ -29,6 +29,8 @@ fn reports_what_the_compiler_resolved() {
         diagnostics,
         [
             "dev_dependency app/Cargo.toml:11:11 `support` is a dev-dependency of `app`, which is not an e2e test crate; move the tests that need it to one",
+            "direct_import reexport/src/own.rs:10:17 import `crate::own::inner::Kept` directly from its defining module",
+            "direct_import reexport/src/own.rs:11:21 import `crate::own::inner::Kept` directly from its defining module",
             "excess_visibility app/src/main.rs:125:8 `pub` function `idle` is not used outside its module; remove `pub`",
             "excess_visibility visibility/src/a.rs:8:15 `pub(super)` function `three` is not used outside its module; remove `pub(super)`",
             "field_write app/src/main.rs:47:13 `add` changes `count`, `total` of `Counter` in 2 places (also line 48); move that into a method of `Counter`",

@@ -6,11 +6,11 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::appender::ActionMessage;
+use crate::appender::ContextValues;
 use crate::exception::ErrorCode;
 use crate::exception::Exception;
 use crate::exception::Severity;
 use crate::log::APP_INFO;
-use crate::log::ContextValues;
 use crate::log::id_generator::Id;
 use crate::log::mask::mask_logs;
 use crate::string::StringExt as _;
