@@ -12,9 +12,10 @@ use crate::diagnostic::Rule;
 const CRATE_ROOT_USE: Rule = Rule {
     name: "crate_root_use",
     help: &[
-        "the crate root is above every module, so a module that uses an item it defines closes a circle",
+        "the crate root is short wiring above every module, so a module that uses an item it defines closes a circle",
         "`module_cycle` cannot see. Move the item to the module that owns the concept, or to one of its own such as",
-        "`state`; the root re-exports what is the crate's API. There is no exception.",
+        "`state`. If it is orchestration, return the outcome to the root instead of calling back into it. The root",
+        "re-exports what is the crate's API. There is no exception.",
     ],
 };
 

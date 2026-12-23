@@ -12,8 +12,10 @@ use super::test_module::cfg_test;
 const FILE_TOO_LONG: Rule = Rule {
     name: "file_too_long",
     help: &[
-        "split the file into modules. The top-level `#[cfg(test)] mod tests` is not counted, so unit tests",
-        "stay inline. There is no exception.",
+        "split the file by responsibility, into modules named after what they own, not `utils` or `part2`, and keep",
+        "closely related types together. A large type can stay in the parent with its private state, while children",
+        "implement parts of it in separate `impl` blocks. The top-level `#[cfg(test)] mod tests` is not counted, so",
+        "unit tests stay inline. There is no exception.",
     ],
 };
 

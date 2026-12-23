@@ -12,8 +12,15 @@ use crate::diagnostic::Rule;
 const MODULE_CYCLE: Rule = Rule {
     name: "module_cycle",
     help: &[
-        "sibling modules do not use each other in a circle. Cut the use the warning points at: move the item",
-        "to the module that uses it, or move what both need into a module both can use. To keep a use, put",
+        "sibling modules do not use each other in a circle: dependencies point toward the more fundamental concept,",
+        "e.g. `web -> service -> domain`. The warning points at the use with the fewest mentions, which may not be",
+        "the wrong one; cut the use that points the wrong way, by why it is there:",
+        "- the item is in the wrong module: move it to the concept that owns it, or to its only user",
+        "- both need an independent concept: extract a sibling named after it, not a `utils`",
+        "- the modules are one inseparable concept: merge them",
+        "- one step starts the next: return the outcome, and let a caller above both run the next step",
+        "- a lower layer must call up while it runs: take a callback, or define a trait the upper layer implements",
+        "Calling the sibling through a function of the parent only hides the circle. To keep a use, put",
         "`// lint: expect(module_cycle) <reason>` directly above its line.",
     ],
 };

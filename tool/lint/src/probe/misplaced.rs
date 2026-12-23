@@ -18,7 +18,7 @@ const MISPLACED_ITEM: Rule = Rule {
     name: "misplaced_item",
     help: &[
         "a function, constant or static used by only one other module, needing nothing private to its own,",
-        "moves to that module and becomes private there. If it is grouped here on purpose, put",
+        "moves to that module and becomes private there. If it is part of the concept its module owns, it stays: put",
         "`// lint: expect(misplaced_item) <reason>` directly above it.",
     ],
 };
