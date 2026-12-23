@@ -1,0 +1,3 @@
+# the workspace breaks rules on purpose, and cargo's own warnings must not fail it before `cargo lint` reports
+[build]
+warnings = "allow"

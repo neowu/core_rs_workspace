@@ -345,8 +345,6 @@ fn toolchain_cargo(channel: &str) -> Command {
     for name in ["RUSTUP_TOOLCHAIN", "CARGO", "RUSTC", "RUSTDOC"] {
         command.env_remove(name);
     }
-    // the probe caps rustc's warnings, not cargo's own, which `build.warnings = "deny"` would fail on
-    command.env("CARGO_BUILD_WARNINGS", "allow");
     command
 }
 
