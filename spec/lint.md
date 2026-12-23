@@ -379,7 +379,7 @@ dependency, and builds it on first use. The toolchain is not installed automatic
 error names the `rustup` command, which CI runs as a step. The nightly is not pinned: the
 latest one is assumed everywhere, and when it breaks the probe, the probe is fixed, since
 only linting is affected. Workspaces using `lint` from git update it when that happens. Warnings are capped while
-probing, since the workspace is linted on its own toolchain.
+probing, cargo's own included whatever `build.warnings` says, since the workspace is linted on its own toolchain.
 
 Everything is kept under `target/probe/<hash of the probe source>/`: the probe binary,
 a check cache of its own so stable artifacts are untouched, and the facts. Cargo skips
