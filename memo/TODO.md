@@ -5,6 +5,7 @@
 
 # web
 - support session / cookies, mask the session cookie and `set-cookie` by name in `MASKED_KEYS`
+- log on client timeout / reset , maybe only result and no need trace
 
 # nats
 - add request/reply style api, Subject<Request, Response>?
