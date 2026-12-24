@@ -45,6 +45,10 @@ A partial reply is parsed again from the start after the next read, there is no 
 state. Replies of the supported commands are one value; revisit for commands returning large
 arrays.
 
+`framework_valkey::pipelined` is a prototype of the other choice, linux only and not for apps yet: a few shared
+connections, on io_uring, epoll or Tokio. Design, measurements and what is missing:
+[`valkey_io_uring.md`](../memo/research/valkey_io_uring.md).
+
 ### Keys are `&str`, values are bytes
 
 Values are binary safe `&[u8]` in and `Vec<u8>` out, the caller owns the encoding (json, text,

@@ -54,7 +54,6 @@ impl Value {
 }
 
 // a command is an array of blob strings
-// lint: expect(misplaced_item) the wire format stays in one module
 pub(crate) fn encode(buf: &mut Vec<u8>, args: &[&[u8]]) {
     write!(buf, "*{}\r\n", args.len()).expect("write to Vec never fails");
     for arg in args {

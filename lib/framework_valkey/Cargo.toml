@@ -11,5 +11,9 @@ framework.workspace = true
 socket2 = { workspace = true, features = ["all"] }
 tokio.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+io-uring = "0"
+libc.workspace = true
+
 [lints]
 workspace = true

@@ -16,6 +16,9 @@ use crate::error_code::VALKEY_ERROR;
 use crate::resp::Value;
 
 mod connection;
+// lint: expect(unused_pub) prototype, api for other workspaces
+#[cfg(target_os = "linux")]
+pub mod pipelined;
 mod resp;
 
 pub mod error_code {

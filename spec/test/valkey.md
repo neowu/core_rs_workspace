@@ -12,6 +12,11 @@ Start `valkey`, then run `cargo test -p valkey_test`. Code: [`test/valkey_test`]
   `VALKEY_ERROR` and the server message as source.
 - Idle connection: the server closes a connection idle for 1s, the next call drops it at checkout
   and runs on a new one.
+- Pipelined prototype, each on io_uring, epoll and Tokio: the key cases with a 20MB value, 200 concurrent
+  callers that each get their own replies, callers that give up mid reply, auth, and a connection the
+  server closed while idle.
+- Pipelined failure, against a server the test plays: refused, silent (timeout), closed mid command, a
+  reply nobody waits for. A dropped client ends its io thread.
 
 The container sets the 1s idle `timeout` and the `tester` user, see
 [`docker/valkey/start_container.sh`](../../docker/valkey/start_container.sh). Tests against a live
