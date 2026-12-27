@@ -776,7 +776,10 @@ dependencies = [
 name = "framework_valkey"
 version = "0.16.0"
 dependencies = [
+ "bytes",
  "framework",
+ "serde",
+ "serde_json",
  "socket2",
  "tokio",
 ]
@@ -2700,6 +2703,7 @@ dependencies = [
  "framework",
  "framework_macro",
  "framework_valkey",
+ "serde",
  "tokio",
 ]
 

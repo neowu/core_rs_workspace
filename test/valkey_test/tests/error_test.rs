@@ -22,14 +22,14 @@ async fn error() -> Result<(), Exception> {
         pool_max_size: 1,
         ..ValkeyConfig::default()
     });
-    valkey.set("error_test:value", b"text", None).await?;
+    valkey.set("error_test:value", "text", None).await?;
     let error = valkey.increase("error_test:value", 1).await.unwrap_err();
     assert_eq!(error.code, Some(error_code::VALKEY_ERROR));
     assert_eq!(
         error.message,
         "failed to call valkey, url=valkey://valkey.test:6379, error=ERR value is not an integer or out of range"
     );
-    assert_eq!(valkey.get("error_test:value").await?, Some(b"text".to_vec()));
+    assert_eq!(valkey.get("error_test:value").await?.as_deref(), Some("text"));
     assert!(valkey.delete("error_test:value").await?);
 
     Ok(())

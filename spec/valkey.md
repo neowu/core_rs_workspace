@@ -1,6 +1,7 @@
 # Valkey design
 
-Code: [`framework_valkey/src/lib.rs`](../lib/framework_valkey/src/lib.rs),
+Code: [`framework_valkey/src/client.rs`](../lib/framework_valkey/src/client.rs),
+[`framework_valkey/src/cache.rs`](../lib/framework_valkey/src/cache.rs),
 [`framework_valkey/src/connection.rs`](../lib/framework_valkey/src/connection.rs),
 [`framework_valkey/src/resp.rs`](../lib/framework_valkey/src/resp.rs),
 [`framework/src/pool.rs`](../lib/framework/src/pool.rs) · siblings: [`postgres.md`](postgres.md)
@@ -41,14 +42,26 @@ need a reader task per connection and matching replies to callers, the pool give
 concurrency with plain code. Pipelining (write N, read N on one checkout) fits this model and is
 not added yet.
 
-A partial reply is parsed again from the start after the next read, there is no incremental parser
-state. Replies of the supported commands are one value; revisit for commands returning large
-arrays.
+### Keys and values are utf-8 strings
 
-### Keys are `&str`, values are bytes
+Apps only store text (json, text, number), so the api is `&str` in and `ValkeyString` out, which
+derefs to `&str`. Every string of a reply is validated once when it is read, one that is not utf-8
+fails the call. Values are never logged, only the key and expiration.
 
-Values are binary safe `&[u8]` in and `Vec<u8>` out, the caller owns the encoding (json, text,
-number). Values are never logged, only the key and expiration.
+### Values are not copied
+
+- Write: only the RESP framing is written to the connection's buffer. The args are sent from where
+  they are with a vectored write, so a large value is neither copied nor left in the buffer.
+- Read: `ValkeyString` is a slice of the buffer the reply was read into. The buffer is reused by the
+  next command if the string is dropped by then, as `Cache` does, so a small read allocates no
+  buffer; otherwise the connection takes a new one. Trade off: a small string held for long keeps its 4KB
+  buffer alive, convert it to `String`.
+- A value not fully in the buffer yet gets an allocation of its exact size and the rest is read
+  right into it. Only its part already in the buffer (one read, about 4KB) is copied, and a pooled
+  connection never holds on to the memory of its largest value.
+
+Returning `String` was rejected, it needs a copy of every value. Borrowing from the connection was
+rejected too, the caller would hold a pooled connection while using the value.
 
 ### A connection without a complete reply is discarded
 
@@ -82,10 +95,31 @@ lazily. `Valkey` is not `Clone`, as `Database`.
 ### Errors carry `VALKEY_ERROR` and the url
 
 Connect, checkout, io, timeout, protocol and error replies have code `VALKEY_ERROR` and name the
-`url`; an error reply adds the server's message.
+`url`; an error reply adds the server's message, the others have the cause as source.
 
 ### Logs and stats
 
 Each call is a `valkey` span (`valkey_count`, `valkey_elapsed`) and adds `valkey_read_keys` (keys
 found) or `valkey_write_keys` (keys set or deleted). `valkey.metrics()` reports `active_valkey_conns`,
 see [`metrics.md`](metrics.md).
+
+## Cache
+
+`Cache<T>` keeps values of one type as json under `{name}:{key}` with one expiration: `get` with a
+loader, `put` and `evict`. As core-ng `Cache`, without the local store: only valkey, so there is no
+store abstraction and nothing to keep in sync between instances.
+
+- It holds no client, each call takes `&Valkey`, as `Topic` with `Producer`. The app state owns the
+  client and its caches side by side, no `Arc` is needed, and caches share one pool. Whether the
+  caches have a dedicated client is the app's choice. Trade off: with two clients the compiler does
+  not tell when the wrong one is passed.
+- The loader is a future, polled only on a miss. Its error is returned and nothing is cached.
+- A value is validated (`Validator`) after it is read, not when it is written: the loader is
+  trusted, what is in valkey can be older than the type or its rules. One that fails to deserialize
+  or validate is a miss, logged as warning `INVALID_CACHE_DATA`, and overwritten by the loaded value.
+- The cache is complementary: a failure of valkey is logged as warning `CACHE_STORE_FAILED` and never
+  fails the caller. `get` runs the loader and does not put the value back, which would likely wait
+  for the same timeout. A failed `evict` leaves the old value until it expires, so the expiration
+  bounds how stale a value can be.
+- Concurrent misses of one key each run the loader, there is no lock per key.
+- Each `get` adds `cache_hits` or `cache_misses`, on top of the stats of the `valkey` span.

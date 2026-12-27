@@ -1,13 +1,13 @@
-use std::io;
 use std::io::ErrorKind;
+use std::io::IoSlice;
 use std::time::Duration;
 
+use bytes::BytesMut;
 use framework::exception;
 use framework::exception::Exception;
 use framework::pool::ResourceManager;
 use socket2::SockRef;
 use socket2::TcpKeepalive;
-use tokio::io::AsyncReadExt as _;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
 use tokio::time::timeout;
@@ -18,8 +18,8 @@ use crate::resp::Value;
 
 pub(crate) struct Connection {
     stream: TcpStream,
-    read_buf: Vec<u8>,
-    write_buf: Vec<u8>,
+    read_buf: BytesMut,
+    write_buf: String,
     timeout: Duration,
     // set until the reply is fully read, the connection is discarded at release instead of returned to the pool
     broken: bool,
@@ -27,12 +27,14 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
-    pub(crate) async fn execute(&mut self, args: &[&[u8]]) -> Result<Value, Exception> {
+    pub(crate) async fn execute(&mut self, args: &[&str]) -> Result<Value, Exception> {
         // stays broken on io error, timeout, or when this future is dropped by caller (e.g. outer timeout or
         // select!), the reply is still on the way and would be read as the reply of the next command
         self.broken = true;
         let value = match timeout(self.timeout, self.round_trip(args)).await {
-            Ok(result) => result?,
+            Ok(result) => result.map_err(|err| {
+                exception!(code = VALKEY_ERROR, source = err, "failed to call valkey, url={}", self.url)
+            })?,
             Err(_elapsed) => return Err(exception!(code = VALKEY_ERROR, "command timed out, url={}", self.url)),
         };
         self.broken = false;
@@ -44,40 +46,25 @@ impl Connection {
         Ok(value)
     }
 
-    async fn round_trip(&mut self, args: &[&[u8]]) -> Result<Value, Exception> {
-        self.write_buf.clear();
-        resp::encode(&mut self.write_buf, args);
-        self.stream.write_all(&self.write_buf).await.map_err(|err| self.io_error(err))?;
-
-        self.read_buf.clear();
-        loop {
-            // read_buf only fills the spare capacity
-            self.read_buf.reserve(4096);
-            let read = self.stream.read_buf(&mut self.read_buf).await.map_err(|err| self.io_error(err))?;
-            if read == 0 {
-                return Err(exception!(code = VALKEY_ERROR, "connection closed by server, url={}", self.url));
-            }
-            // a partial reply is parsed again from the start after the next read, replies are small
-            if let Some((value, len)) = resp::parse(&self.read_buf)? {
-                if len != self.read_buf.len() {
-                    return Err(exception!(code = VALKEY_ERROR, "unexpected data after reply, url={}", self.url));
-                }
-                return Ok(value);
-            }
+    async fn round_trip(&mut self, args: &[&str]) -> Result<Value, Exception> {
+        let mut slices = resp::encode(&mut self.write_buf, args);
+        let mut remaining = slices.as_mut_slice();
+        while !remaining.is_empty() {
+            let written = self.stream.write_vectored(remaining).await?;
+            IoSlice::advance_slices(&mut remaining, written);
         }
-    }
 
-    #[track_caller]
-    fn io_error(&self, err: io::Error) -> Exception {
-        exception!(code = VALKEY_ERROR, source = err, "failed to call valkey, url={}", self.url)
+        let value = resp::read(&mut self.stream, &mut self.read_buf).await?;
+        if !self.read_buf.is_empty() {
+            return Err(exception!(code = VALKEY_ERROR, "unexpected data after reply"));
+        }
+        Ok(value)
     }
 }
 
 pub(crate) struct ConnectionManager {
     pub(crate) host: String,
     pub(crate) port: u16,
-    pub(crate) user: String,
-    pub(crate) password: String,
     pub(crate) client: &'static str,
     pub(crate) timeout: Duration,
     pub(crate) url: &'static str,
@@ -105,19 +92,16 @@ impl ResourceManager for ConnectionManager {
 
         let mut connection = Connection {
             stream,
-            read_buf: Vec::new(),
-            write_buf: Vec::new(),
+            read_buf: BytesMut::new(),
+            write_buf: String::new(),
             timeout: self.timeout,
             broken: false,
             url: self.url,
         };
 
-        let mut hello: Vec<&[u8]> = Vec::from([b"HELLO".as_slice(), b"3"]);
-        if !self.password.is_empty() {
-            hello.extend([b"AUTH", self.user.as_bytes(), self.password.as_bytes()]);
-        }
+        let mut hello = Vec::from(["HELLO", "3"]);
         if !self.client.is_empty() {
-            hello.extend([b"SETNAME", self.client.as_bytes()]);
+            hello.extend(["SETNAME", self.client]);
         }
         connection.execute(&hello).await?;
 
