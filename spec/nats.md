@@ -69,6 +69,11 @@ batch plus permits for `Consumer`, one batch for `BatchConsumer`), and the serve
 `BatchConsumer` batch at 1000 and made it wait out `batch_max_wait` under backlog. Consumers are
 created with create-or-update, so an existing durable picks this up on restart.
 
+### A batch frees its raw messages before the handler runs
+
+A slow handler, e.g. a ClickHouse insert, holds only the decoded messages, not the json next to them.
+`BatchConsumer` keeps the latest raw message, which the ack needs.
+
 ### One active `BatchConsumer` instance per durable
 
 `BatchConsumer` acks a batch with one ack under `AckPolicy::All`, which also acks every lower

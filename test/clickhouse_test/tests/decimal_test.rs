@@ -1,15 +1,12 @@
 use clickhouse_test::client;
-use clickhouse_test::flush;
 use framework::exception::Exception;
 use framework_clickhouse::ClickHouse;
-use framework_clickhouse::clickhouse;
-use framework_clickhouse::clickhouse::Row;
 use framework_clickhouse::types::Decimal64;
 use framework_macro::e2e_test;
 use serde::Deserialize;
 use serde::Serialize;
 
-#[derive(Row, Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 struct DecimalEntity {
     id: String,
     decimal: Decimal64<6>,
@@ -41,7 +38,6 @@ async fn decimal() -> Result<(), Exception> {
         DecimalEntity { id: "2".to_owned(), decimal: Decimal64::from_f64(-0.000_001) },
     ];
     clickhouse.insert("decimal_entity", &entities).await?;
-    flush(&clickhouse).await?;
 
     let entity = clickhouse
         .select_one::<DecimalEntity>("SELECT ?fields FROM decimal_entity WHERE id = ?", &[&"1"])
@@ -58,6 +54,16 @@ async fn decimal() -> Result<(), Exception> {
         .unwrap();
     assert_eq!(decimal, "12.345678");
 
+    // a param binds as the decimal value, not as the raw scaled integer
+    let entity = clickhouse
+        .select_one::<DecimalEntity>(
+            "SELECT ?fields FROM decimal_entity WHERE decimal = ? AND decimal > ?",
+            &[&entities[0].decimal, &entities[1].decimal],
+        )
+        .await?
+        .unwrap();
+    assert_eq!(entity, entities[0]);
+
     let entity = clickhouse
         .select_one::<DecimalEntity>("SELECT ?fields FROM decimal_entity WHERE id = ?", &[&"2"])
         .await?
@@ -69,6 +75,18 @@ async fn decimal() -> Result<(), Exception> {
         .await?
         .unwrap();
     assert_eq!(decimal, "-0.000001");
+
+    // aggregates return a 128 bit decimal and a Float64, sql converts them to a supported type
+    let (sum, avg, count) = clickhouse
+        .select_one::<(Decimal64<6>, Decimal64<6>, i64)>(
+            "SELECT toDecimal64(sum(decimal), 6), toDecimal64(avg(decimal), 6), count() FROM decimal_entity",
+            &[],
+        )
+        .await?
+        .unwrap();
+    assert_eq!(sum, Decimal64::from_f64(12.345_677));
+    assert_eq!(avg, Decimal64::from_f64(6.172_838));
+    assert_eq!(count, 2);
 
     Ok(())
 }

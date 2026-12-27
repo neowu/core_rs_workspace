@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::net::ToSocketAddrs as _;
-use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
@@ -14,9 +13,9 @@ use crate::warn;
 
 // always resolves via dns first, only falls back to the last resolved addrs when dns fails,
 // e.g. GKE dns briefly drops service records and the cloud run resolver caches NXDOMAIN for the SOA ttl (300s)
-#[derive(Clone, Default)]
-pub struct FallbackDnsResolver {
-    resolved: Arc<Mutex<HashMap<String, DnsRecord>>>,
+#[derive(Default)]
+pub(super) struct FallbackDnsResolver {
+    resolved: Mutex<HashMap<String, DnsRecord>>,
 }
 
 struct DnsRecord {
@@ -28,7 +27,7 @@ const TTL: Duration = Duration::from_hours(1);
 
 impl FallbackDnsResolver {
     // port is 0, the http client replaces it with the port of the url, same as getaddrinfo resolver of hyper
-    pub async fn lookup(&self, host: &str) -> Result<Vec<SocketAddr>, io::Error> {
+    pub(super) async fn lookup(&self, host: &str) -> Result<Vec<SocketAddr>, io::Error> {
         let name = host.to_owned();
         let result = task::spawn_blocking(move || (name.as_str(), 0).to_socket_addrs().map(Iterator::collect))
             .await

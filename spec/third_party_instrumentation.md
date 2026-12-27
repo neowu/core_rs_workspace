@@ -12,7 +12,7 @@ measured **~8% of server cpu per request** on the http benchmark. `hyper` and `h
 their own `tracing` features off.
 
 Because features are additive, the same switch also compiles out the `tracing` in other workspace
-dependencies, e.g. `async-nats` (`framework_nats`) and `clickhouse` (`framework_clickhouse`).
+dependencies, e.g. `async-nats` (`framework_nats`).
 
 `framework` depends on `tracing` and `log` for one reason, to turn on their compile time max level:
 

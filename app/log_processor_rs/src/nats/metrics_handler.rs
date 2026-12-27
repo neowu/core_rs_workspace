@@ -2,11 +2,8 @@ use std::borrow::Cow;
 
 use framework::appender::MetricsMessage;
 use framework::exception::Exception;
+use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
-use framework_clickhouse::clickhouse;
-use framework_clickhouse::clickhouse::Row;
-use framework_clickhouse::types::DateTime64;
-use framework_clickhouse::types::Map;
 use framework_nats::consumer::Message;
 use serde::Serialize;
 
@@ -14,17 +11,18 @@ use crate::nats::Severity;
 use crate::state::AppState;
 
 // borrows from the message, same as ActionRow
-#[derive(Row, Serialize)]
+#[derive(Serialize)]
 struct MetricsRow<'a> {
-    timestamp: DateTime64,
+    timestamp: DateTime,
     id: &'a str,
     app: &'a str,
     host: &'a str,
     severity: Severity,
     error_code: Option<&'a str>,
     error_message: Option<&'a str>,
-    stats: Map<'a, Cow<'static, str>, u64>,
-    info: Map<'a, Cow<'static, str>, String>,
+    // ordered pairs are written the same as a map
+    stats: &'a [(Cow<'static, str>, u64)],
+    info: &'a [(Cow<'static, str>, String)],
 }
 
 pub(crate) async fn metrics_message_handler(
@@ -47,14 +45,14 @@ async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<Metri
 
 fn to_metrics_row(payload: &MetricsMessage) -> MetricsRow<'_> {
     MetricsRow {
-        timestamp: payload.timestamp.into(),
+        timestamp: payload.timestamp,
         id: &payload.id,
         app: &payload.app,
         host: &payload.host,
         severity: payload.severity.into(),
         error_code: payload.error_code.as_deref(),
         error_message: payload.error_message.as_deref(),
-        stats: Map(&payload.stats),
-        info: Map(&payload.info),
+        stats: &payload.stats,
+        info: &payload.info,
     }
 }

@@ -29,6 +29,7 @@ use crate::exception;
 use crate::exception::Exception;
 use crate::http::connection::Connection;
 use crate::http::connection::handshake;
+use crate::http::dns::FallbackDnsResolver;
 use crate::http::error_code::HTTP_REQUEST_FAILED;
 use crate::log;
 use crate::span;
@@ -40,7 +41,6 @@ mod dns;
 mod sse;
 mod tls;
 
-pub use dns::FallbackDnsResolver;
 pub use http::HeaderMap;
 pub use http::HeaderName;
 pub use http::HeaderValue;
@@ -63,14 +63,14 @@ pub mod error_code {
 }
 
 pub const APPLICATION_JSON: HeaderValue = HeaderValue::from_static("application/json");
-// lint: expect(unused_pub) api for other workspaces
 pub const TEXT_PLAIN: HeaderValue = HeaderValue::from_static("text/plain; charset=utf-8");
 // lint: expect(unused_pub) api for other workspaces
 pub const TEXT_HTML: HeaderValue = HeaderValue::from_static("text/html; charset=utf-8");
 // lint: expect(unused_pub) api for other workspaces
 pub const TEXT_EVENT_STREAM: HeaderValue = HeaderValue::from_static("text/event-stream");
+// a request body of this type is binary, it is not written to the action log
+pub const APPLICATION_OCTET_STREAM: HeaderValue = HeaderValue::from_static("application/octet-stream");
 
-const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 // bound sockets kept after a burst of concurrent http1 requests
 const POOL_MAX_IDLE_PER_ORIGIN: usize = 32;
 // detect peers silently dropped by lb/nat, same as reqwest default
@@ -81,6 +81,7 @@ pub struct HttpClient {
     resolver: Option<FallbackDnsResolver>,
     prefer_http2: bool,
     timeout: Duration,
+    pool_idle_timeout: Duration,
     retry: RetryConfig,
     // key = scheme://host:port
     pool: Mutex<HashMap<String, Vec<IdleConnection>>>,
@@ -97,6 +98,8 @@ pub struct HttpClientConfig {
     // only trust these certs instead of platform roots
     pub accept_certs: Option<Vec<CertificateDer<'static>>>,
     pub timeout: Duration,
+    // must be shorter than the keep alive timeout of the server, otherwise a request can hit a closing connection
+    pub pool_idle_timeout: Duration,
     pub retry: RetryConfig,
     // h2c for http, https always negotiates via alpn
     pub prefer_http2: bool,
@@ -111,6 +114,7 @@ impl Default for HttpClientConfig {
             accept_invalid_cert: false,
             accept_certs: None,
             timeout: Duration::from_secs(30),
+            pool_idle_timeout: Duration::from_secs(90),
             retry: RetryConfig { max_attempts: 1, interval: Duration::from_millis(500) },
             prefer_http2: false,
             enable_fallback_dns_cache: false,
@@ -125,6 +129,7 @@ impl HttpClientConfig {
             accept_invalid_cert: true,
             accept_certs: Some(vec![]),
             timeout: Duration::from_secs(30),
+            pool_idle_timeout: Duration::from_secs(90),
             retry: RetryConfig { max_attempts: 3, interval: Duration::from_millis(500) },
             prefer_http2: true,
             enable_fallback_dns_cache: false,
@@ -194,15 +199,14 @@ impl HttpRequest {
         Ok(())
     }
 
-    pub fn body(&mut self, body: String, content_type: HeaderValue) {
-        self.body = Some(Bytes::from(body));
+    pub fn body(&mut self, body: impl Into<Bytes>, content_type: HeaderValue) {
+        self.body = Some(body.into());
         self.headers.insert(header::CONTENT_TYPE, content_type);
     }
 }
 
 pub struct HttpResponse {
     pub status: StatusCode,
-    // lint: expect(unused_pub) api for other workspaces
     pub headers: HeaderMap,
     pub body: Bytes,
 }
@@ -231,6 +235,7 @@ impl HttpClient {
             resolver: config.enable_fallback_dns_cache.then(FallbackDnsResolver::default),
             prefer_http2: config.prefer_http2,
             timeout: config.timeout,
+            pool_idle_timeout: config.pool_idle_timeout,
             retry: config.retry,
             pool: Mutex::new(HashMap::new()),
         }
@@ -379,14 +384,14 @@ impl HttpClient {
                 // can find it missing in between and open another connection
                 if let Some(shared) = idle.connection.shared()
                     && !idle.connection.is_closed()
-                    && idle.idle_at.elapsed() < POOL_IDLE_TIMEOUT
+                    && idle.idle_at.elapsed() < self.pool_idle_timeout
                 {
                     idle.idle_at = Instant::now();
                     return Some(shared);
                 }
                 connections.pop()?
             };
-            if idle_at.elapsed() < POOL_IDLE_TIMEOUT && connection.ready().await.is_ok() {
+            if idle_at.elapsed() < self.pool_idle_timeout && connection.ready().await.is_ok() {
                 return Some(connection);
             }
         }
@@ -395,7 +400,7 @@ impl HttpClient {
     fn release(&self, key: &str, connection: Connection) {
         let mut pool = self.pool.lock().unwrap();
         let connections = pool.entry(key.to_owned()).or_default();
-        connections.retain(|idle| !idle.connection.is_closed() && idle.idle_at.elapsed() < POOL_IDLE_TIMEOUT);
+        connections.retain(|idle| !idle.connection.is_closed() && idle.idle_at.elapsed() < self.pool_idle_timeout);
         if connections.len() >= POOL_MAX_IDLE_PER_ORIGIN {
             // evict the oldest, least likely to be reused as checkout pops the newest
             connections.remove(0);
@@ -453,7 +458,9 @@ fn create_request(request: &HttpRequest, http2: bool) -> Result<Request<Full<Byt
     }
     log_headers(http_request.headers());
     if let Some(ref body) = request.body {
-        log!("[request] body={}", String::from_utf8_lossy(body));
+        if request.headers.get(header::CONTENT_TYPE) != Some(&APPLICATION_OCTET_STREAM) {
+            log!("[request] body={}", String::from_utf8_lossy(body));
+        }
         stats!(http_write_bytes = body.len());
     }
     Ok(http_request)

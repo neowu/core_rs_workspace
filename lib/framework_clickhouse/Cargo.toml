@@ -7,14 +7,11 @@ edition.workspace = true
 doctest = false
 
 [dependencies]
+bytes.workspace = true
 framework.workspace = true
-
-clickhouse = { version = "0", features = ["inserter", "rustls-tls"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "tls12", "webpki-tokio"] }
-hyper-util = { workspace = true, features = ["client-legacy", "http1", "tokio"] }  # same as clickhouse's rustls-tls feature, to build its http client with FallbackDnsResolver
-rustls = { version = "0", default-features = false, features = ["aws_lc_rs"] }
+lz4_flex = { version = "0", default-features = false, features = ["frame", "safe-decode", "safe-encode", "std"] }
+percent-encoding.workspace = true
 serde.workspace = true
-tower-service = "0"  # for FallbackDnsResolver to be used as hyper-util legacy client resolver
 
 [lints]
 workspace = true

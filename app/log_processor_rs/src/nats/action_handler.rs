@@ -3,11 +3,8 @@ use std::borrow::Cow;
 use framework::appender::ActionMessage;
 use framework::appender::ContextValues;
 use framework::exception::Exception;
+use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
-use framework_clickhouse::clickhouse;
-use framework_clickhouse::clickhouse::Row;
-use framework_clickhouse::types::DateTime64;
-use framework_clickhouse::types::Map;
 use framework_nats::consumer::Message;
 use serde::Serialize;
 use serde::Serializer;
@@ -18,9 +15,9 @@ use crate::state::AppState;
 
 // the row borrows from the message and its map columns serialize from the message's own ordered pairs,
 // so a batch is inserted without copying a string or building a HashMap per row
-#[derive(Row, Serialize)]
+#[derive(Serialize)]
 struct ActionRow<'a> {
-    timestamp: DateTime64,
+    timestamp: DateTime,
     id: &'a str,
     app: &'a str,
     host: &'a str,
@@ -32,12 +29,13 @@ struct ActionRow<'a> {
     error_message: Option<&'a str>,
     context: SingleContext<'a>,
     multi_context: MultiContext<'a>,
-    stats: Map<'a, Cow<'static, str>, u64>,
+    // ordered pairs are written the same as a map
+    stats: &'a [(Cow<'static, str>, u64)],
 }
 
-#[derive(Row, Serialize)]
+#[derive(Serialize)]
 struct TraceRow<'a> {
-    timestamp: DateTime64,
+    timestamp: DateTime,
     id: &'a str,
     app: &'a str,
     error_code: Option<&'a str>,
@@ -99,7 +97,7 @@ async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<Actio
         // logs are only carried by traced or failed actions, so the trace batch is usually much smaller
         if let Some(content) = payload.logs.as_deref() {
             traces.push(TraceRow {
-                timestamp: payload.timestamp.into(),
+                timestamp: payload.timestamp,
                 id: &payload.id,
                 app: &payload.app,
                 error_code: payload.error_code.as_deref(),
@@ -125,7 +123,7 @@ fn to_action_row(payload: &ActionMessage) -> ActionRow<'_> {
     };
 
     ActionRow {
-        timestamp: payload.timestamp.into(),
+        timestamp: payload.timestamp,
         id: &payload.id,
         app: &payload.app,
         host: &payload.host,
@@ -138,7 +136,7 @@ fn to_action_row(payload: &ActionMessage) -> ActionRow<'_> {
         // a single value goes into context; multiple values go into multi_context
         context: SingleContext(&payload.context),
         multi_context: MultiContext(&payload.context),
-        stats: Map(&payload.stats),
+        stats: &payload.stats,
     }
 }
 
@@ -209,7 +207,7 @@ mod tests {
         assert_eq!(row.app, "app");
         assert_eq!(row.host, "host");
         assert_eq!(row.kind, "message");
-        assert_eq!(json::to_json(&row.stats).unwrap(), r#"{"elapsed":42}"#);
+        assert_eq!(row.stats, [("elapsed".into(), 42)]);
         assert_eq!(json::to_json(&row.context).unwrap(), r#"{"subject":"log.action"}"#);
     }
 

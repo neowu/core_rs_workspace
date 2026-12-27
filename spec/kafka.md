@@ -49,7 +49,8 @@ Consumer startup takes `Arc<S>`. Single-message handlers take `(&S, Message<M>)`
 - `add_handler`: messages with the same key are handled sequentially in partition order; each key
   group (and each unkeyed message) runs in its own task. `add_bulk_handler`: one call per topic per
   batch; its action's ref ids / clients are the distinct `ref_id` / `client` headers of the
-  messages that carry them.
+  messages that carry them. The raw records are freed before the handler runs, so a slow handler holds
+  only the decoded messages.
 
 ## Design decisions
 

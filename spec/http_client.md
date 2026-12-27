@@ -14,7 +14,8 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
   One HTTP/2 connection is shared by all concurrent requests to the same key: it stays in the pool
   while in use (checkout clones it), so a concurrent request never finds the pool empty in between
   and opens another one. Concurrent requests on an empty pool still each connect; the extras idle out.
-- Idle connections expire after 90s (same as reqwest default); closed ones are dropped on checkout/release.
+- Idle connections expire after `pool_idle_timeout`, 90s by default (same as reqwest); set it shorter than the
+  keep alive timeout of the server, a request sent while the server closes the connection fails; closed ones are dropped on checkout/release.
   At most 32 idle connections per key, the oldest is evicted, to bound sockets kept after an HTTP/1 burst.
   No background sweep: idle connections of a key that is no longer used stay until the peer closes them.
 - TCP keepalive (15s idle, 15s interval, 3 probes, same as reqwest) so a pooled connection silently
@@ -48,8 +49,9 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
   header instead, and the error doesn't include the url; the url is parsed in
   `HttpRequest::new`, which returns an error for an invalid url, so it fails before sending.
 - `HttpRequest.headers` is public for raw values (repeated or non-UTF-8); `header()` is the validated
-  shortcut that replaces. `body(body, content_type)` takes a `HeaderValue`; the common content types
-  (`APPLICATION_JSON`, `TEXT_PLAIN`, `TEXT_HTML`, `TEXT_EVENT_STREAM`) are consts in `http`, shared by the
+  shortcut that replaces. `body(body, content_type)` takes a `String` or bytes, and a `HeaderValue`; a body of
+  `APPLICATION_OCTET_STREAM` is binary and is not logged. The common content types
+  (`APPLICATION_JSON`, `APPLICATION_OCTET_STREAM`, `TEXT_PLAIN`, `TEXT_HTML`, `TEXT_EVENT_STREAM`) are consts in `http`, shared by the
   client and the web server.
 - `HttpResponse.headers` is the response `HeaderMap` as received: repeated headers (e.g. `set-cookie`)
   are kept, and a non-UTF-8 header value doesn't fail the request.
@@ -90,6 +92,4 @@ resolver cached the NXDOMAIN for the zone's SOA negative TTL (300s), so Cloud Ru
 for 5 minutes while the services were up. It is meant for targets with a stable IP (e.g. a GKE
 service IP); for a headless service the fallback addrs may be stale pod IPs.
 
-`lookup` is public so other clients can reuse it: `framework_clickhouse` wraps it in a hyper-util
-resolver `Service<Name>` (the `clickhouse` crate only accepts a hyper-util legacy client), which keeps
-`tower-service` and hyper-util `client-legacy` out of `framework`.
+[ClickHouse](clickhouse.md) always turns it on.

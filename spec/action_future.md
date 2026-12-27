@@ -263,8 +263,10 @@ Framework, `log_processor_rs`, lowered-threshold clippy:
 | bare `create_or_update_stream` (unwrapped baseline) | 5,520 B |
 | the same wrapped in `log::action` | 6,152 B |
 | `init_jetstream(..)` | 6,312 B |
-| `init_clickhouse(..)` | 2,208 B |
-| `log::action` + clickhouse execute | 1,592 B |
+| `init_clickhouse(..)` | 11,352 B |
+| `log::action` + clickhouse execute | 10,848 B |
+
+The ClickHouse rows are mostly `HttpClient::execute` (9,720 B), which holds the tls and http2 handshake inline.
 
 `log::action`'s overhead is now fixed — the 216-byte `Action` plus the cell's stats and state —
 rather than a multiplier. (The 632 B between rows 1 and 2 covers that overhead *and* the async
@@ -275,7 +277,7 @@ Consumer handlers, `ret_size` probe at `H = fn(..) -> BoxFuture`, `M = String`, 
 | function | size | at `S = [u8; 256]` |
 |---|---|---|
 | `framework_nats` `handle_message` | 1,384 B | — |
-| `framework_nats` `handle_batch` | 1,008 B | 1,264 B |
+| `framework_nats` `handle_batch` | 1,528 B | 1,528 B |
 | `framework_kafka` `handle_message` | 456 B | 712 B |
 | `framework_kafka` `handle_bulk_messages` | 512 B | 1,024 B |
 

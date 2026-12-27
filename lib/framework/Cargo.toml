@@ -15,10 +15,10 @@ http.workspace = true
 http-body = "1"
 http-body-util = "0"
 hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
-hyper-util = { workspace = true, features = ["server-auto", "tokio"] }
+hyper-util = { version = "0", features = ["server-auto", "tokio"] }
 libc.workspace = true
 memchr = "2"
-percent-encoding = "2"
+percent-encoding.workspace = true
 pin-project-lite = "0"
 rand = "0"
 rustls-platform-verifier = "0"

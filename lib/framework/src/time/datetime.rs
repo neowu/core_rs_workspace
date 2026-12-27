@@ -131,17 +131,28 @@ impl Sub for DateTime {
     }
 }
 
+// RFC3339 in json, i64 millis in a binary format, which is a DateTime64(3) column of clickhouse,
+// see spec/clickhouse.md
 impl Serialize for DateTime {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let string = self.0.to_utc().format(&Rfc3339).map_err(ser::Error::custom)?;
-        serializer.serialize_str(&string)
+        if serializer.is_human_readable() {
+            let string = self.0.to_utc().format(&Rfc3339).map_err(ser::Error::custom)?;
+            serializer.serialize_str(&string)
+        } else {
+            serializer.serialize_i64(self.unix_timestamp_millis())
+        }
     }
 }
 
 impl<'de> Deserialize<'de> for DateTime {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<DateTime, D::Error> {
-        let value = Cow::<str>::deserialize(deserializer)?;
-        DateTime::parse(&value).map_err(de::Error::custom)
+        if deserializer.is_human_readable() {
+            let value = Cow::<str>::deserialize(deserializer)?;
+            DateTime::parse(&value).map_err(de::Error::custom)
+        } else {
+            let millis = i64::deserialize(deserializer)? as i128;
+            DateTime::from_unix_timestamp_nanos(millis * 1_000_000).map_err(de::Error::custom)
+        }
     }
 }
 

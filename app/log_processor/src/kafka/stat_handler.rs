@@ -1,16 +1,14 @@
 use framework::exception::Exception;
+use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
-use framework_clickhouse::clickhouse;
-use framework_clickhouse::clickhouse::Row;
-use framework_clickhouse::types::DateTime64;
 use framework_kafka::consumer::Message;
-use framework_macro::Enum8;
 use serde::Serialize;
 
 use crate::alert::Alert;
 use crate::alert::AlertService;
 use crate::alert::Source;
 use crate::alert::severity;
+use crate::kafka::LogResult;
 use crate::kafka::OptionMap;
 use crate::kafka::Stats;
 use crate::stat::StatMessage;
@@ -44,25 +42,17 @@ fn alert(service: &AlertService, payload: &StatMessage) {
     });
 }
 
-#[derive(Row, Serialize)]
+#[derive(Serialize)]
 struct StatRow<'a> {
-    timestamp: DateTime64,
+    timestamp: DateTime,
     id: &'a str,
     app: &'a str,
     host: &'a str,
-    result: StatResult,
+    result: LogResult,
     error_code: Option<&'a str>,
     error_message: Option<&'a str>,
     stats: Stats<'a>,
     info: OptionMap<'a, String>,
-}
-
-// Enum8('OK' = 1, 'WARN' = 2, 'ERROR' = 3)
-#[derive(Enum8)]
-enum StatResult {
-    Ok = 1,
-    Warn = 2,
-    Error = 3,
 }
 
 async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<StatMessage>]) -> Result<(), Exception> {
@@ -72,23 +62,15 @@ async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<StatM
 
 fn to_stat_row(payload: &StatMessage) -> StatRow<'_> {
     StatRow {
-        timestamp: payload.date.into(),
+        timestamp: payload.date,
         id: &payload.id,
         app: &payload.app,
         host: payload.host.as_deref().unwrap_or_default(),
-        result: to_stat_result(&payload.result),
+        result: LogResult::parse(&payload.result),
         error_code: payload.error_code.as_deref(),
         error_message: payload.error_message.as_deref(),
         // the stat table has no elapsed of its own, the message is already a bag of numbers
         stats: Stats { elapsed: None, stats: payload.stats.as_ref() },
         info: OptionMap(payload.info.as_ref()),
-    }
-}
-
-fn to_stat_result(result: &str) -> StatResult {
-    match result {
-        "WARN" => StatResult::Warn,
-        "ERROR" => StatResult::Error,
-        _ => StatResult::Ok,
     }
 }

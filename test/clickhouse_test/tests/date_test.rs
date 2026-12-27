@@ -1,23 +1,18 @@
 use clickhouse_test::client;
-use clickhouse_test::flush;
 use framework::exception::Exception;
 use framework::time::Date;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
-use framework_clickhouse::clickhouse;
-use framework_clickhouse::clickhouse::Row;
-use framework_clickhouse::types::Date16;
-use framework_clickhouse::types::DateTime64;
 use framework_macro::e2e_test;
 use serde::Deserialize;
 use serde::Serialize;
 
-#[derive(Row, Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 struct DateEntity {
     id: String,
-    date: Date16,
-    time: DateTime64,
-    local_time: DateTime64,
+    date: Date,
+    time: DateTime,
+    local_time: DateTime,
 }
 
 async fn setup_schema(clickhouse: &ClickHouse) -> Result<(), Exception> {
@@ -42,22 +37,20 @@ async fn date() -> Result<(), Exception> {
 
     setup_schema(&clickhouse).await?;
 
-    let date_time = DateTime::parse("2026-07-16T08:30:45.123Z")?;
-    let time = DateTime64::from(date_time);
+    let time = DateTime::parse("2026-07-16T08:30:45.123Z")?;
     let entities = [
-        DateEntity { id: "1".to_owned(), date: Date16::from(date_time.date()), time, local_time: time },
+        DateEntity { id: "1".to_owned(), date: time.date(), time, local_time: time },
         // 2149-06-06 is the last day the u16 days of Date can address
-        DateEntity { id: "2".to_owned(), date: Date16::from(Date::new(2149, 6, 6)), time, local_time: time },
+        DateEntity { id: "2".to_owned(), date: Date::new(2149, 6, 6), time, local_time: time },
     ];
     clickhouse.insert("date_entity", &entities).await?;
-    flush(&clickhouse).await?;
 
     let entity =
         clickhouse.select_one::<DateEntity>("SELECT ?fields FROM date_entity WHERE id = ?", &[&"1"]).await?.unwrap();
     assert_eq!(entity, entities[0]);
 
-    // params take the human readable branch of the newtypes; as bare numbers the server rejects Date16 and
-    // silently fails to match DateTime64
+    // params are written as text; as bare numbers the server rejects a Date and silently fails to match
+    // a DateTime64
     let entity = clickhouse
         .select_one::<DateEntity>(
             "SELECT ?fields FROM date_entity WHERE date = ? AND time = ? AND local_time = ?",
@@ -91,11 +84,11 @@ async fn date() -> Result<(), Exception> {
     assert_eq!(date, "2149-06-06");
 
     // the server clamps a date outside the Date range instead of failing, so the row serializer rejects it first
-    let out_of_range = DateEntity { id: "3".to_owned(), date: Date16::from(Date::new(2149, 6, 7)), ..entities[1] };
+    let out_of_range = DateEntity { id: "3".to_owned(), date: Date::new(2149, 6, 7), ..entities[1] };
     let error = clickhouse.insert("date_entity", &[out_of_range]).await.unwrap_err();
     assert!(error.to_string().contains("date is out of range, date=2149-06-07"));
 
-    let before_epoch = DateEntity { id: "4".to_owned(), date: Date16::from(Date::new(1969, 12, 31)), ..entities[1] };
+    let before_epoch = DateEntity { id: "4".to_owned(), date: Date::new(1969, 12, 31), ..entities[1] };
     let error = clickhouse.insert("date_entity", &[before_epoch]).await.unwrap_err();
     assert!(error.to_string().contains("date is out of range, date=1969-12-31"));
 

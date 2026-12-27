@@ -1,12 +1,9 @@
 use std::collections::HashMap;
 
 use framework::exception::Exception;
+use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
-use framework_clickhouse::clickhouse;
-use framework_clickhouse::clickhouse::Row;
-use framework_clickhouse::types::DateTime64;
 use framework_kafka::consumer::Message;
-use framework_macro::Enum8;
 use log_interface::EventMessage;
 use serde::Serialize;
 
@@ -14,6 +11,7 @@ use crate::alert::Alert;
 use crate::alert::AlertService;
 use crate::alert::Source;
 use crate::alert::severity;
+use crate::kafka::LogResult;
 use crate::kafka::OptionMap;
 use crate::kafka::Stats;
 use crate::state::AppState;
@@ -46,27 +44,19 @@ fn alert(service: &AlertService, payload: &EventMessage) {
     });
 }
 
-#[derive(Row, Serialize)]
+#[derive(Serialize)]
 struct EventRow<'a> {
-    timestamp: DateTime64,
+    timestamp: DateTime,
     id: &'a str,
     app: &'a str,
-    client_timestamp: DateTime64,
-    result: EventResult,
+    client_timestamp: DateTime,
+    result: LogResult,
     action: &'a str,
     error_code: Option<&'a str>,
     error_message: Option<&'a str>,
     context: &'a HashMap<String, String>,
     stats: Stats<'a>,
     info: OptionMap<'a, String>,
-}
-
-// Enum8('OK' = 1, 'WARN' = 2, 'ERROR' = 3)
-#[derive(Enum8)]
-enum EventResult {
-    Ok = 1,
-    Warn = 2,
-    Error = 3,
 }
 
 async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<EventMessage>]) -> Result<(), Exception> {
@@ -76,11 +66,11 @@ async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<Event
 
 fn to_event_row(payload: &EventMessage) -> EventRow<'_> {
     EventRow {
-        timestamp: payload.timestamp.into(),
+        timestamp: payload.timestamp,
         id: &payload.id,
         app: &payload.app,
-        client_timestamp: payload.client_timestamp.into(),
-        result: to_event_result(&payload.result),
+        client_timestamp: payload.client_timestamp,
+        result: LogResult::parse(&payload.result),
         action: &payload.action,
         error_code: payload.error_code.as_deref(),
         error_message: payload.error_message.as_deref(),
@@ -88,13 +78,5 @@ fn to_event_row(payload: &EventMessage) -> EventRow<'_> {
         // elapsed is flattened into the numeric stats map, same as the action table
         stats: Stats { elapsed: Some(payload.elapsed), stats: payload.stats.as_ref() },
         info: OptionMap(payload.info.as_ref()),
-    }
-}
-
-fn to_event_result(result: &str) -> EventResult {
-    match result {
-        "WARN" => EventResult::Warn,
-        "ERROR" => EventResult::Error,
-        _ => EventResult::Ok,
     }
 }

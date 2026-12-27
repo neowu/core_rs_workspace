@@ -2,8 +2,11 @@ use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Formatter;
 
+use framework::write_str;
 use serde::Deserialize;
 use serde::Serialize;
+
+use crate::sql::QueryParam;
 
 // maps to clickhouse Decimal64(S): RowBinary carries the raw Int64 scaled by 10^S, which serde(transparent)
 // over i64 gives. Apps pin the scale by alias, e.g. `type Amount = framework_clickhouse::Decimal<6>;`
@@ -40,6 +43,13 @@ impl<const S: u8> Debug for Decimal64<S> {
         } else {
             write!(f, "{sign}{}.{:0width$}", value / scale, value % scale, width = S as usize)
         }
+    }
+}
+
+// a bare literal is a Float64 to the server, the cast parses the digits as they are
+impl<const S: u8> QueryParam for Decimal64<S> {
+    fn write_sql(&self, sql: &mut String) {
+        write_str!(sql, "'{self:?}'::Decimal64({S})");
     }
 }
 

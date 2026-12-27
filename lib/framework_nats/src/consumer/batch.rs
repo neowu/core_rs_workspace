@@ -143,7 +143,7 @@ where
                 Ok(batch) => {
                     let raw_messages = read_batch(batch, subject).await;
                     if !raw_messages.is_empty() {
-                        handle_batch(subject, &handler, state.as_ref(), &raw_messages, &counter).await;
+                        handle_batch(subject, &handler, state.as_ref(), raw_messages, &counter).await;
                     }
                 }
                 Err(e) => {
@@ -174,7 +174,7 @@ fn handle_batch<H, S, M>(
     subject: &'static str,
     handler: &H,
     state: &S,
-    raw_messages: &[jetstream::Message],
+    mut raw_messages: Vec<jetstream::Message>,
     counter: &Counter,
 ) -> impl Future<Output = ()>
 where
@@ -199,7 +199,7 @@ where
         }
         let mut bytes = 0;
         let mut messages: Vec<Message<M>> = Vec::with_capacity(raw_messages.len());
-        for raw in raw_messages {
+        for raw in &raw_messages {
             bytes += raw.payload.len();
             let payload = String::from_utf8_lossy(&raw.payload);
             log!("[message] payload={}", &payload);
@@ -213,9 +213,12 @@ where
         stats!(nats_read_messages = messages.len(), nats_read_bytes = bytes);
         check_lag(raw_messages.first().and_then(timestamp));
 
+        // the handler can be slow, don't hold the payloads next to the decoded messages; only the ack needs the latest
+        let latest = raw_messages.pop();
+        drop(raw_messages);
         let result = handler.handle(state, messages).await;
         // ack the latest only; AckPolicy::All acks the whole batch. always ack regardless of result.
-        if let Some(raw) = raw_messages.last()
+        if let Some(raw) = &latest
             && let Err(e) = raw.ack().await
         {
             log!(

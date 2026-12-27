@@ -1,9 +1,6 @@
 use clickhouse_test::client;
-use clickhouse_test::flush;
 use framework::exception::Exception;
 use framework_clickhouse::ClickHouse;
-use framework_clickhouse::clickhouse;
-use framework_clickhouse::clickhouse::Row;
 use framework_macro::Enum8;
 use framework_macro::e2e_test;
 use serde::Deserialize;
@@ -16,12 +13,17 @@ enum Level {
     Error = 3,
 }
 
-#[derive(Row, Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 struct Entity {
     id: String,
     count: i32,
     tags: Vec<String>,
     levels: Vec<Level>,
+}
+
+#[derive(Serialize)]
+struct Unknown {
+    unknown_id: i32,
 }
 
 async fn setup_schema(clickhouse: &ClickHouse) -> Result<(), Exception> {
@@ -58,7 +60,6 @@ async fn entity() -> Result<(), Exception> {
         Entity { id: "3".to_owned(), count: i32::MAX, tags: vec![String::new()], levels: vec![] },
     ];
     clickhouse.insert("entity", &entities).await?;
-    flush(&clickhouse).await?;
 
     for expected in &entities {
         let entity =
@@ -102,5 +103,63 @@ async fn entity() -> Result<(), Exception> {
         .unwrap();
     assert_eq!(entity, entities[0]);
 
+    // columns are matched with the fields by name, the order can differ
+    let entity = clickhouse
+        .select_one::<Entity>("SELECT levels, tags, count, id FROM entity WHERE id = ?", &[&"1"])
+        .await?
+        .unwrap();
+    assert_eq!(entity, entities[0]);
+
+    let entity = clickhouse.select_one::<Entity>("SELECT ?fields FROM entity WHERE id = ?", &[&"none"]).await?;
+    assert_eq!(entity, None);
+
+    // what sql gives a meaning to stays a value
+    let text = r"it's \ 100% ? & 世界";
+    assert_eq!(clickhouse.select_one::<String>("SELECT ?", &[&text]).await?.unwrap(), text);
+
+    insert_batch(&clickhouse).await?;
+    errors(&clickhouse).await
+}
+
+// larger than the buffer of the row writer, so the body has several compressed blocks
+async fn insert_batch(clickhouse: &ClickHouse) -> Result<(), Exception> {
+    let entities: Vec<Entity> = (0..20_000)
+        .map(|i| Entity { id: format!("batch-{i:08}"), count: i, tags: vec![i.to_string()], levels: vec![Level::Ok] })
+        .collect();
+    clickhouse.insert("entity", &entities).await?;
+
+    let stored =
+        clickhouse.select_all::<Entity>("SELECT ?fields FROM entity WHERE id LIKE 'batch-%' ORDER BY id", &[]).await?;
+    assert_eq!(stored, entities);
+
+    clickhouse.insert::<Entity>("entity", &[]).await
+}
+
+// the message has only the exception name, the text of the server is in the source
+async fn errors(clickhouse: &ClickHouse) -> Result<(), Exception> {
+    let error = clickhouse.execute("SELECT * FROM not_existed", &[]).await.expect_err("must fail");
+    assert_eq!(error.message, "failed to call clickhouse, error=UNKNOWN_TABLE");
+    assert!(error.to_string().contains("DB::Exception"));
+
+    // fails after rows were produced
+    let error = clickhouse
+        .select_all::<i32>("SELECT throwIf(number = 1000000) FROM numbers(2000000)", &[])
+        .await
+        .expect_err("must fail");
+    assert_eq!(error.message, "failed to call clickhouse, error=FUNCTION_THROW_IF_VALUE_IS_NON_ZERO");
+
+    let error = clickhouse.select_all::<Entity>("SELECT id, count FROM entity", &[]).await.expect_err("must fail");
+    assert_eq!(error.message, "row type does not match columns");
+
+    let error = clickhouse.select_one::<Entity>("SELECT ?fields FROM entity", &[]).await.expect_err("must fail");
+    assert_eq!(error.message, "failed to select one, error=MORE_THAN_ONE_ROW");
+
+    let error = clickhouse.insert("not_existed", &[Unknown { unknown_id: 1 }]).await.expect_err("must fail");
+    assert_eq!(error.message, "failed to call clickhouse, error=UNKNOWN_TABLE");
+    let error = clickhouse.insert("entity", &[Unknown { unknown_id: 1 }]).await.expect_err("must fail");
+    assert!(error.message.starts_with("failed to call clickhouse, error="), "{error}");
+
+    // the connection is still good after an error
+    assert_eq!(clickhouse.select_one::<i32>("SELECT toInt32(1)", &[]).await?, Some(1));
     Ok(())
 }

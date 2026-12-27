@@ -4,13 +4,9 @@ use framework::exception::Exception;
 use framework::time::DateTime;
 use framework::write_str;
 use framework_clickhouse::ClickHouse;
-use framework_clickhouse::clickhouse;
-use framework_clickhouse::clickhouse::Row;
-use framework_clickhouse::types::DateTime64;
 use framework_clickhouse::types::Decimal64;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
-use framework_macro::Enum8;
 use framework_macro::Validate;
 use serde::Deserialize;
 use serde::Serialize;
@@ -22,6 +18,7 @@ use crate::alert::Alert;
 use crate::alert::AlertService;
 use crate::alert::Source;
 use crate::alert::severity;
+use crate::kafka::LogResult;
 use crate::state::AppState;
 
 // action log message schema from java core-ng framework
@@ -99,13 +96,13 @@ fn alert(service: &AlertService, payload: &ActionLogMessage) {
     });
 }
 
-#[derive(Row, Serialize)]
+#[derive(Serialize)]
 struct ActionRow<'a> {
-    timestamp: DateTime64,
+    timestamp: DateTime,
     id: &'a str,
     app: &'a str,
     host: &'a str,
-    result: ActionResult,
+    result: LogResult,
     action: &'a str,
     ref_id: Option<&'a str>,
     ref_ids: &'a [String],
@@ -116,17 +113,9 @@ struct ActionRow<'a> {
     stats: ActionStats<'a>,
 }
 
-// Enum8('OK' = 1, 'WARN' = 2, 'ERROR' = 3)
-#[derive(Enum8)]
-enum ActionResult {
-    Ok = 1,
-    Warn = 2,
-    Error = 3,
-}
-
-#[derive(Row, Serialize)]
+#[derive(Serialize)]
 struct TraceRow<'a> {
-    timestamp: DateTime64,
+    timestamp: DateTime,
     id: &'a str,
     app: &'a str,
     error_code: Option<&'a str>,
@@ -235,7 +224,7 @@ async fn insert_to_clickhouse(
         actions.push(to_action_row(payload));
         if let Some(content) = payload.trace_log.as_deref() {
             let trace = TraceRow {
-                timestamp: payload.date.into(),
+                timestamp: payload.date,
                 id: &payload.id,
                 content,
                 app: &payload.app,
@@ -261,11 +250,11 @@ fn to_action_row(payload: &ActionLogMessage) -> ActionRow<'_> {
     };
 
     ActionRow {
-        timestamp: payload.date.into(),
+        timestamp: payload.date,
         id: &payload.id,
         app: &payload.app,
         host: &payload.host,
-        result: to_action_result(&payload.result),
+        result: LogResult::parse(&payload.result),
         action: &payload.action,
         ref_id,
         ref_ids,
@@ -274,13 +263,5 @@ fn to_action_row(payload: &ActionLogMessage) -> ActionRow<'_> {
         context: SingleContext(payload),
         multi_context: MultiContext(payload),
         stats: ActionStats(payload),
-    }
-}
-
-fn to_action_result(result: &str) -> ActionResult {
-    match result {
-        "WARN" => ActionResult::Warn,
-        "ERROR" => ActionResult::Error,
-        _ => ActionResult::Ok,
     }
 }

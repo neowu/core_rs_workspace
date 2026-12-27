@@ -3,13 +3,15 @@
 Start `clickhouse`, then run `cargo test -p clickhouse_test`. Code:
 [`test/clickhouse_test`](../../test/clickhouse_test).
 
-- Each test drops and recreates its table. Inserts are async on the server, so tests flush the
-  async insert queue before reading back.
-- Entity: `Row` round trip with `Enum8`, integers at bounds, and arrays; stored text checked with
-  raw SQL.
-- Decimal: `Decimal64` round trip, positive and negative.
+- Each test drops and recreates its table. Inserts are synchronous, so rows are read back right away.
+- Entity: struct round trip with `Enum8`, integers at bounds, and arrays; stored text checked with
+  raw SQL; columns in another order, a batch of several compressed blocks, text with quotes and `?` as a
+  param, and the message of each kind of error.
+- Decimal: `Decimal64` round trip, positive and negative, and as a param.
 - Date: `DateTime64` and `Date` round trip, timezone rendering, and out of range dates rejected.
-- Map: `Map` columns of string, string array and integer values, including empty maps. A
-  repeated key keeps both entries and lookup resolves to the first, which `log_processor` relies on.
+- Map: `Map` columns of string, string array and `u64` values, including empty maps, and one written from
+  a slice of pairs. A repeated key keeps both entries and lookup resolves to the first, which `log_processor` relies on.
+
+Https is not covered: it needs a certificate the platform trusts, and the transport is `HttpClient`.
 
 The ClickHouse contract is specified in [clickhouse.md](../clickhouse.md).

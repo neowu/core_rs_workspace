@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use framework_clickhouse::types::Decimal64;
+use framework_macro::Enum8;
 use serde::Serialize;
 use serde::Serializer;
 use serde::ser::SerializeMap as _;
@@ -8,6 +9,24 @@ use serde::ser::SerializeMap as _;
 pub(crate) mod action_log_handler;
 pub(crate) mod event_handler;
 pub(crate) mod stat_handler;
+
+// Enum8('OK' = 1, 'WARN' = 2, 'ERROR' = 3), the result column of the action, event and stat tables
+#[derive(Enum8)]
+enum LogResult {
+    Ok = 1,
+    Warn = 2,
+    Error = 3,
+}
+
+impl LogResult {
+    fn parse(result: &str) -> LogResult {
+        match result {
+            "WARN" => LogResult::Warn,
+            "ERROR" => LogResult::Error,
+            _ => LogResult::Ok,
+        }
+    }
+}
 
 // a clickhouse Map column is not nullable, so a map java core-ng left out serializes as empty
 struct OptionMap<'a, V>(Option<&'a HashMap<String, V>>);

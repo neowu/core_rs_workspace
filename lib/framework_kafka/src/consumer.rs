@@ -325,6 +325,8 @@ async fn handle_bulk_messages<H, S, M>(
         if let Some(clients) = header_values(&raw_messages, CLIENT) {
             context!(client = clients);
         }
+        // the handler can be slow, don't hold the payloads next to the decoded messages
+        drop(raw_messages);
         handler.handle(&state, messages).await
     })
     .await;
