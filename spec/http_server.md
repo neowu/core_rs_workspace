@@ -32,11 +32,21 @@ extractors, per request handler clones and a tower middleware stack the framewor
   only an idle HTTP/1.1 keep-alive connection can lose a request sent the instant it closes, and by then the
   load balancer has deregistered the instance.
   There is no drain deadline; an unfinished handler or response stream can prevent shutdown completing.
+  Handlers whose client is gone are waited for as well.
 - SSE streams are closed when acceptance stops, see [SSE](#sse); like any response, a client not reading
   (h2 flow control) can still hold the drain.
 
 ## Request lifetime
 
+- A started handler runs to completion even if the client disconnects (connection closed or h2 stream
+  reset), as in blocking java web servers. Hyper drops the service future then, which would stop the handler
+  at any await and leave work across systems half done (e.g. committed to the db, message not published), with
+  no action logged. So the `http` action runs in its own task, the response is dropped if nobody waits for it.
+  Exceptions: reading a request body the client didn't finish fails with `BAD_REQUEST`, SSE closures are
+  dropped on disconnect, see [SSE](#sse).
+- The cost is that abandoned requests keep their resources: nothing here limits running handlers, h2 max
+  concurrent streams doesn't count reset ones. Timeouts of the db / http clients bound them. A killed process
+  still leaves half done work, this is not a replacement for idempotency.
 - The HTTP action and active-request counter cover routing and handler execution until a response
   is returned, including request body reads performed by the handler.
 - Response body transmission and file downloads are outside that lifetime. Streaming failures are not
@@ -44,9 +54,8 @@ extractors, per request handler clones and a tower middleware stack the framewor
 - `active_http_requests` is the peak concurrent handler count since the previous collection,
   excluding `/health-check`; it is not a count of open connections or active response streams.
 - HTTP action `elapsed` measures response construction, not completion of delivery to the client.
-- The per-request future stays small (~330 B): hyper spawns it per h2 stream and tokio moves it by value
-  several times, so `handle` is a plain fn returning an `async move` block (an `async fn` holds its params
-  twice) and boxes the `log::action` future (one malloc instead of memcpy of ~1.6 KB on every move).
+- The per-request future is not boxed: hyper spawns it per h2 stream and moves it by value several times, but
+  the large part, the action, is already in its own task. Boxing it measured slower.
   Profile: `report/2026-10-09_http_perf`.
 
 ## Protocol

@@ -5,6 +5,7 @@
 
 # web
 - support session / cookies, mask the session cookie and `set-cookie` by name in `MASKED_KEYS`
+- lib/framework/src/web/server.rs:165, log on client timeout / reset, by console!() or there is no useful info, client reset is logged on client side
 
 # nats
 - add request/reply style api, Subject<Request, Response>?
@@ -18,6 +19,3 @@
 # action
 - add git commit in trace
 - emit start/stop action?
-
-# redis
-- add valkey support

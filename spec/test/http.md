@@ -37,6 +37,8 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   when shutdown begins complete; after the delay the `h2` connection is closed by the server (GOAWAY) and
   requests fail. A POST with retry to a port nothing listens on yet (connection refused) succeeds once the
   server starts.
+- `disconnect_test`: a handler whose client is gone (HTTP/1.1 connection closed, h2 stream reset, h2 connection
+  closed without a reset) runs to completion, and shutdown waits for it.
 - `interceptor_test`: interceptors run in order around the handler of exact and prefix routes registered before or after them, short circuit
   with `403`, pass a task local to the handler, don't apply to another router with the same state.
 - `diagnostic_test`: sys routes on their own server, next to the app server; `/_sys/action` lists a request

@@ -73,6 +73,8 @@ struct Shared {
     sse_counter: Arc<Counter>,
     // cancelled when acceptance stops or the server future is dropped, closes connections and sse streams
     drain: CancellationToken,
+    // connections and http actions, an action can outlive its connection
+    tasks: TaskTracker,
     max_forwarded_ips: usize,
     max_body_size: usize,
 }
@@ -107,11 +109,13 @@ impl HttpServer {
             local_addr.ip().is_loopback() || !router.routes.has_prefix_route("/_sys/"),
             "/_sys/ routes must be served on loopback, bind={local_addr}"
         );
+        let tasks = TaskTracker::new();
         let shared = Arc::new(Shared {
             routes: router.routes,
             counter: self.counter,
             sse_counter: self.sse_counter,
             drain: CancellationToken::new(),
+            tasks: tasks.clone(),
             max_forwarded_ips: self.config.max_forwarded_ips,
             max_body_size: self.config.max_body_size,
         });
@@ -123,7 +127,6 @@ impl HttpServer {
         builder.http2().timer(TokioTimer::new());
 
         console!("start http server, bind={local_addr}");
-        let connections = TaskTracker::new();
         let _drain_guard = shared.drain.drop_guard_ref();
         let shutdown = async {
             shutdown_signal.cancelled().await;
@@ -152,11 +155,10 @@ impl HttpServer {
 
             let shared = Arc::clone(&shared);
             let drain = shared.drain.clone();
-            // boxed, the future is spawned per h2 stream and moved by value several times
-            let service = service_fn(move |request| Box::pin(handle(Arc::clone(&shared), peer_addr.ip(), request)));
+            let service = service_fn(move |request| handle(Arc::clone(&shared), peer_addr.ip(), request));
             let io = TokioIo::new(stream);
             let connection = builder.serve_connection(io, service).into_owned();
-            connections.spawn(async move {
+            tasks.spawn(async move {
                 tokio::pin!(connection);
                 tokio::select! {
                     // client resets and timeouts are expected, not logged
@@ -171,8 +173,8 @@ impl HttpServer {
 
         drop(listener);
         shared.drain.cancel();
-        connections.close();
-        connections.wait().await;
+        tasks.close();
+        tasks.wait().await;
         console!("http server stopped");
     }
 }
@@ -189,9 +191,10 @@ async fn handle(
 
     let head = request.method() == Method::HEAD;
     let ref_ids = request.headers().get(REF_ID).and_then(|v| v.to_str().ok()).map(|id| vec![id.to_owned()]);
-    let _counter = shared.counter.increase();
 
-    let Ok(response) = log::action("http", ref_ids, process(&shared, request, peer_addr)).await else {
+    // in its own task: hyper drops this future when the client disconnects, a started handler must complete
+    let action = log::action("http", ref_ids, process(Arc::clone(&shared), request, peer_addr));
+    let Ok(response) = shared.tasks.spawn(action).await.expect("http action panicked") else {
         unreachable!("process converts every failure to a response")
     };
     let mut response = match response.status_code() {
@@ -209,15 +212,16 @@ async fn handle(
 
 // always Ok, every failure is converted to a response and logged here, to record the response in the action
 async fn process(
-    shared: &Shared,
+    shared: Arc<Shared>,
     http_request: http::Request<Incoming>,
     peer_addr: IpAddr,
 ) -> Result<Response, Exception> {
+    let _counter = shared.counter.increase();
     let (parts, body) = http_request.into_parts();
     // log before parsing, to gather more info in case of invalid request
     log_request(&parts);
 
-    let response = match dispatch(shared, parts, body, peer_addr).await {
+    let response = match dispatch(&shared, parts, body, peer_addr).await {
         Ok(response) => response,
         Err(err) => {
             log!(exception = err);
