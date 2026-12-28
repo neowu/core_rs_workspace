@@ -19,20 +19,28 @@ use framework::span;
 use framework::stats;
 use percent_encoding::NON_ALPHANUMERIC;
 use percent_encoding::utf8_percent_encode;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 
 use crate::error_code::CLICKHOUSE_ERROR;
-use crate::row_binary::RowType;
-use crate::row_binary::RowWriter;
-use crate::row_binary::read_rows;
+use crate::row::RowWriter;
+use crate::row::read_rows;
 use crate::sql::build_sql;
 use crate::sql::write_columns;
 
-mod row_binary;
+mod column;
+mod row;
 mod sql;
 pub mod types;
 
+pub use column::ArrayWriter;
+pub use column::ColumnReader;
+pub use column::ColumnWriter;
+pub use column::MapWriter;
+pub use column::ReadColumn;
+pub use column::WriteColumn;
+pub use row::FieldType;
+pub use row::InsertRow;
+pub use row::RowType;
+pub use row::SelectRow;
 pub use sql::QueryParam;
 
 mod error_code {
@@ -91,7 +99,7 @@ impl ClickHouse {
 
     // fails if there is more than one row, same as framework_postgres
     // lint: expect(unused_pub) api for other workspaces
-    pub async fn select_one<T: DeserializeOwned>(
+    pub async fn select_one<T: SelectRow>(
         &self,
         sql: &str,
         params: &[&dyn QueryParam],
@@ -107,11 +115,7 @@ impl ClickHouse {
     }
 
     // lint: expect(unused_pub) api for other workspaces
-    pub async fn select_all<T: DeserializeOwned>(
-        &self,
-        sql: &str,
-        params: &[&dyn QueryParam],
-    ) -> Result<Vec<T>, Exception> {
+    pub async fn select_all<T: SelectRow>(&self, sql: &str, params: &[&dyn QueryParam]) -> Result<Vec<T>, Exception> {
         let _span = span!("clickhouse");
         log!("select_all, sql={sql}, params={params:?}");
         let rows = self.select(sql, params, usize::MAX).await?;
@@ -121,24 +125,24 @@ impl ClickHouse {
 
     // rows may own their data or borrow it, e.g. a row pointing into the message it is written for,
     // so a batch costs no copy of the data it already has
-    pub async fn insert<T: Serialize>(&self, table: &str, rows: &[T]) -> Result<(), Exception> {
+    pub async fn insert<T: InsertRow>(&self, rows: &[T]) -> Result<(), Exception> {
         let _span = span!("clickhouse");
-        log!("insert, table={table}, rows={}", rows.len());
+        log!("insert, table={}, rows={}", T::TABLE, rows.len());
         if rows.is_empty() {
             return Ok(());
         }
-        let bytes = self.insert_rows(table, rows).await?;
+        let bytes = self.insert_rows(rows).await?;
         stats!(clickhouse_write_rows = rows.len(), clickhouse_write_bytes = bytes);
         Ok(())
     }
 
-    async fn select<T: DeserializeOwned>(
+    async fn select<T: SelectRow>(
         &self,
         sql: &str,
         params: &[&dyn QueryParam],
         limit: usize,
     ) -> Result<Vec<T>, Exception> {
-        let data = self.query(sql, params, Some(RowType::of::<T>())).await?;
+        let data = self.query(sql, params, Some(T::TYPE)).await?;
         read_rows(&data, limit)
     }
 
@@ -148,20 +152,20 @@ impl ClickHouse {
         params: &[&dyn QueryParam],
         row_type: Option<RowType>,
     ) -> Result<Bytes, Exception> {
-        let mut request = self.request("&default_format=RowBinaryWithNames")?;
+        let mut request = self.request("&default_format=RowBinaryWithNamesAndTypes")?;
         request.body(build_sql(sql, params, row_type)?, TEXT_PLAIN);
         self.send(request).await
     }
 
-    async fn insert_rows<T: Serialize>(&self, table: &str, rows: &[T]) -> Result<usize, Exception> {
+    async fn insert_rows<T: InsertRow>(&self, rows: &[T]) -> Result<usize, Exception> {
         let mut writer = RowWriter::new();
         for row in rows {
             writer.write(row)?;
         }
         let rows = writer.finish()?;
 
-        let mut sql = format!("INSERT INTO {table}(");
-        write_columns(&mut sql, &rows.columns);
+        let mut sql = format!("INSERT INTO {}(", T::TABLE);
+        write_columns(&mut sql, T::COLUMNS.iter().copied());
         sql.push_str(") FORMAT RowBinary");
 
         let mut request = self.request(&format!("&query={}", utf8_percent_encode(&sql, NON_ALPHANUMERIC)))?;

@@ -2,17 +2,17 @@
 
 Code: [`lib/framework_clickhouse/src/lib.rs`](../lib/framework_clickhouse/src/lib.rs),
 [`sql.rs`](../lib/framework_clickhouse/src/sql.rs),
-[`row_binary`](../lib/framework_clickhouse/src/row_binary),
-[`framework/src/time`](../lib/framework/src/time),
+[`column`](../lib/framework_clickhouse/src/column),
+[`row`](../lib/framework_clickhouse/src/row),
 [`types/decimal.rs`](../lib/framework_clickhouse/src/types/decimal.rs),
-[`framework_macro/src/clickhouse/enum8.rs`](../lib/framework_macro/src/clickhouse/enum8.rs) · consumers:
+[`framework_macro/src/clickhouse`](../lib/framework_macro/src/clickhouse) · consumers:
 [`log_processor_rs`](../app/log_processor_rs/src/nats/action_handler.rs),
 [`log_processor`](../app/log_processor/src/kafka) · tests:
 [`test/clickhouse_test`](../test/clickhouse_test/tests) · sibling:
 [`action_log.md`](action_log.md), [`http_client.md`](http_client.md)
 
-A client over the ClickHouse http interface, built on the framework's `HttpClient` and serde: four
-statements (`execute`, `select_one`, `select_all`, `insert`) and the column types serde has no rust type for.
+A client over the ClickHouse http interface, built on the framework's `HttpClient`: four statements
+(`execute`, `select_one`, `select_all`, `insert`), a row derive and the column types rust has no type for.
 Each statement opens an action-log span and records write/read stats.
 
 It replaced the official `clickhouse` crate. The apps use a small part of it, adapting its http client, row
@@ -43,12 +43,11 @@ The same value has different forms in a row and in sql:
 
 | path | written by | carries a `DateTime` as |
 |---|---|---|
-| row data (`RowBinary`) | serde | i64 milliseconds |
+| row data (`RowBinary`) | `WriteColumn` | i64 milliseconds |
 | query param (sql) | `QueryParam` | `'2026-07-15T12:30:45Z'`, parsed by the server |
 
-The framework's `DateTime` and `Date` are used in a row as they are, there is no wrapper to forget. Their serde
-impls branch on `is_human_readable`: text in json, and in a binary format what a `DateTime64(3)` and a `Date` column
-hold, i64 milliseconds and u16 days. `RowBinary` is the only binary format in use. A column of another precision, or
+The framework's `DateTime` and `Date` are used in a row as they are, there is no wrapper to forget: they are written
+as what a `DateTime64(3)` and a `Date` column hold, i64 milliseconds and u16 days. A column of another precision, or
 `Date32`, needs a newtype of its own. `Decimal64<S>` is a newtype, the framework has no decimal.
 
 The two forms are not interchangeable:
@@ -69,22 +68,18 @@ not a row with a different date in it.
 
 ### `Decimal64<S>` is integer math
 
-`RowBinary` carries `Decimal64(S)` as the raw i64 scaled by `10^S`, which is exactly what
-`#[serde(transparent)]` over i64 gives. Conversion to and from f64 exists for callers, but the
+`RowBinary` carries `Decimal64(S)` as the raw i64 scaled by `10^S`. It has no serde impl: that integer in json would
+be a wrong amount, an api converts it on its own terms. Conversion to and from f64 exists for callers, but the
 stored value and its `Debug` form are computed on integers, so they stay exact past the 15–16
 significant digits f64 keeps. `S > 18` fails at compile time through const eval overflow.
 
-### `Enum8` derives serde, not a clickhouse trait
+### `Enum8` is only a column
 
 A clickhouse `Enum8` column is an `Int8` on the wire. `#[derive(Enum8)]` generates
-`Serialize`/`Deserialize` over the variant's explicit discriminant, and rejects a discriminant that
-does not fit in i8 or a variant carrying fields. Deserialization of an unknown value is an error
-rather than a fallback variant — a value the schema does not have means the rust enum and the table
-have diverged, and a silent default would hide it.
-
-The derive lives in `framework_macro`, because a proc macro crate cannot use its own derive; its
-serde behaviour is covered by a unit test in `framework::json` instead, the one library crate that
-depends on both the derive and serde.
+`WriteColumn`/`ReadColumn` over the variant's explicit discriminant, and rejects a discriminant that
+does not fit in i8 or a variant carrying fields. The enum is free to derive serde for its name in json.
+Reading an unknown value is an error rather than a fallback variant — a value the schema does not have means
+the rust enum and the table have diverged, and a silent default would hide it.
 
 ## Params are written as literals
 
@@ -92,40 +87,73 @@ depends on both the derive and serde.
 `?` in the sql is replaced by the literal of the corresponding param, in order (`??` is a literal `?`). A
 count that doesn't match is an error. `?fields` is replaced by the fields of the row type.
 
-`QueryParam` is implemented for the types that have a literal, not for everything `Serialize`: a type without
+`QueryParam` is implemented for the types that have a literal, not for every column type: a type without
 one fails to compile instead of being bound in the wrong form. An `Enum8` value is bound as its number, e.g. `Level::Warn as i32`.
 
 `Debug` is part of the bound because the sql and its params are written to the action log on every
 statement. That is also why `Date`/`DateTime`/`Decimal64` implement `Debug` by hand: the log
 should show `2026-07-15`, not the nested debug of the inner type, and not a raw scaled integer.
 
-## Rows are plain serde structs
+## Rows are derived, not serialized
 
-There is no row derive. The columns are the fields as serde names them, so `#[serde(rename = ..)]` works:
+`#[derive(Row)]` maps a struct as `Entity` of [postgres](postgres.md) does, the table and every column are named
+explicitly:
 
-- `insert` takes the columns from the first row it writes, and lists them in the sql. Every row must
-  write every field, so `skip_serializing_if` is an error.
-- `select` asks `T` for its fields by starting to deserialize it (`RowType`), before the query is sent. A struct
-  is matched with the returned columns by name, in any order, and they must be the same set; a tuple is
-  matched by position; any other type reads the only column.
+```rust
+#[derive(Row)]
+#[table(name = "stat")]
+struct StatRow<'a> {
+    #[column(name = "timestamp")]
+    timestamp: DateTime,
+    ..
+}
+```
 
-**The number types are `i32`, `i64`, `u64` and `Decimal64<S>`** in a row, the same without `u64` as a param; add
-another one when a table needs it. Fewer types leave fewer ways to pick one that doesn't match the column, which
-nothing would catch. Any other is an error when the row is written or read, and doesn't compile as a param. `i8`
-and `u16` pass in a row only because `Enum8` and `Date` are written as them.
+Rows were plain serde structs before. That made a json concern of every column: `Decimal64` and `Enum8` took the
+serde impl of their type for the binary form, `rename` meant both, and a type no column has failed at runtime. Now a
+data model has no serde attribute, an api type no table, and a type can be both only by saying so twice.
+
+What a struct can do follows from what it is, misuse doesn't compile:
+
+| struct | `insert` | `select` |
+|---|---|---|
+| `#[table]`, owns its data | yes | yes |
+| `#[table]`, has a lifetime | yes | no, there is nothing to borrow from once the response is dropped |
+| no `#[table]`, a query result | no | yes |
+
+- `insert` takes the table and the columns from the row type.
+- `select` matches a struct with the returned columns by name, in any order, and they must be the same set.
+  Any other type reads the only column. A tuple is not a row, as in postgres: it is matched by position, so two
+  columns of one type could be swapped in the sql with no error.
+- A row that owns its data derives both sides, so all its columns must be readable; a write only view borrows.
+
+**A value is a column by `WriteColumn` / `ReadColumn`.** The number types are `i32`, `i64`, `u64` and
+`Decimal64<S>`, the same without `u64` as a param; any other doesn't compile. Add another one when a table needs it.
+Fewer types leave fewer ways to pick one that doesn't match the column.
 
 A server function can return a type that is not supported, which has to be converted in sql:
 
 - `avg()` and division return `Float64`, e.g. `toDecimal64(avg(price), 6)`
 - `sum()` of a `Decimal64` returns a 128 bit decimal, e.g. `toDecimal64(sum(price), 6)`
 
-`RowBinary` does not describe itself, and **types are not checked**: a rust type of the same width as the column
-but of another kind, e.g. `i64` for a `Float64` column or a `Decimal64` of another scale, gives a wrong value and
-no error. A select of a different width can also return a wrong number of rows, e.g. two `Int32` rows read as one
-`i64`. The official crate checked them against `DESCRIBE TABLE`. Most mistakes of a different width fail on the
-server as unreadable data, so check a new table by reading a row back as text.
+### Types are checked on select, not on insert
 
-A struct within a row (`Tuple` column) is not supported, a rust tuple is.
+`RowBinary` does not describe itself, a value of another type reads as a wrong one with no error, e.g. an `avg()`,
+which is `Float64`, into an `i64`.
+
+- **`select` compares the types.** The response carries the type of every column (`RowBinaryWithNamesAndTypes`), and
+  each `ReadColumn` says which it reads. They are compared once per query, also if it returns no rows, and a mismatch
+  is `row type does not match columns`. It costs no request; every query is a mapping of its own, so a test of one
+  says nothing of the next.
+- The match is exact: `count()` is `u64`, `Decimal64<S>` needs the same scale, `Option` a `Nullable` column and a
+  `Nullable` column an `Option`. `LowCardinality` and a timezone don't matter, they don't change the value, and
+  `bool` also reads `UInt8`, which is what a comparison returns. The names and values of an `Enum8` are not compared.
+- **`insert` doesn't.** It would take a `DESCRIBE TABLE` and a cache that an `ALTER TABLE` makes stale, for a mapping
+  that is fixed per table. Most mistakes of a different width fail on the server as unreadable data; one of the same
+  width, e.g. a `Decimal64` of another scale, stores a wrong value. A row that is also selected is checked by reading
+  it back, for one that is only inserted check a new table with `toString(..)`.
+
+A `Tuple` column is not supported.
 
 ### A borrowed row is how a consumer avoids copying a message it already has
 
@@ -134,14 +162,14 @@ row forces a copy of every string out of the message, for a row that dies at the
 [`log_processor`](../app/log_processor/src/kafka) is the clear case: every row borrows from
 the original batch; see [log processor](log_processor.md).
 
-### A `Map` column is anything that serializes as a map
+### A `Map` column is a `HashMap`, a slice of pairs or a view
 
-A `HashMap` works, and so does a view of the app's own data. A message that already carries its key/value pairs
+A `HashMap` works, and so does the app's own data. A message that already carries its key/value pairs
 as an ordered `Vec` — which [the action record](action_log.md) does, deliberately — is written as
-the slice of pairs it is, a map and an array of tuples have the same bytes. Only entries that are split, converted
-or merged need a small wrapper that serializes as a map, e.g. `SingleContext` in
+the slice of pairs it is. Only entries that are split, converted
+or merged need a small view that implements `WriteColumn` with `write_map`, e.g. `SingleContext` in
 [`log_processor_rs`](../app/log_processor_rs/src/nats/action_handler.rs). Neither builds a `HashMap` per row.
-The length must be known up front.
+The entries are counted as they are written, so a view doesn't iterate twice.
 
 Two properties follow from `Map` being an array of tuples in clickhouse, and both are relied on:
 
@@ -152,7 +180,7 @@ Two properties follow from `Map` being an array of tuples in clickhouse, and bot
 
 Log consumers rely on the [reserved framework-key convention](action_log.md#framework-keys-are-reserved-by-convention):
 application context and stats must not collide with framework-generated keys. They intentionally
-omit collision handling and overwrite-precedence guarantees to keep serialization simple and avoid
+omit collision handling and overwrite-precedence guarantees to keep writing a row simple and avoid
 extra allocations and hashing.
 
 ## Behaviour
@@ -180,8 +208,8 @@ extra allocations and hashing.
 
 ## Known gaps
 
-- **No schema check.** A rust row whose columns drifted from the table fails at the first insert, at runtime,
-  per app, and types are not checked at all, see [rows](#rows-are-plain-serde-structs).
-- **The order of a `Map` column is lost on the way out**, if it is read into a `HashMap`.
+- **No schema check on insert.** A rust row whose columns drifted from the table fails at the first insert, at runtime,
+  per app, and [types are not checked](#types-are-checked-on-select-not-on-insert).
+- **The order of a `Map` column is lost on the way out**, if it is read into a `HashMap`; `Vec<(K, V)>` keeps it.
 - **No `Decimal64` arithmetic.** It converts and compares; anything else goes through f64 and gives
   up the exactness the storage has.

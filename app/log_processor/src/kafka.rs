@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
+use framework::exception::Exception;
+use framework_clickhouse::ColumnWriter;
+use framework_clickhouse::WriteColumn;
 use framework_clickhouse::types::Decimal64;
 use framework_macro::Enum8;
-use serde::Serialize;
-use serde::Serializer;
-use serde::ser::SerializeMap as _;
 
 pub(crate) mod action_log_handler;
 pub(crate) mod event_handler;
@@ -28,16 +28,17 @@ impl LogResult {
     }
 }
 
-// a clickhouse Map column is not nullable, so a map java core-ng left out serializes as empty
+// a clickhouse Map column is not nullable, so a map java core-ng left out is written as empty
 struct OptionMap<'a, V>(Option<&'a HashMap<String, V>>);
 
-impl<V: Serialize> Serialize for OptionMap<'_, V> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.0.map_or(0, HashMap::len)))?;
-        for (key, value) in self.0.into_iter().flatten() {
-            map.serialize_entry(key, value)?;
-        }
-        map.end()
+impl<V: WriteColumn> WriteColumn for OptionMap<'_, V> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        writer.write_map(|map| {
+            for (key, value) in self.0.into_iter().flatten() {
+                map.entry(key, value)?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -48,16 +49,16 @@ struct Stats<'a> {
     stats: Option<&'a HashMap<String, f64>>,
 }
 
-impl Serialize for Stats<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let entries = usize::from(self.elapsed.is_some()) + self.stats.map_or(0, HashMap::len);
-        let mut map = serializer.serialize_map(Some(entries))?;
-        if let Some(elapsed) = self.elapsed {
-            map.serialize_entry("elapsed", &Decimal64::<3>::from(elapsed as f64))?;
-        }
-        for (key, value) in self.stats.into_iter().flatten() {
-            map.serialize_entry(key, &Decimal64::<3>::from(*value))?;
-        }
-        map.end()
+impl WriteColumn for Stats<'_> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        writer.write_map(|map| {
+            if let Some(elapsed) = self.elapsed {
+                map.entry("elapsed", &Decimal64::<3>::from(elapsed as f64))?;
+            }
+            for (key, value) in self.stats.into_iter().flatten() {
+                map.entry(key, &Decimal64::<3>::from(*value))?;
+            }
+            Ok(())
+        })
     }
 }

@@ -33,21 +33,25 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
     }
 
     Ok(quote! {
-        impl serde::Serialize for #ident {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
-                serializer.serialize_i8(match self {
+        impl framework_clickhouse::WriteColumn for #ident {
+            fn write_column(&self, writer: &mut framework_clickhouse::ColumnWriter) -> ::std::result::Result<(), framework::exception::Exception> {
+                writer.__write_enum8(match self {
                     #(#ident::#variants => #values,)*
-                })
+                });
+                Ok(())
             }
         }
 
-        impl<'de> serde::Deserialize<'de> for #ident {
-            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> ::std::result::Result<#ident, D::Error> {
-                let value = <i8 as serde::Deserialize>::deserialize(deserializer)?;
-                match value {
-                    #(#values => Ok(#ident::#variants),)*
-                    _ => Err(serde::de::Error::custom(format!("unknown enum value, value={value}"))),
-                }
+        impl framework_clickhouse::ReadColumn for #ident {
+            fn match_type(column_type: &str) -> bool {
+                column_type.starts_with("Enum8(")
+            }
+
+            fn read_column(reader: &mut framework_clickhouse::ColumnReader<'_>) -> ::std::result::Result<Self, framework::exception::Exception> {
+                reader.__read_enum8(|value| match value {
+                    #(#values => Some(#ident::#variants),)*
+                    _ => None,
+                })
             }
         }
     })
@@ -92,25 +96,29 @@ mod tests {
         assert_eq!(
             output.to_string(),
             quote! {
-                impl serde::Serialize for ActionResult {
-                    fn serialize<S: serde::Serializer>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
-                        serializer.serialize_i8(match self {
+                impl framework_clickhouse::WriteColumn for ActionResult {
+                    fn write_column(&self, writer: &mut framework_clickhouse::ColumnWriter) -> ::std::result::Result<(), framework::exception::Exception> {
+                        writer.__write_enum8(match self {
                             ActionResult::Ok => 1,
                             ActionResult::Warn => 2,
                             ActionResult::Error => -3,
-                        })
+                        });
+                        Ok(())
                     }
                 }
 
-                impl<'de> serde::Deserialize<'de> for ActionResult {
-                    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> ::std::result::Result<ActionResult, D::Error> {
-                        let value = <i8 as serde::Deserialize>::deserialize(deserializer)?;
-                        match value {
-                            1 => Ok(ActionResult::Ok),
-                            2 => Ok(ActionResult::Warn),
-                            -3 => Ok(ActionResult::Error),
-                            _ => Err(serde::de::Error::custom(format!("unknown enum value, value={value}"))),
-                        }
+                impl framework_clickhouse::ReadColumn for ActionResult {
+                    fn match_type(column_type: &str) -> bool {
+                        column_type.starts_with("Enum8(")
+                    }
+
+                    fn read_column(reader: &mut framework_clickhouse::ColumnReader<'_>) -> ::std::result::Result<Self, framework::exception::Exception> {
+                        reader.__read_enum8(|value| match value {
+                            1 => Some(ActionResult::Ok),
+                            2 => Some(ActionResult::Warn),
+                            -3 => Some(ActionResult::Error),
+                            _ => None,
+                        })
                     }
                 }
             }

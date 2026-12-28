@@ -2,16 +2,19 @@ use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Formatter;
 
+use framework::exception::Exception;
 use framework::write_str;
-use serde::Deserialize;
-use serde::Serialize;
 
+use crate::column::ColumnReader;
+use crate::column::ColumnWriter;
+use crate::column::ReadColumn;
+use crate::column::WriteColumn;
+use crate::column::type_args;
 use crate::sql::QueryParam;
 
-// maps to clickhouse Decimal64(S): RowBinary carries the raw Int64 scaled by 10^S, which serde(transparent)
-// over i64 gives. Apps pin the scale by alias, e.g. `type Amount = framework_clickhouse::Decimal<6>;`
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
-#[serde(transparent)]
+// maps to clickhouse Decimal64(S): RowBinary carries the raw Int64 scaled by 10^S.
+// Apps pin the scale by alias, e.g. `type Amount = framework_clickhouse::types::Decimal64<6>;`
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Decimal64<const S: u8>(i64);
 
 impl<const S: u8> Decimal64<S> {
@@ -53,6 +56,25 @@ impl<const S: u8> QueryParam for Decimal64<S> {
     }
 }
 
+impl<const S: u8> WriteColumn for Decimal64<S> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        self.0.write_column(writer)
+    }
+}
+
+impl<const S: u8> ReadColumn for Decimal64<S> {
+    // the server names it by precision, 10 to 18 digits are stored as 64 bits
+    fn match_type(column_type: &str) -> bool {
+        type_args(column_type, "Decimal").and_then(|args| args.split_once(", ")).is_some_and(|(precision, scale)| {
+            precision.parse().is_ok_and(|precision: u8| (10..=18).contains(&precision)) && scale.parse() == Ok(S)
+        })
+    }
+
+    fn read_column(reader: &mut ColumnReader<'_>) -> Result<Decimal64<S>, Exception> {
+        Ok(Decimal64(i64::read_column(reader)?))
+    }
+}
+
 impl<const S: u8> From<f64> for Decimal64<S> {
     fn from(amount: f64) -> Decimal64<S> {
         Decimal64::<S>::from_f64(amount)
@@ -67,8 +89,6 @@ impl<const S: u8> From<Decimal64<S>> for f64 {
 
 #[cfg(test)]
 mod tests {
-    use framework::json;
-
     use super::Decimal64;
 
     // this is what ClickHouse logs as a query param
@@ -106,12 +126,5 @@ mod tests {
     fn f64_round_trip() {
         let amount = 1_234_567_890.123_456;
         assert_eq!(f64::from(Decimal64::<6>::from(amount)), amount);
-    }
-
-    #[test]
-    fn serde() {
-        let decimal: Decimal64<6> = json::from_json("12345678").unwrap();
-        assert_eq!(decimal, Decimal64(12_345_678));
-        assert_eq!(json::to_json(&decimal).unwrap(), "12345678");
     }
 }

@@ -6,7 +6,7 @@ use framework::time::Date;
 use framework::time::DateTime;
 use framework::write_str;
 
-use crate::row_binary::RowType;
+use crate::row::RowType;
 
 /// A param is written into the sql as a literal; `Debug` is what the action log shows.
 pub trait QueryParam: Debug + Sync {
@@ -108,7 +108,7 @@ pub(crate) fn build_sql(
             let Some(RowType::Struct(fields)) = row_type else {
                 return Err(exception!("?fields requires a struct row"));
             };
-            write_columns(&mut sql, fields);
+            write_columns(&mut sql, fields.iter().map(|(name, _)| *name));
             rest = after;
         } else {
             params.next().ok_or_else(|| exception!("sql has more placeholders than params"))?.write_sql(&mut sql);
@@ -123,8 +123,8 @@ pub(crate) fn build_sql(
 }
 
 // quoted, a column can be named as a keyword
-pub(crate) fn write_columns(sql: &mut String, columns: &[&str]) {
-    for (index, column) in columns.iter().enumerate() {
+pub(crate) fn write_columns<'a>(sql: &mut String, columns: impl Iterator<Item = &'a str>) {
+    for (index, column) in columns.enumerate() {
         if index > 0 {
             sql.push(',');
         }
@@ -139,8 +139,11 @@ mod tests {
 
     use super::QueryParam;
     use super::build_sql;
-    use crate::row_binary::RowType;
+    use crate::row::FieldType;
+    use crate::row::RowType;
     use crate::types::Decimal64;
+
+    const STRING: FieldType = FieldType::of::<String>();
 
     fn literal(param: &dyn QueryParam) -> String {
         let mut sql = String::new();
@@ -170,9 +173,9 @@ mod tests {
         let sql = build_sql("SELECT a ?? b WHERE x = ? AND y = ?", &[&"?", &1], None).unwrap();
         assert_eq!(sql, "SELECT a ? b WHERE x = '?' AND y = 1");
 
-        let row_type = Some(RowType::Struct(&["id", "type"]));
+        let row_type = Some(RowType::Struct(&[("id", STRING), ("type", STRING)]));
         assert_eq!(build_sql("SELECT ?fields FROM t", &[], row_type).unwrap(), "SELECT `id`,`type` FROM t");
-        build_sql("SELECT ?fields FROM t", &[], Some(RowType::Value)).unwrap_err();
+        build_sql("SELECT ?fields FROM t", &[], Some(RowType::Value(STRING))).unwrap_err();
     }
 
     #[test]

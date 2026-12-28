@@ -8,11 +8,13 @@ use syn::Expr;
 use syn::Field;
 use syn::Fields::Named;
 use syn::FieldsNamed;
+use syn::Generics;
 use syn::Ident;
 use syn::Lit;
 use syn::Meta;
 use syn::Result;
 use syn::Token;
+use syn::Type;
 use syn::Visibility;
 use syn::parse2;
 use syn::punctuated::Punctuated;
@@ -20,16 +22,19 @@ use syn::token::Comma;
 
 pub(crate) struct StructModel {
     pub(crate) ident: Ident,
+    pub(crate) generics: Generics,
     attrs: Vec<AttributeModel>,
     pub(crate) fields: Vec<FieldModel>,
 }
 
 impl StructModel {
     pub(crate) fn attr(&self, attr_name: &'static str) -> Result<&AttributeModel> {
-        self.attrs
-            .iter()
-            .find(|attr| attr.attr.path().is_ident(attr_name))
+        self.optional_attr(attr_name)
             .ok_or_else(|| Error::new_spanned(&self.ident, format!("can not find {attr_name} attribute")))
+    }
+
+    pub(crate) fn optional_attr(&self, attr_name: &'static str) -> Option<&AttributeModel> {
+        self.attrs.iter().find(|attr| attr.attr.path().is_ident(attr_name))
     }
 }
 
@@ -37,6 +42,7 @@ pub(crate) struct FieldModel {
     pub(crate) ident: Ident,
     pub(crate) vis: Visibility,
     pub(crate) field_type: String,
+    pub(crate) ty: Type,
     attrs: Vec<AttributeModel>,
 }
 
@@ -110,11 +116,11 @@ pub(crate) fn parse_struct(tokens: TokenStream) -> Result<StructModel> {
             let field_ident = field.ident.expect("field must be named");
             let field_attrs = field.attrs.into_iter().map(|attr| AttributeModel { attr }).collect();
             let field_type = field.ty.to_token_stream().to_string().replace(' ', "");
-            FieldModel { ident: field_ident, vis: field.vis, field_type, attrs: field_attrs }
+            FieldModel { ident: field_ident, vis: field.vis, field_type, ty: field.ty, attrs: field_attrs }
         })
         .collect();
 
-    Ok(StructModel { ident, attrs, fields })
+    Ok(StructModel { ident, generics: ast.generics, attrs, fields })
 }
 
 #[cfg(test)]

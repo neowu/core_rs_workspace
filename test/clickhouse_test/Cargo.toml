@@ -12,7 +12,6 @@ framework_clickhouse.workspace = true
 [dev-dependencies]
 framework.workspace = true
 framework_macro.workspace = true
-serde.workspace = true
 tokio.workspace = true
 
 [lints]

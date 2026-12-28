@@ -4,15 +4,14 @@ use framework::exception::Exception;
 use framework::time::DateTime;
 use framework::write_str;
 use framework_clickhouse::ClickHouse;
+use framework_clickhouse::ColumnWriter;
+use framework_clickhouse::WriteColumn;
 use framework_clickhouse::types::Decimal64;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
+use framework_macro::Row;
 use framework_macro::Validate;
 use serde::Deserialize;
-use serde::Serialize;
-use serde::Serializer;
-use serde::ser::SerializeMap as _;
-use serde::ser::SerializeSeq as _;
 
 use crate::alert::Alert;
 use crate::alert::AlertService;
@@ -54,7 +53,7 @@ struct PerformanceStatMessage {
 impl PerformanceStatMessage {
     // the suffix each counter takes under the perf category's key; the four optional ones are
     // absent for categories that do not track them
-    fn counters(&self) -> impl Iterator<Item = (&'static str, i64)> + Clone {
+    fn counters(&self) -> impl Iterator<Item = (&'static str, i64)> {
         [
             Some(("elapsed", self.total_elapsed)),
             Some(("count", self.count)),
@@ -96,29 +95,49 @@ fn alert(service: &AlertService, payload: &ActionLogMessage) {
     });
 }
 
-#[derive(Serialize)]
+#[derive(Row)]
+#[table(name = "action")]
 struct ActionRow<'a> {
+    #[column(name = "timestamp")]
     timestamp: DateTime,
+    #[column(name = "id")]
     id: &'a str,
+    #[column(name = "app")]
     app: &'a str,
+    #[column(name = "host")]
     host: &'a str,
+    #[column(name = "result")]
     result: LogResult,
+    #[column(name = "action")]
     action: &'a str,
+    #[column(name = "ref_id")]
     ref_id: Option<&'a str>,
+    #[column(name = "ref_ids")]
     ref_ids: &'a [String],
+    #[column(name = "error_code")]
     error_code: Option<&'a str>,
+    #[column(name = "error_message")]
     error_message: Option<&'a str>,
+    #[column(name = "context")]
     context: SingleContext<'a>,
+    #[column(name = "multi_context")]
     multi_context: MultiContext<'a>,
+    #[column(name = "stats")]
     stats: ActionStats<'a>,
 }
 
-#[derive(Serialize)]
+#[derive(Row)]
+#[table(name = "trace")]
 struct TraceRow<'a> {
+    #[column(name = "timestamp")]
     timestamp: DateTime,
+    #[column(name = "id")]
     id: &'a str,
+    #[column(name = "app")]
     app: &'a str,
+    #[column(name = "error_code")]
     error_code: Option<&'a str>,
+    #[column(name = "content")]
     content: &'a str,
 }
 
@@ -128,60 +147,51 @@ struct SingleContext<'a>(&'a ActionLogMessage);
 
 struct MultiContext<'a>(&'a ActionLogMessage);
 
-const fn is_single(values: &[Option<String>]) -> bool {
-    matches!(values, [Some(_)])
-}
-
-impl Serialize for SingleContext<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let payload = self.0;
-        let clients = payload.clients.as_deref().unwrap_or_default();
-        let entries =
-            payload.context.values().filter(|values| is_single(values)).count() + usize::from(clients.len() == 1);
-        let mut map = serializer.serialize_map(Some(entries))?;
-        for (key, values) in &payload.context {
-            if let [Some(value)] = values.as_slice() {
-                map.serialize_entry(key, value)?;
+impl WriteColumn for SingleContext<'_> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        writer.write_map(|map| {
+            for (key, values) in &self.0.context {
+                if let [Some(value)] = values.as_slice() {
+                    map.entry(key, value)?;
+                }
             }
-        }
-        if let [client] = clients {
-            map.serialize_entry("client", client)?;
-        }
-        map.end()
+            if let Some([client]) = self.0.clients.as_deref() {
+                map.entry("client", client)?;
+            }
+            Ok(())
+        })
     }
 }
 
-impl Serialize for MultiContext<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let payload = self.0;
-        let clients = payload.clients.as_deref();
-        let entries = payload.context.values().filter(|values| !is_single(values)).count()
-            + usize::from(clients.is_some_and(|clients| clients.len() != 1));
-        let mut map = serializer.serialize_map(Some(entries))?;
-        for (key, values) in &payload.context {
-            if !is_single(values) {
-                map.serialize_entry(key, &Values(values))?;
+impl WriteColumn for MultiContext<'_> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        writer.write_map(|map| {
+            for (key, values) in &self.0.context {
+                if !matches!(values.as_slice(), [Some(_)]) {
+                    map.entry(key, &Values(values))?;
+                }
             }
-        }
-        if let Some(clients) = clients
-            && clients.len() != 1
-        {
-            map.serialize_entry("client", clients)?;
-        }
-        map.end()
+            if let Some(clients) = self.0.clients.as_deref()
+                && clients.len() != 1
+            {
+                map.entry("client", clients)?;
+            }
+            Ok(())
+        })
     }
 }
 
 // a context value java core-ng sent as null is dropped rather than stored
 struct Values<'a>(&'a [Option<String>]);
 
-impl Serialize for Values<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(self.0.iter().flatten().count()))?;
-        for value in self.0.iter().flatten() {
-            seq.serialize_element(value)?;
-        }
-        seq.end()
+impl WriteColumn for Values<'_> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        writer.write_array(|array| {
+            for value in self.0.iter().flatten() {
+                array.item(value)?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -189,27 +199,23 @@ impl Serialize for Values<'_> {
 // with keys formatted into one reused buffer, so nothing is collected per row
 struct ActionStats<'a>(&'a ActionLogMessage);
 
-impl Serialize for ActionStats<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let payload = self.0;
-        let perf_stats = payload.perf_stats.iter().flatten();
-        let entries = 1
-            + payload.stats.as_ref().map_or(0, HashMap::len)
-            + perf_stats.clone().map(|(_, perf)| perf.counters().count()).sum::<usize>();
-        let mut map = serializer.serialize_map(Some(entries))?;
-        map.serialize_entry("elapsed", &Decimal64::<3>::from(payload.elapsed as f64))?;
-        for (key, value) in payload.stats.iter().flatten() {
-            map.serialize_entry(key, &Decimal64::<3>::from(*value))?;
-        }
-        let mut name = String::new();
-        for (key, perf) in perf_stats {
-            for (suffix, value) in perf.counters() {
-                name.clear();
-                write_str!(&mut name, "{key}_{suffix}");
-                map.serialize_entry(name.as_str(), &Decimal64::<3>::from(value as f64))?;
+impl WriteColumn for ActionStats<'_> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        writer.write_map(|map| {
+            map.entry("elapsed", &Decimal64::<3>::from(self.0.elapsed as f64))?;
+            for (key, value) in self.0.stats.iter().flatten() {
+                map.entry(key, &Decimal64::<3>::from(*value))?;
             }
-        }
-        map.end()
+            let mut name = String::new();
+            for (key, perf) in self.0.perf_stats.iter().flatten() {
+                for (suffix, value) in perf.counters() {
+                    name.clear();
+                    write_str!(&mut name, "{key}_{suffix}");
+                    map.entry(name.as_str(), &Decimal64::<3>::from(value as f64))?;
+                }
+            }
+            Ok(())
+        })
     }
 }
 
@@ -234,9 +240,9 @@ async fn insert_to_clickhouse(
         }
     }
 
-    clickhouse.insert("action", &actions).await?;
+    clickhouse.insert(&actions).await?;
     if !traces.is_empty() {
-        clickhouse.insert("trace", &traces).await?;
+        clickhouse.insert(&traces).await?;
     }
     Ok(())
 }

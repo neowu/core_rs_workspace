@@ -4,24 +4,34 @@ use framework::appender::MetricsMessage;
 use framework::exception::Exception;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
+use framework_macro::Row;
 use framework_nats::consumer::Message;
-use serde::Serialize;
 
 use crate::nats::Severity;
 use crate::state::AppState;
 
 // borrows from the message, same as ActionRow
-#[derive(Serialize)]
+#[derive(Row)]
+#[table(name = "metrics_rs")]
 struct MetricsRow<'a> {
+    #[column(name = "timestamp")]
     timestamp: DateTime,
+    #[column(name = "id")]
     id: &'a str,
+    #[column(name = "app")]
     app: &'a str,
+    #[column(name = "host")]
     host: &'a str,
+    #[column(name = "severity")]
     severity: Severity,
+    #[column(name = "error_code")]
     error_code: Option<&'a str>,
+    #[column(name = "error_message")]
     error_message: Option<&'a str>,
     // ordered pairs are written the same as a map
+    #[column(name = "stats")]
     stats: &'a [(Cow<'static, str>, u64)],
+    #[column(name = "info")]
     info: &'a [(Cow<'static, str>, String)],
 }
 
@@ -40,7 +50,7 @@ pub(crate) async fn metrics_message_handler(
 
 async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<MetricsMessage>]) -> Result<(), Exception> {
     let rows: Vec<MetricsRow> = messages.iter().map(|message| to_metrics_row(&message.payload)).collect();
-    clickhouse.insert("metrics_rs", &rows).await
+    clickhouse.insert(&rows).await
 }
 
 fn to_metrics_row(payload: &MetricsMessage) -> MetricsRow<'_> {

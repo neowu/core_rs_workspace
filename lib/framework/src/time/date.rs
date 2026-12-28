@@ -9,7 +9,6 @@ use serde::Deserializer;
 use serde::Serialize;
 use serde::Serializer;
 use serde::de;
-use serde::ser;
 use time::macros::format_description;
 
 use crate::exception;
@@ -83,31 +82,16 @@ impl Sub for Date {
     }
 }
 
-const EPOCH: Date = Date::new(1970, 1, 1);
-
-// 'YYYY-MM-DD' in json, u16 days since 1970-01-01 in a binary format, which is a Date column of clickhouse,
-// see spec/clickhouse.md
 impl Serialize for Date {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if serializer.is_human_readable() {
-            serializer.serialize_str(&self.to_rfc3339())
-        } else {
-            let days = u16::try_from(*self - EPOCH)
-                .map_err(|_err| ser::Error::custom(format!("date is out of range, date={self:?}")))?;
-            serializer.serialize_u16(days)
-        }
+        serializer.serialize_str(&self.to_rfc3339())
     }
 }
 
 impl<'de> Deserialize<'de> for Date {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
-        if deserializer.is_human_readable() {
-            let value = Cow::<str>::deserialize(deserializer)?;
-            Date::parse(&value).map_err(de::Error::custom)
-        } else {
-            let days = u16::deserialize(deserializer)?;
-            EPOCH.add_days(days as i64).map_err(de::Error::custom)
-        }
+        let value = Cow::<str>::deserialize(deserializer)?;
+        Date::parse(&value).map_err(de::Error::custom)
     }
 }
 

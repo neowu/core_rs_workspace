@@ -8,8 +8,8 @@ plain `#[test]`, and the rules below do not apply to it: it runs `cargo lint` on
 
 `test/` is for `#[e2e_test]` tests and tests that need a downstream crate. A test that only needs
 its own crate is a unit test and stays there, in `#[cfg(test)] mod tests`: the usage tests of
-`framework::time` and `framework::number` are, and the tests of what `#[derive(Validate)]` and
-`#[derive(Enum8)]` generate, in `framework::validate` and `framework::json`. A unit test that reads asset
+`framework::time` and `framework::number` are, and the tests of what `#[derive(Validate)]`
+generates, in `framework::validate`. A unit test that reads asset
 files keeps them in the crate's `tests/assets/`, as the api validator tests of `log_processor` do; the
 crate's `tests/` holds no test code. No test keeps an item `pub` or alive, see [lint](../lint.md).
 

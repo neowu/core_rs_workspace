@@ -4,8 +4,8 @@ use framework::exception::Exception;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
 use framework_kafka::consumer::Message;
+use framework_macro::Row;
 use log_interface::EventMessage;
-use serde::Serialize;
 
 use crate::alert::Alert;
 use crate::alert::AlertService;
@@ -44,24 +44,36 @@ fn alert(service: &AlertService, payload: &EventMessage) {
     });
 }
 
-#[derive(Serialize)]
+#[derive(Row)]
+#[table(name = "event")]
 struct EventRow<'a> {
+    #[column(name = "timestamp")]
     timestamp: DateTime,
+    #[column(name = "id")]
     id: &'a str,
+    #[column(name = "app")]
     app: &'a str,
+    #[column(name = "client_timestamp")]
     client_timestamp: DateTime,
+    #[column(name = "result")]
     result: LogResult,
+    #[column(name = "action")]
     action: &'a str,
+    #[column(name = "error_code")]
     error_code: Option<&'a str>,
+    #[column(name = "error_message")]
     error_message: Option<&'a str>,
+    #[column(name = "context")]
     context: &'a HashMap<String, String>,
+    #[column(name = "stats")]
     stats: Stats<'a>,
+    #[column(name = "info")]
     info: OptionMap<'a, String>,
 }
 
 async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<EventMessage>]) -> Result<(), Exception> {
     let events: Vec<EventRow> = messages.iter().map(|message| to_event_row(&message.payload)).collect();
-    clickhouse.insert("event", &events).await
+    clickhouse.insert(&events).await
 }
 
 fn to_event_row(payload: &EventMessage) -> EventRow<'_> {

@@ -11,7 +11,6 @@ bytes.workspace = true
 framework.workspace = true
 lz4_flex = { version = "0", default-features = false, features = ["frame", "safe-decode", "safe-encode", "std"] }
 percent-encoding.workspace = true
-serde.workspace = true
 
 [lints]
 workspace = true

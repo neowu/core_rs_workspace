@@ -29,8 +29,15 @@ pub fn from_row(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
     postgres::from_row::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
 }
 
-/// Derive serde `Serialize`/`Deserialize` for a fieldless enum mapped to a clickhouse Enum8 column;
-/// serialized as the i8 discriminant, e.g. `Ok = 1` <-> `1`.
+/// Derives `framework_clickhouse::InsertRow` for a struct with `#[table]`, and `framework_clickhouse::SelectRow` for
+/// one that owns its data; every field names its column with `#[column(name = "..")]`, see spec/clickhouse.md.
+#[proc_macro_derive(Row, attributes(table, column))]
+pub fn row(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    clickhouse::row::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
+}
+
+/// Derives `framework_clickhouse::WriteColumn` / `ReadColumn` for a fieldless enum mapped to a clickhouse Enum8 column,
+/// carried as the i8 discriminant, e.g. `Ok = 1` <-> `1`.
 #[proc_macro_derive(Enum8)]
 pub fn enum8(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
     clickhouse::enum8::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()

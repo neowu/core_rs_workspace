@@ -236,7 +236,6 @@ dependencies = [
  "framework",
  "framework_clickhouse",
  "framework_macro",
- "serde",
  "tokio",
 ]
 
@@ -628,7 +627,6 @@ dependencies = [
  "framework",
  "lz4_flex",
  "percent-encoding",
- "serde",
 ]
 
 [[package]]

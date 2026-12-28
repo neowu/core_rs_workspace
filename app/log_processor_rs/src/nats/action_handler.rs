@@ -5,74 +5,94 @@ use framework::appender::ContextValues;
 use framework::exception::Exception;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
+use framework_clickhouse::ColumnWriter;
+use framework_clickhouse::WriteColumn;
+use framework_macro::Row;
 use framework_nats::consumer::Message;
-use serde::Serialize;
-use serde::Serializer;
-use serde::ser::SerializeMap as _;
 
 use crate::nats::Severity;
 use crate::state::AppState;
 
-// the row borrows from the message and its map columns serialize from the message's own ordered pairs,
+// the row borrows from the message and its map columns are written from the message's own ordered pairs,
 // so a batch is inserted without copying a string or building a HashMap per row
-#[derive(Serialize)]
+#[derive(Row)]
+#[table(name = "action_rs")]
 struct ActionRow<'a> {
+    #[column(name = "timestamp")]
     timestamp: DateTime,
+    #[column(name = "id")]
     id: &'a str,
+    #[column(name = "app")]
     app: &'a str,
+    #[column(name = "host")]
     host: &'a str,
+    #[column(name = "severity")]
     severity: Severity,
+    #[column(name = "kind")]
     kind: &'a str,
+    #[column(name = "ref_id")]
     ref_id: Option<&'a str>,
+    #[column(name = "ref_ids")]
     ref_ids: &'a [String],
+    #[column(name = "error_code")]
     error_code: Option<&'a str>,
+    #[column(name = "error_message")]
     error_message: Option<&'a str>,
+    #[column(name = "context")]
     context: SingleContext<'a>,
+    #[column(name = "multi_context")]
     multi_context: MultiContext<'a>,
     // ordered pairs are written the same as a map
+    #[column(name = "stats")]
     stats: &'a [(Cow<'static, str>, u64)],
 }
 
-#[derive(Serialize)]
+#[derive(Row)]
+#[table(name = "trace_rs")]
 struct TraceRow<'a> {
+    #[column(name = "timestamp")]
     timestamp: DateTime,
+    #[column(name = "id")]
     id: &'a str,
+    #[column(name = "app")]
     app: &'a str,
+    #[column(name = "error_code")]
     error_code: Option<&'a str>,
+    #[column(name = "content")]
     content: &'a str,
 }
 
 type Context = (Cow<'static, str>, ContextValues);
 
-// the two halves of the context split are views over the same slice, neither is materialized;
-// each counts its entries first, since RowBinary needs the length up front
-#[derive(Debug)]
+// the two halves of the context split are views over the same slice, neither is materialized
 struct SingleContext<'a>(&'a [Context]);
 
-#[derive(Debug)]
 struct MultiContext<'a>(&'a [Context]);
 
-impl Serialize for SingleContext<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.0.iter().filter(|(_, values)| values.len() == 1).count()))?;
-        for (key, values) in self.0 {
-            if let [value] = values.as_slice() {
-                map.serialize_entry(key.as_ref(), value)?;
-            }
-        }
-        map.end()
+impl<'a> SingleContext<'a> {
+    fn entries(&self) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.0.iter().filter_map(|(key, values)| match values.as_slice() {
+            [value] => Some((key.as_ref(), value.as_str())),
+            _ => None,
+        })
     }
 }
 
-impl Serialize for MultiContext<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.0.iter().filter(|(_, values)| values.len() != 1).count()))?;
-        for (key, values) in self.0 {
-            if values.len() != 1 {
-                map.serialize_entry(key.as_ref(), values.as_slice())?;
-            }
-        }
-        map.end()
+impl<'a> MultiContext<'a> {
+    fn entries(&self) -> impl Iterator<Item = (&'a str, &'a [String])> {
+        self.0.iter().filter(|(_, values)| values.len() != 1).map(|(key, values)| (key.as_ref(), values.as_slice()))
+    }
+}
+
+impl WriteColumn for SingleContext<'_> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        writer.write_map(|map| self.entries().try_for_each(|(key, value)| map.entry(key, value)))
+    }
+}
+
+impl WriteColumn for MultiContext<'_> {
+    fn write_column(&self, writer: &mut ColumnWriter) -> Result<(), Exception> {
+        writer.write_map(|map| self.entries().try_for_each(|(key, values)| map.entry(key, values)))
     }
 }
 
@@ -107,9 +127,9 @@ async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<Actio
         actions.push(to_action_row(payload));
     }
 
-    clickhouse.insert("action_rs", &actions).await?;
+    clickhouse.insert(&actions).await?;
     if !traces.is_empty() {
-        clickhouse.insert("trace_rs", &traces).await?;
+        clickhouse.insert(&traces).await?;
     }
     Ok(())
 }
@@ -177,8 +197,11 @@ mod tests {
 
         let row = to_action_row(&action);
 
-        assert_eq!(json::to_json(&row.context).unwrap(), r#"{"subject":"log.action"}"#);
-        assert_eq!(json::to_json(&row.multi_context).unwrap(), r#"{"client":["a","b"],"empty":[]}"#);
+        assert_eq!(row.context.entries().collect::<Vec<_>>(), [("subject", "log.action")]);
+        assert_eq!(
+            row.multi_context.entries().collect::<Vec<_>>(),
+            [("client", ["a".to_owned(), "b".to_owned()].as_slice()), ("empty", [].as_slice())]
+        );
     }
 
     // a repeated context key stays a repeated map entry rather than overwriting, which is what the
@@ -191,7 +214,7 @@ mod tests {
 
         let row = to_action_row(&action);
 
-        assert_eq!(json::to_json(&row.context).unwrap(), r#"{"path":"/a","path":"/b"}"#);
+        assert_eq!(row.context.entries().collect::<Vec<_>>(), [("path", "/a"), ("path", "/b")]);
     }
 
     #[test]
@@ -208,7 +231,7 @@ mod tests {
         assert_eq!(row.host, "host");
         assert_eq!(row.kind, "message");
         assert_eq!(row.stats, [("elapsed".into(), 42)]);
-        assert_eq!(json::to_json(&row.context).unwrap(), r#"{"subject":"log.action"}"#);
+        assert_eq!(row.context.entries().collect::<Vec<_>>(), [("subject", "log.action")]);
     }
 
     #[test]

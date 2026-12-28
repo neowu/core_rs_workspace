@@ -2,7 +2,7 @@ use framework::exception::Exception;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
 use framework_kafka::consumer::Message;
-use serde::Serialize;
+use framework_macro::Row;
 
 use crate::alert::Alert;
 use crate::alert::AlertService;
@@ -42,22 +42,32 @@ fn alert(service: &AlertService, payload: &StatMessage) {
     });
 }
 
-#[derive(Serialize)]
+#[derive(Row)]
+#[table(name = "stat")]
 struct StatRow<'a> {
+    #[column(name = "timestamp")]
     timestamp: DateTime,
+    #[column(name = "id")]
     id: &'a str,
+    #[column(name = "app")]
     app: &'a str,
+    #[column(name = "host")]
     host: &'a str,
+    #[column(name = "result")]
     result: LogResult,
+    #[column(name = "error_code")]
     error_code: Option<&'a str>,
+    #[column(name = "error_message")]
     error_message: Option<&'a str>,
+    #[column(name = "stats")]
     stats: Stats<'a>,
+    #[column(name = "info")]
     info: OptionMap<'a, String>,
 }
 
 async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<StatMessage>]) -> Result<(), Exception> {
     let stats: Vec<StatRow> = messages.iter().map(|message| to_stat_row(&message.payload)).collect();
-    clickhouse.insert("stat", &stats).await
+    clickhouse.insert(&stats).await
 }
 
 fn to_stat_row(payload: &StatMessage) -> StatRow<'_> {
