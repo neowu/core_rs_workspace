@@ -1,28 +1,26 @@
 use framework::exception::Exception;
-use framework::time::Date as FrameworkDate;
+use framework::time::Date;
 use framework::time::DateTime;
 use framework::time::Offset;
-use framework_macro::Entity;
+use framework_macro::PostgresRow;
 use framework_macro::e2e_test;
 use framework_postgres::Database;
 use framework_postgres::database;
 use framework_postgres::repository;
-use framework_postgres::types::Date;
-use framework_postgres::types::Timestamp;
 use postgres_test::client;
 
-#[derive(Entity, Debug, PartialEq, Clone)]
+#[derive(PostgresRow, Debug, PartialEq, Clone)]
 #[table(name = "date_entity")]
 struct DateEntity {
     #[primary_key]
     #[column(name = "id")]
     id: i64,
     #[column(name = "timestamp_col")]
-    timestamp_col: Timestamp,
+    timestamp_col: DateTime,
     #[column(name = "date_col")]
     date_col: Date,
     #[column(name = "nullable_timestamp_col")]
-    nullable_timestamp_col: Option<Timestamp>,
+    nullable_timestamp_col: Option<DateTime>,
     #[column(name = "nullable_date_col")]
     nullable_date_col: Option<Date>,
 }
@@ -53,8 +51,8 @@ async fn date_type() -> Result<(), Exception> {
     let date_time = DateTime::parse("2026-07-16T08:30:45.123456Z")?.with_timezone(Offset::new(8, 0));
     let entity = DateEntity {
         id: 1,
-        timestamp_col: Timestamp::from(date_time),
-        date_col: Date::from(date_time.date()),
+        timestamp_col: date_time,
+        date_col: date_time.date(),
         nullable_timestamp_col: None,
         nullable_date_col: None,
     };
@@ -62,14 +60,9 @@ async fn date_type() -> Result<(), Exception> {
 
     assert_eq!(repository::select_one(&db, vec![DateEntity::ID.eq(1)]).await?, Some(entity.clone()));
 
-    // a param binds through ToSql, so the value the server compares against is the wire form,
-    // not the debug/display form of the newtype
     let selected_entity = repository::select_one(
         &db,
-        vec![
-            DateEntity::TIMESTAMP_COL.eq(Timestamp::from(date_time)),
-            DateEntity::DATE_COL.eq(Date::from(date_time.date())),
-        ],
+        vec![DateEntity::TIMESTAMP_COL.eq(date_time), DateEntity::DATE_COL.eq(date_time.date())],
     )
     .await?;
     assert_eq!(selected_entity, Some(entity));
@@ -96,10 +89,10 @@ async fn date_type() -> Result<(), Exception> {
     // before the 2000-01-01 postgres epoch, both mappings go negative there
     let before_epoch = DateEntity {
         id: 2,
-        timestamp_col: Timestamp::from(DateTime::parse("1970-01-01T00:00:00Z")?),
-        date_col: Date::from(FrameworkDate::new(1970, 1, 1)),
-        nullable_timestamp_col: Some(Timestamp::from(date_time)),
-        nullable_date_col: Some(Date::from(date_time.date())),
+        timestamp_col: DateTime::parse("1970-01-01T00:00:00Z")?,
+        date_col: Date::new(1970, 1, 1),
+        nullable_timestamp_col: Some(date_time),
+        nullable_date_col: Some(date_time.date()),
     };
     repository::insert(&db, &before_epoch).await?;
     assert_eq!(repository::select_one(&db, vec![DateEntity::ID.eq(2)]).await?, Some(before_epoch));

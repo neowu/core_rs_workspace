@@ -1,5 +1,4 @@
 use std::ops::DerefMut;
-use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,38 +10,38 @@ use framework::pool::ResourceGuard;
 use framework::pool::ResourcePool;
 
 use crate::connection::ConnectionManager;
+use crate::connection::Login;
 use crate::error_code::DB_ERROR;
 
+mod column;
 mod connection;
 pub mod database;
-mod entity;
 mod executor;
 mod field;
+mod message;
 pub mod repository;
+mod row;
 mod transaction;
-pub mod types;
 
+pub use column::Json;
+pub use column::QueryParam;
+pub use column::ReadColumn;
+pub use column::WriteColumn;
 pub use executor::Executor;
-pub use executor::FromRow;
-pub use executor::QueryParam;
 pub use field::Cond;
 pub use field::Field;
 pub use field::Update;
-pub use tokio_postgres::Config;
-pub use tokio_postgres::Error as PgError;
-pub use tokio_postgres::Row;
-pub use tokio_postgres::types::Json;
-pub use tokio_postgres::types::ToSql;
+pub use row::FieldType;
+pub use row::InsertAutoIncrementRow;
+pub use row::InsertRow;
+pub use row::RowType;
+pub use row::RowValues;
+pub use row::SelectRow;
+pub use row::TableRow;
 pub use transaction::Transaction;
 
 #[doc(hidden)]
 pub use crate::connection::Connection;
-#[doc(hidden)]
-pub use crate::entity::Entity;
-#[doc(hidden)]
-pub use crate::entity::Insert;
-#[doc(hidden)]
-pub use crate::entity::InsertWithAutoIncrementId;
 
 pub mod error_code {
     use framework::exception::ErrorCode;
@@ -88,24 +87,13 @@ impl Database {
     pub fn new(config: DbConfig) -> Database {
         console!("create database client, url={}, user={}", config.url, config.user);
         assert!(config.pool_max_size > 0, "pool_max_size must be positive");
-        let mut postgres_config =
-            Config::from_str(&config.url).unwrap_or_else(|err| panic!("failed to parse postgres url, error={err}"));
-        postgres_config.user(config.user);
-        postgres_config.password(config.password);
-        postgres_config.connect_timeout(Duration::from_secs(5));
-        // keeps idle connections tracked by the network, a silent peer closes the socket in about 30s
-        postgres_config.keepalives_idle(Duration::from_secs(25));
-        postgres_config.keepalives_interval(Duration::from_secs(2));
-        postgres_config.keepalives_retries(3);
-        // keepalive does not probe while sent data is unacked, this bounds a statement written to a dead peer
-        postgres_config.tcp_user_timeout(Duration::from_secs(30));
-        if !config.client.is_empty() {
-            postgres_config.application_name(config.client);
-        }
+        let (host, port, database) =
+            parse_url(&config.url).unwrap_or_else(|| panic!("invalid postgres url, url={}", config.url));
+        let login = Login { user: config.user, password: config.password, database, client: config.client };
         // url holds no credentials by convention, leaked once per pool to be referenced in errors
         let url: &'static str = config.url.leak();
         let pool = Arc::new(ResourcePool::new(
-            ConnectionManager { config: postgres_config, query_timeout: config.query_timeout, url },
+            ConnectionManager { host, port, login, query_timeout: config.query_timeout, url },
             config.pool_max_size,
             Duration::from_mins(5),
             Duration::from_hours(1),
@@ -130,5 +118,39 @@ impl Database {
     pub fn metrics(&self) -> impl Fn(&mut Metrics) + Send + 'static {
         let pool = Arc::clone(&self.pool);
         move |metrics| metrics.add_stat("active_db_conns", pool.active_count() as u64)
+    }
+}
+
+// postgres://host[:port][/database], user info and params are not supported
+fn parse_url(url: &str) -> Option<(String, u16, Option<String>)> {
+    let address = url.strip_prefix("postgres://").or_else(|| url.strip_prefix("postgresql://"))?;
+    if address.contains(['@', '?']) {
+        return None;
+    }
+    let (address, database) = address.split_once('/').unwrap_or((address, ""));
+    let (host, port) = match address.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse().ok()?),
+        None => (address, 5432),
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some((host.to_owned(), port, (!database.is_empty()).then(|| database.to_owned())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_url;
+
+    #[test]
+    fn url() {
+        let database = Some("db".to_owned());
+        assert_eq!(parse_url("postgres://host:1234/db"), Some(("host".to_owned(), 1234, database.clone())));
+        assert_eq!(parse_url("postgresql://10.0.0.1/db"), Some(("10.0.0.1".to_owned(), 5432, database)));
+        assert_eq!(parse_url("postgres://host"), Some(("host".to_owned(), 5432, None)));
+        assert_eq!(parse_url("postgres://user:password@host/db"), None);
+        assert_eq!(parse_url("postgres://host/db?sslmode=require"), None);
+        assert_eq!(parse_url("postgres://host:port/db"), None);
+        assert_eq!(parse_url("host:5432"), None);
     }
 }

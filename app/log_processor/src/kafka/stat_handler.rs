@@ -2,7 +2,7 @@ use framework::exception::Exception;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
 use framework_kafka::consumer::Message;
-use framework_macro::Row;
+use framework_macro::ClickHouseRow;
 
 use crate::alert::Alert;
 use crate::alert::AlertService;
@@ -42,7 +42,7 @@ fn alert(service: &AlertService, payload: &StatMessage) {
     });
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "stat")]
 struct StatRow<'a> {
     #[column(name = "timestamp")]

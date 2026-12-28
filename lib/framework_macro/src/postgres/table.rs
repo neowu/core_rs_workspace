@@ -5,16 +5,11 @@ use syn::Ident;
 use syn::Result;
 use syn::Visibility;
 
-use crate::model;
 use crate::model::StructModel;
-use crate::postgres::from_row;
 
-pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
-    let model = model::parse_struct(tokens)?;
-    let model = parse_entity(model)?;
-
-    let columns = model.columns.iter().map(|column| (&column.field_ident, column.column.clone())).collect::<Vec<_>>();
-    let from_row_impl = from_row::from_row_impl(&model.struct_ident, &columns);
+// what a row with #[table] has on top of being selected
+pub(crate) fn build(model: StructModel) -> Result<TokenStream> {
+    let model = parse_table(model)?;
 
     // a table without primary key cannot be inserted, since both insert_ignore and upsert need ON CONFLICT
     let insert_impl = if model.has_auto_increment_primary_key {
@@ -25,18 +20,17 @@ pub(crate) fn build(tokens: TokenStream) -> Result<TokenStream> {
         quote! {}
     };
 
-    let entity_impl = entity_impl(&model);
+    let table_impl = table_impl(&model);
     let fields_impl = fields_impl(&model);
 
     Ok(quote! {
-        #from_row_impl
         #insert_impl
-        #entity_impl
+        #table_impl
         #fields_impl
     })
 }
 
-struct EntityModel {
+struct TableModel {
     struct_ident: Ident,
     table: String,
     columns: Vec<ColumnModel>,
@@ -53,7 +47,7 @@ struct ColumnModel {
     auto_increment: bool,
 }
 
-fn parse_entity(model: StructModel) -> Result<EntityModel> {
+fn parse_table(model: StructModel) -> Result<TableModel> {
     let table = model.attr("table")?.string_meta_value("name")?;
 
     let mut columns = vec![];
@@ -103,7 +97,7 @@ fn parse_entity(model: StructModel) -> Result<EntityModel> {
         });
     }
 
-    Ok(EntityModel {
+    Ok(TableModel {
         struct_ident: model.ident,
         table,
         columns,
@@ -112,7 +106,7 @@ fn parse_entity(model: StructModel) -> Result<EntityModel> {
     })
 }
 
-fn insert_auto_increment_impl(model: &EntityModel) -> TokenStream {
+fn insert_auto_increment_impl(model: &TableModel) -> TokenStream {
     let struct_ident = &model.struct_ident;
     let table = &model.table;
     let primary_key =
@@ -123,23 +117,19 @@ fn insert_auto_increment_impl(model: &EntityModel) -> TokenStream {
     let sql = format!("INSERT INTO \"{table}\" ({insert_columns}) VALUES ({placeholders}) RETURNING {primary_key}");
     let params = insert_fields.iter().map(|column| {
         let field = &column.field_ident;
-        quote! { &self.#field as &framework_postgres::QueryParam, }
+        quote! { &self.#field as &dyn framework_postgres::QueryParam, }
     });
     quote! {
-        impl framework_postgres::InsertWithAutoIncrementId for #struct_ident {
-            #[inline]
-            fn __insert_sql() -> &'static str {
-                #sql
-            }
-            #[inline]
-            fn __insert_params(&self) -> ::std::vec::Vec<&framework_postgres::QueryParam> {
+        impl framework_postgres::InsertAutoIncrementRow for #struct_ident {
+            const INSERT_SQL: &'static str = #sql;
+            fn insert_params(&self) -> ::std::vec::Vec<&dyn framework_postgres::QueryParam> {
                 vec![#(#params)*]
             }
         }
     }
 }
 
-fn insert_impl(model: &EntityModel) -> TokenStream {
+fn insert_impl(model: &TableModel) -> TokenStream {
     let struct_ident = &model.struct_ident;
     let table = &model.table;
     let insert_columns = model.columns.iter().map(|column| column.column.as_str()).collect::<Vec<_>>().join(", ");
@@ -171,50 +161,38 @@ fn insert_impl(model: &EntityModel) -> TokenStream {
         .iter()
         .map(|column| {
             let field = &column.field_ident;
-            quote! { &self.#field as &framework_postgres::QueryParam, }
+            quote! { &self.#field as &dyn framework_postgres::QueryParam, }
         })
         .collect();
 
     quote! {
-        impl framework_postgres::Insert for #struct_ident {
-            fn __insert_sql() -> &'static str {
-                #sql
-            }
-            fn __insert_ignore_sql() -> &'static str {
-                #sql_ignore
-            }
-            fn __upsert_sql() -> &'static str {
-                #sql_upsert
-            }
-            fn __insert_params(&self) -> ::std::vec::Vec<&framework_postgres::QueryParam> {
+        impl framework_postgres::InsertRow for #struct_ident {
+            const INSERT_SQL: &'static str = #sql;
+            const INSERT_IGNORE_SQL: &'static str = #sql_ignore;
+            const UPSERT_SQL: &'static str = #sql_upsert;
+            fn insert_params(&self) -> ::std::vec::Vec<&dyn framework_postgres::QueryParam> {
                 vec![#(#params)*]
             }
         }
     }
 }
 
-fn entity_impl(model: &EntityModel) -> TokenStream {
+fn table_impl(model: &TableModel) -> TokenStream {
     let struct_ident = &model.struct_ident;
     let table = &model.table;
     let all_columns = model.columns.iter().map(|column| column.column.as_str()).collect::<Vec<_>>().join(", ");
     let select_sql = format!("SELECT {all_columns} FROM \"{table}\"");
 
     quote! {
-        impl framework_postgres::Entity for #struct_ident {
-            #[inline]
-            fn __table_name() -> &'static str {
-                #table
-            }
-            #[inline]
-            fn __select_sql() -> &'static str {
-                #select_sql
-            }
+        impl framework_postgres::TableRow for #struct_ident {
+            const TABLE: &'static str = #table;
+            const SELECT_SQL: &'static str = #select_sql;
         }
     }
 }
 
-fn fields_impl(model: &EntityModel) -> TokenStream {
-    let entity = &model.struct_ident;
+fn fields_impl(model: &TableModel) -> TokenStream {
+    let struct_ident = &model.struct_ident;
 
     let consts = model.columns.iter().map(|column| {
         let const_ident =
@@ -223,12 +201,12 @@ fn fields_impl(model: &EntityModel) -> TokenStream {
         let value_type = column_field_type(column);
         let vis = &column.field_vis;
         quote! {
-            #vis const #const_ident: framework_postgres::Field<#entity, #value_type> = framework_postgres::Field::__new(#column_name);
+            #vis const #const_ident: framework_postgres::Field<#struct_ident, #value_type> = framework_postgres::Field::__new(#column_name);
         }
     });
 
     quote! {
-        impl #entity {
+        impl #struct_ident {
             #(#consts)*
         }
     }
@@ -246,11 +224,12 @@ mod tests {
     use quote::quote;
 
     use super::build;
+    use crate::model::parse_struct;
 
     #[test]
     fn build_entity_with_assigned_id() {
         let source = quote! {
-            #[derive(Entity)]
+            #[derive(PostgresRow)]
             #[table(name = "test_entity")]
             struct TestEntity {
                 #[primary_key]
@@ -261,44 +240,23 @@ mod tests {
             }
         };
 
-        let output = build(source).unwrap();
+        let output = build(parse_struct(source).unwrap()).unwrap();
 
         assert_eq!(
             output.to_string(),
             quote! {
-                impl framework_postgres::FromRow for TestEntity {
-                    fn try_from(row: framework_postgres::Row) -> ::std::result::Result<TestEntity, framework_postgres::PgError> {
-                        Ok(TestEntity {
-                            id: row.try_get("id")?,
-                            col1: row.try_get("col1")?,
-                        })
+                impl framework_postgres::InsertRow for TestEntity {
+                    const INSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2)";
+                    const INSERT_IGNORE_SQL: &'static str = "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2) ON CONFLICT DO NOTHING";
+                    const UPSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET col1 = EXCLUDED.col1 RETURNING (xmax = 0) AS inserted";
+                    fn insert_params(&self) -> ::std::vec::Vec<&dyn framework_postgres::QueryParam> {
+                        vec![&self.id as &dyn framework_postgres::QueryParam, &self.col1 as &dyn framework_postgres::QueryParam,]
                     }
                 }
 
-                impl framework_postgres::Insert for TestEntity {
-                    fn __insert_sql() -> &'static str {
-                        "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2)"
-                    }
-                    fn __insert_ignore_sql() -> &'static str {
-                        "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2) ON CONFLICT DO NOTHING"
-                    }
-                    fn __upsert_sql() -> &'static str {
-                        "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET col1 = EXCLUDED.col1 RETURNING (xmax = 0) AS inserted"
-                    }
-                    fn __insert_params(&self) -> ::std::vec::Vec<&framework_postgres::QueryParam> {
-                        vec![&self.id as &framework_postgres::QueryParam, &self.col1 as &framework_postgres::QueryParam,]
-                    }
-                }
-
-                impl framework_postgres::Entity for TestEntity {
-                    #[inline]
-                    fn __table_name() -> &'static str {
-                        "test_entity"
-                    }
-                    #[inline]
-                    fn __select_sql() -> &'static str {
-                        "SELECT id, col1 FROM \"test_entity\""
-                    }
+                impl framework_postgres::TableRow for TestEntity {
+                    const TABLE: &'static str = "test_entity";
+                    const SELECT_SQL: &'static str = "SELECT id, col1 FROM \"test_entity\"";
                 }
 
                 impl TestEntity {
@@ -313,7 +271,7 @@ mod tests {
     #[test]
     fn build_entity_with_composite_id() {
         let source = quote! {
-            #[derive(Entity)]
+            #[derive(PostgresRow)]
             #[table(name = "test_entity")]
             pub struct TestEntity {
                 #[primary_key]
@@ -327,45 +285,23 @@ mod tests {
             }
         };
 
-        let output = build(source).unwrap();
+        let output = build(parse_struct(source).unwrap()).unwrap();
 
         assert_eq!(
             output.to_string(),
             quote! {
-                impl framework_postgres::FromRow for TestEntity {
-                    fn try_from(row: framework_postgres::Row) -> ::std::result::Result<TestEntity, framework_postgres::PgError> {
-                        Ok(TestEntity {
-                            id1: row.try_get("id1")?,
-                            id2: row.try_get("id2")?,
-                            col1: row.try_get("col1")?,
-                        })
+                impl framework_postgres::InsertRow for TestEntity {
+                    const INSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3)";
+                    const INSERT_IGNORE_SQL: &'static str = "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING";
+                    const UPSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3) ON CONFLICT (id1, id2) DO UPDATE SET col1 = EXCLUDED.col1 RETURNING (xmax = 0) AS inserted";
+                    fn insert_params(&self) -> ::std::vec::Vec<&dyn framework_postgres::QueryParam> {
+                        vec![&self.id1 as &dyn framework_postgres::QueryParam, &self.id2 as &dyn framework_postgres::QueryParam, &self.col1 as &dyn framework_postgres::QueryParam,]
                     }
                 }
 
-                impl framework_postgres::Insert for TestEntity {
-                    fn __insert_sql() -> &'static str {
-                        "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3)"
-                    }
-                    fn __insert_ignore_sql() -> &'static str {
-                        "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING"
-                    }
-                    fn __upsert_sql() -> &'static str {
-                        "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3) ON CONFLICT (id1, id2) DO UPDATE SET col1 = EXCLUDED.col1 RETURNING (xmax = 0) AS inserted"
-                    }
-                    fn __insert_params(&self) -> ::std::vec::Vec<&framework_postgres::QueryParam> {
-                        vec![&self.id1 as &framework_postgres::QueryParam, &self.id2 as &framework_postgres::QueryParam, &self.col1 as &framework_postgres::QueryParam,]
-                    }
-                }
-
-                impl framework_postgres::Entity for TestEntity {
-                    #[inline]
-                    fn __table_name() -> &'static str {
-                        "test_entity"
-                    }
-                    #[inline]
-                    fn __select_sql() -> &'static str {
-                        "SELECT id1, id2, col1 FROM \"test_entity\""
-                    }
+                impl framework_postgres::TableRow for TestEntity {
+                    const TABLE: &'static str = "test_entity";
+                    const SELECT_SQL: &'static str = "SELECT id1, id2, col1 FROM \"test_entity\"";
                 }
 
                 impl TestEntity {
@@ -381,7 +317,7 @@ mod tests {
     #[test]
     fn build_entity_with_auto_increment_id() {
         let source = quote! {
-            #[derive(Entity)]
+            #[derive(PostgresRow)]
             #[table(name = "test_entity")]
             struct TestEntity {
                 #[primary_key(auto_increment)]
@@ -392,40 +328,21 @@ mod tests {
             }
         };
 
-        let output = build(source).unwrap();
+        let output = build(parse_struct(source).unwrap()).unwrap();
 
         assert_eq!(
             output.to_string(),
             quote! {
-                impl framework_postgres::FromRow for TestEntity {
-                    fn try_from(row: framework_postgres::Row) -> ::std::result::Result<TestEntity, framework_postgres::PgError> {
-                        Ok(TestEntity {
-                            id: row.try_get("id")?,
-                            col1: row.try_get("col1")?,
-                        })
+                impl framework_postgres::InsertAutoIncrementRow for TestEntity {
+                    const INSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (col1) VALUES ($1) RETURNING id";
+                    fn insert_params(&self) -> ::std::vec::Vec<&dyn framework_postgres::QueryParam> {
+                        vec![&self.col1 as &dyn framework_postgres::QueryParam,]
                     }
                 }
 
-                impl framework_postgres::InsertWithAutoIncrementId for TestEntity {
-                    #[inline]
-                    fn __insert_sql() -> &'static str {
-                        "INSERT INTO \"test_entity\" (col1) VALUES ($1) RETURNING id"
-                    }
-                    #[inline]
-                    fn __insert_params(&self) -> ::std::vec::Vec<&framework_postgres::QueryParam> {
-                        vec![&self.col1 as &framework_postgres::QueryParam,]
-                    }
-                }
-
-                impl framework_postgres::Entity for TestEntity {
-                    #[inline]
-                    fn __table_name() -> &'static str {
-                        "test_entity"
-                    }
-                    #[inline]
-                    fn __select_sql() -> &'static str {
-                        "SELECT id, col1 FROM \"test_entity\""
-                    }
+                impl framework_postgres::TableRow for TestEntity {
+                    const TABLE: &'static str = "test_entity";
+                    const SELECT_SQL: &'static str = "SELECT id, col1 FROM \"test_entity\"";
                 }
 
                 impl TestEntity {

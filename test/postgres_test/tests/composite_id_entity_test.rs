@@ -1,5 +1,5 @@
 use framework::exception::Exception;
-use framework_macro::Entity;
+use framework_macro::PostgresRow;
 use framework_macro::e2e_test;
 use framework_postgres::Database;
 use framework_postgres::database;
@@ -7,7 +7,7 @@ use framework_postgres::repository;
 use postgres_test::client;
 use uuid::Uuid;
 
-#[derive(Entity, Debug, PartialEq)]
+#[derive(PostgresRow, Debug, PartialEq)]
 #[table(name = "composite_id_entity")]
 struct CompositeIdEntity {
     #[primary_key]

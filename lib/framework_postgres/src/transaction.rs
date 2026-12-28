@@ -19,11 +19,10 @@ pub struct Transaction<'a> {
 }
 
 impl<'a> Transaction<'a> {
-    pub(crate) async fn begin(conn: ResourceGuard<'a, ConnectionManager>) -> Result<Transaction<'a>, Exception> {
+    pub(crate) async fn begin(mut conn: ResourceGuard<'a, ConnectionManager>) -> Result<Transaction<'a>, Exception> {
         let _span = span!("db");
         log!("begin transaction");
-        // simple query protocol, one round trip, no prepare needed
-        conn.with_timeout(conn.client.batch_execute("BEGIN")).await?;
+        conn.command("BEGIN").await?;
         Ok(Transaction { conn, completed: false })
     }
 
@@ -31,8 +30,8 @@ impl<'a> Transaction<'a> {
     pub async fn commit(mut self) -> Result<(), Exception> {
         let _span = span!("db");
         log!("commit transaction");
-        self.check_broken()?;
-        self.conn.with_timeout(self.conn.client.batch_execute("COMMIT")).await?;
+        self.check_failed()?;
+        self.conn.command("COMMIT").await?;
         self.completed = true;
         Ok(())
     }
@@ -46,14 +45,14 @@ impl<'a> Transaction<'a> {
             self.completed = true;
             return Ok(());
         }
-        self.conn.with_timeout(self.conn.client.batch_execute("ROLLBACK")).await?;
+        self.conn.command("ROLLBACK").await?;
         self.completed = true;
         Ok(())
     }
 
-    fn check_broken(&self) -> Result<(), Exception> {
-        if self.conn.is_broken() {
-            return Err(exception!(code = DB_ERROR, "transaction connection is broken"));
+    fn check_failed(&self) -> Result<(), Exception> {
+        if self.conn.is_broken() || self.conn.is_transaction_failed() {
+            return Err(exception!(code = DB_ERROR, "transaction is aborted by a failed statement"));
         }
         Ok(())
     }
@@ -61,7 +60,7 @@ impl<'a> Transaction<'a> {
 
 impl Executor for &mut Transaction<'_> {
     async fn __conn(self) -> Result<impl DerefMut<Target = Connection> + Send, Exception> {
-        self.check_broken()?;
+        self.check_failed()?;
         Ok(&mut *self.conn)
     }
 }
@@ -69,9 +68,8 @@ impl Executor for &mut Transaction<'_> {
 impl Drop for Transaction<'_> {
     fn drop(&mut self) {
         if !self.completed {
-            // discard instead of sending ROLLBACK, the connection may still be in transaction or have a query in flight
+            // the pool discards a connection in transaction, there is no way to send ROLLBACK here
             warn!(error_code = DB_ERROR, "transaction dropped without commit or rollback, discard connection");
-            self.conn.mark_broken();
         }
     }
 }

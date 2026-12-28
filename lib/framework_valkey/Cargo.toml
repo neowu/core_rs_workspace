@@ -11,7 +11,6 @@ bytes.workspace = true
 framework.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-socket2 = { workspace = true, features = ["all"] }
 tokio.workspace = true
 
 [lints]

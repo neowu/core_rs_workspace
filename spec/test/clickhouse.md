@@ -4,7 +4,7 @@ Start `clickhouse`, then run `cargo test -p clickhouse_test`. Code:
 [`test/clickhouse_test`](../../test/clickhouse_test).
 
 - Each test drops and recreates its table. Inserts are synchronous, so rows are read back right away.
-- Entity: what `#[derive(Row)]` and `#[derive(Enum8)]` generate, by a round trip with an enum, integers at bounds,
+- Entity: what `#[derive(ClickHouseRow)]` and `#[derive(Enum8)]` generate, by a round trip with an enum, integers at bounds,
   and arrays, and a query result without a table; stored text checked with
   raw SQL; columns in another order, a batch of several compressed blocks, text with quotes and `?` as a
   param, a select into each kind of mismatched type, and the message of each kind of error.

@@ -4,7 +4,7 @@ use framework::exception::Exception;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
 use framework_kafka::consumer::Message;
-use framework_macro::Row;
+use framework_macro::ClickHouseRow;
 use log_interface::EventMessage;
 
 use crate::alert::Alert;
@@ -44,7 +44,7 @@ fn alert(service: &AlertService, payload: &EventMessage) {
     });
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "event")]
 struct EventRow<'a> {
     #[column(name = "timestamp")]

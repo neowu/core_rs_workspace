@@ -130,9 +130,9 @@ mod tests {
     use super::parse_struct;
 
     #[test]
-    fn parse_struct_with_entity_macro() -> syn::Result<()> {
+    fn parse_struct_with_table() -> syn::Result<()> {
         let tokens = quote! {
-            #[derive(Entity)]
+            #[derive(PostgresRow)]
             #[table(name = "test_entity")]
             struct TestEntity {
                 #[primary_key]

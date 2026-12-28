@@ -7,7 +7,7 @@ use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
 use framework_clickhouse::ColumnWriter;
 use framework_clickhouse::WriteColumn;
-use framework_macro::Row;
+use framework_macro::ClickHouseRow;
 use framework_nats::consumer::Message;
 
 use crate::nats::Severity;
@@ -15,7 +15,7 @@ use crate::state::AppState;
 
 // the row borrows from the message and its map columns are written from the message's own ordered pairs,
 // so a batch is inserted without copying a string or building a HashMap per row
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "action_rs")]
 struct ActionRow<'a> {
     #[column(name = "timestamp")]
@@ -47,7 +47,7 @@ struct ActionRow<'a> {
     stats: &'a [(Cow<'static, str>, u64)],
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "trace_rs")]
 struct TraceRow<'a> {
     #[column(name = "timestamp")]

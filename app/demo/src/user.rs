@@ -1,17 +1,17 @@
 use framework::exception::Exception;
+use framework::time::DateTime;
 use framework_macro::ApiType;
-use framework_macro::Entity;
+use framework_macro::PostgresRow;
 use framework_macro::Validate;
 use framework_macro::api;
 use framework_postgres::Json;
-use framework_postgres::types::Timestamp;
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
 pub(crate) mod web;
 
-#[derive(Entity, Debug)]
+#[derive(PostgresRow, Debug)]
 #[table(name = "user")]
 struct User {
     #[primary_key]
@@ -24,7 +24,7 @@ struct User {
     #[column(name = "tags")]
     tags: Json<Vec<String>>,
     #[column(name = "created_date")]
-    created_date: Timestamp,
+    created_date: DateTime,
 }
 
 #[derive(Debug, Deserialize, Serialize, Validate, ApiType)]

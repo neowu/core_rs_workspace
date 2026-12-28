@@ -3,10 +3,10 @@ use framework::exception::Exception;
 use framework::time::Date;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
-use framework_macro::Row;
+use framework_macro::ClickHouseRow;
 use framework_macro::e2e_test;
 
-#[derive(Row, Debug, Clone, PartialEq)]
+#[derive(ClickHouseRow, Debug, Clone, PartialEq)]
 #[table(name = "date_entity")]
 struct DateEntity {
     #[column(name = "id")]
@@ -20,7 +20,7 @@ struct DateEntity {
 }
 
 // the columns as the server renders them
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 struct DateText {
     #[column(name = "date")]
     date: String,

@@ -1,2 +1,2 @@
-pub(crate) mod entity;
-pub(crate) mod from_row;
+pub(crate) mod row;
+mod table;

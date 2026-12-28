@@ -8,8 +8,8 @@ use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
 use framework_clickhouse::SelectRow;
 use framework_clickhouse::types::Decimal64;
+use framework_macro::ClickHouseRow;
 use framework_macro::Enum8;
-use framework_macro::Row;
 use framework_macro::e2e_test;
 
 #[derive(Enum8, Debug, Clone, PartialEq)]
@@ -19,7 +19,7 @@ enum Level {
     Error = 3,
 }
 
-#[derive(Row, Debug, Clone, PartialEq)]
+#[derive(ClickHouseRow, Debug, Clone, PartialEq)]
 #[table(name = "entity")]
 struct Entity {
     #[column(name = "id")]
@@ -32,14 +32,14 @@ struct Entity {
     levels: Vec<Level>,
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "entity")]
 struct Unknown {
     #[column(name = "unknown_id")]
     unknown_id: i32,
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "not_existed")]
 struct NotExisted {
     #[column(name = "id")]
@@ -47,7 +47,7 @@ struct NotExisted {
 }
 
 // a query result, it has no table
-#[derive(Row, Debug, PartialEq)]
+#[derive(ClickHouseRow, Debug, PartialEq)]
 struct TagCount {
     #[column(name = "tag")]
     name: String,
@@ -56,7 +56,7 @@ struct TagCount {
 }
 
 // the columns as the server renders them
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 struct EntityText {
     #[column(name = "count")]
     count: String,

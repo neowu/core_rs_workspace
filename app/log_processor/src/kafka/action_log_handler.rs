@@ -9,7 +9,7 @@ use framework_clickhouse::WriteColumn;
 use framework_clickhouse::types::Decimal64;
 use framework_kafka::consumer::Message;
 use framework_macro::ApiType;
-use framework_macro::Row;
+use framework_macro::ClickHouseRow;
 use framework_macro::Validate;
 use serde::Deserialize;
 
@@ -95,7 +95,7 @@ fn alert(service: &AlertService, payload: &ActionLogMessage) {
     });
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "action")]
 struct ActionRow<'a> {
     #[column(name = "timestamp")]
@@ -126,7 +126,7 @@ struct ActionRow<'a> {
     stats: ActionStats<'a>,
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "trace")]
 struct TraceRow<'a> {
     #[column(name = "timestamp")]

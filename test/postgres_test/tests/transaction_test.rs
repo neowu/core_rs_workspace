@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use framework::exception::Exception;
-use framework_macro::Entity;
+use framework_macro::PostgresRow;
 use framework_macro::e2e_test;
 use framework_postgres::Database;
 use framework_postgres::database;
@@ -9,7 +9,7 @@ use framework_postgres::repository;
 use postgres_test::client;
 use tokio::time::timeout;
 
-#[derive(Entity, Debug, PartialEq)]
+#[derive(PostgresRow, Debug, PartialEq)]
 #[table(name = "transaction_entity")]
 struct TransactionEntity {
     #[primary_key]

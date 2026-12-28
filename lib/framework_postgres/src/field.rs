@@ -3,68 +3,72 @@ use std::marker::PhantomData;
 use framework::exception;
 use framework::exception::Exception;
 use framework::write_str;
-use tokio_postgres::types::ToSql;
 
-use crate::executor::QueryParam;
+use crate::column::QueryParam;
+use crate::column::WriteColumn;
 
-pub struct Field<E, V> {
+pub struct Field<T, V> {
     column: &'static str,
-    _marker: PhantomData<(E, V)>,
+    _marker: PhantomData<(T, V)>,
 }
 
-impl<E, V: ToSql + Sync + Send + 'static> Field<E, V> {
+impl<T, V: WriteColumn + 'static> Field<T, V> {
     #[doc(hidden)]
-    pub const fn __new(column: &'static str) -> Field<E, V> {
+    pub const fn __new(column: &'static str) -> Field<T, V> {
         Field { column, _marker: PhantomData }
     }
 
     #[inline]
     // lint: expect(unused_pub) api for other workspaces
-    pub const fn is_null(&self) -> Cond<E> {
-        Cond { column: self.column, inner: CondInner::IsNull, _entity: PhantomData }
+    pub const fn is_null(&self) -> Cond<T> {
+        Cond { column: self.column, inner: CondInner::IsNull, _row: PhantomData }
     }
 
     #[inline]
     // lint: expect(unused_pub) api for other workspaces
-    pub const fn not_null(&self) -> Cond<E> {
-        Cond { column: self.column, inner: CondInner::NotNull, _entity: PhantomData }
+    pub const fn not_null(&self) -> Cond<T> {
+        Cond { column: self.column, inner: CondInner::NotNull, _row: PhantomData }
     }
 
     #[inline]
-    pub fn update(&self, value: V) -> Update<E> {
-        Update { column: self.column, value: Box::new(value), _entity: PhantomData }
+    pub fn update(&self, value: V) -> Update<T> {
+        Update { column: self.column, value: Box::new(value), _row: PhantomData }
     }
 
     #[inline]
-    pub fn eq(&self, value: V) -> Cond<E> {
-        Cond { column: self.column, inner: CondInner::Eq(Box::new(value)), _entity: PhantomData }
+    pub fn eq(&self, value: V) -> Cond<T> {
+        Cond { column: self.column, inner: CondInner::Eq(Box::new(value)), _row: PhantomData }
     }
 
     #[inline]
     // lint: expect(unused_pub) api for other workspaces
-    pub fn is_in(&self, values: Vec<V>) -> Result<Cond<E>, Exception> {
+    pub fn is_in(&self, values: Vec<V>) -> Result<Cond<T>, Exception> {
         if values.is_empty() {
             return Err(exception!("is_in values must not be empty, column={}", self.column));
         }
-        Ok(Cond { column: self.column, inner: CondInner::In(Box::new(values)), _entity: PhantomData })
+        Ok(Cond { column: self.column, inner: CondInner::In(Box::new(values)), _row: PhantomData })
     }
 }
 
-pub struct Cond<E> {
+pub struct Cond<T> {
     column: &'static str,
     inner: CondInner,
-    _entity: PhantomData<E>,
+    _row: PhantomData<T>,
 }
 
 enum CondInner {
-    Eq(Box<dyn ToSql + Sync + Send + 'static>),
+    Eq(Box<dyn QueryParam>),
     // bind as one array param, so sql is same regardless of list size
-    In(Box<dyn ToSql + Sync + Send + 'static>),
+    In(Box<dyn QueryParam>),
     IsNull,
     NotNull,
 }
 
-pub(crate) fn build_conditions<'a, T>(conditions: &'a [Cond<T>], sql: &mut String, params: &mut Vec<&'a QueryParam>) {
+pub(crate) fn build_conditions<'a, T>(
+    conditions: &'a [Cond<T>],
+    sql: &mut String,
+    params: &mut Vec<&'a dyn QueryParam>,
+) {
     for (index, cond) in conditions.iter().enumerate() {
         if index == 0 {
             sql.push_str(" WHERE ");
@@ -91,13 +95,13 @@ pub(crate) fn build_conditions<'a, T>(conditions: &'a [Cond<T>], sql: &mut Strin
     }
 }
 
-pub struct Update<E> {
+pub struct Update<T> {
     column: &'static str,
-    value: Box<dyn ToSql + Sync + Send + 'static>,
-    _entity: PhantomData<E>,
+    value: Box<dyn QueryParam>,
+    _row: PhantomData<T>,
 }
 
-pub(crate) fn build_update<'a, T>(updates: &'a [Update<T>], sql: &mut String, params: &mut Vec<&'a QueryParam>) {
+pub(crate) fn build_update<'a, T>(updates: &'a [Update<T>], sql: &mut String, params: &mut Vec<&'a dyn QueryParam>) {
     for (index, update) in updates.iter().enumerate() {
         if index > 0 {
             sql.push_str(", ");
@@ -125,7 +129,7 @@ mod tests {
     #[test]
     fn build_conditions_empty() {
         let mut sql = String::from("SELECT 1");
-        let mut params: Vec<&QueryParam> = vec![];
+        let mut params: Vec<&dyn QueryParam> = vec![];
         let conditions = vec![];
         build_conditions::<TestEntity>(&conditions, &mut sql, &mut params);
         assert_eq!(sql, "SELECT 1");
@@ -135,7 +139,7 @@ mod tests {
     #[test]
     fn build_conditions_in() {
         let mut sql = String::from("SELECT 1");
-        let mut params: Vec<&QueryParam> = vec![];
+        let mut params: Vec<&dyn QueryParam> = vec![];
         let conditions = vec![TestEntity::ID.is_in(vec![1, 2, 3]).unwrap()];
         build_conditions(&conditions, &mut sql, &mut params);
         assert_eq!(sql, "SELECT 1 WHERE id = ANY($1)");
@@ -150,7 +154,7 @@ mod tests {
     #[test]
     fn build_conditions_multiple() {
         let mut sql = String::from("SELECT 1");
-        let mut params: Vec<&QueryParam> = vec![];
+        let mut params: Vec<&dyn QueryParam> = vec![];
         let conditions = vec![
             TestEntity::ID.eq(10),
             TestEntity::COL1.eq("value".to_owned()),
@@ -165,7 +169,7 @@ mod tests {
     #[test]
     fn build_update_and_conditions() {
         let mut sql = String::from("UPDATE t");
-        let mut params: Vec<&QueryParam> = vec![];
+        let mut params: Vec<&dyn QueryParam> = vec![];
         let updates = vec![TestEntity::COL2.update(99)];
         build_update(&updates, &mut sql, &mut params);
         let conditions = vec![TestEntity::ID.eq(10)];
@@ -178,7 +182,7 @@ mod tests {
     fn build_update_single() {
         let updates = vec![TestEntity::COL2.update(42)];
         let mut sql = String::from("UPDATE t");
-        let mut params: Vec<&QueryParam> = vec![];
+        let mut params: Vec<&dyn QueryParam> = vec![];
         build_update(&updates, &mut sql, &mut params);
         assert_eq!(sql, "UPDATE t SET col2 = $1");
         assert_eq!(params.len(), 1);
@@ -189,7 +193,7 @@ mod tests {
         // a nullable column is set to NULL with update(None)
         let updates = vec![TestEntity::COL1.update("value".to_owned()), TestEntity::COL3.update(None)];
         let mut sql = String::from("UPDATE t");
-        let mut params: Vec<&QueryParam> = vec![];
+        let mut params: Vec<&dyn QueryParam> = vec![];
         build_update(&updates, &mut sql, &mut params);
         assert_eq!(sql, "UPDATE t SET col1 = $1, col3 = $2");
         assert_eq!(params.len(), 2);

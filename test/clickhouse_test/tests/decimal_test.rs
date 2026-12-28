@@ -2,10 +2,10 @@ use clickhouse_test::client;
 use framework::exception::Exception;
 use framework_clickhouse::ClickHouse;
 use framework_clickhouse::types::Decimal64;
-use framework_macro::Row;
+use framework_macro::ClickHouseRow;
 use framework_macro::e2e_test;
 
-#[derive(Row, Debug, Clone, PartialEq)]
+#[derive(ClickHouseRow, Debug, Clone, PartialEq)]
 #[table(name = "decimal_entity")]
 struct DecimalEntity {
     #[column(name = "id")]
@@ -14,7 +14,7 @@ struct DecimalEntity {
     decimal: Decimal64<6>,
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 struct Summary {
     #[column(name = "sum")]
     sum: Decimal64<6>,

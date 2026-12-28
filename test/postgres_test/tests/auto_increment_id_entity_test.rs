@@ -1,12 +1,12 @@
 use framework::exception::Exception;
-use framework_macro::Entity;
+use framework_macro::PostgresRow;
 use framework_macro::e2e_test;
 use framework_postgres::Database;
 use framework_postgres::database;
 use framework_postgres::repository;
 use postgres_test::client;
 
-#[derive(Entity, Debug, PartialEq)]
+#[derive(PostgresRow, Debug, PartialEq)]
 #[table(name = "auto_increment_id_entity")]
 struct AutoIncrementIdEntity {
     #[primary_key(auto_increment)]

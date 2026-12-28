@@ -6,8 +6,7 @@ use bytes::BytesMut;
 use framework::exception;
 use framework::exception::Exception;
 use framework::pool::ResourceManager;
-use socket2::SockRef;
-use socket2::TcpKeepalive;
+use framework::tcp;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
 use tokio::time::timeout;
@@ -75,20 +74,9 @@ impl ResourceManager for ConnectionManager {
 
     async fn create(&self) -> Result<Connection, Exception> {
         // the url is added by Valkey::checkout, create only runs within it
-        let stream = TcpStream::connect((self.host.as_str(), self.port))
+        let stream = tcp::connect(&self.host, self.port)
             .await
             .map_err(|err| exception!(code = VALKEY_ERROR, source = err, "failed to connect to valkey"))?;
-        stream.set_nodelay(true)?;
-        // same as framework_postgres: a silent peer closes the socket in about 30s, idle or with unacked data
-        let socket = SockRef::from(&stream);
-        socket.set_tcp_keepalive(
-            &TcpKeepalive::new()
-                .with_time(Duration::from_secs(25))
-                .with_interval(Duration::from_secs(2))
-                .with_retries(3),
-        )?;
-        #[cfg(target_os = "linux")]
-        socket.set_tcp_user_timeout(Some(Duration::from_secs(30)))?;
 
         let mut connection = Connection {
             stream,

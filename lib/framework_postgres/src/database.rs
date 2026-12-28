@@ -1,19 +1,19 @@
-use framework::exception;
 use framework::exception::Exception;
 use framework::log;
 use framework::span;
 use framework::stats;
 
-use crate::error_code::DB_ERROR;
+use crate::column::QueryParam;
+use crate::connection::Prepare;
 use crate::executor::Executor;
-use crate::executor::FromRow;
-use crate::executor::QueryParam;
+use crate::repository::single_row;
+use crate::row::SelectRow;
 
-pub async fn execute(database: impl Executor, statement: &str, params: &[&QueryParam]) -> Result<u64, Exception> {
+pub async fn execute(database: impl Executor, sql: &str, params: &[&dyn QueryParam]) -> Result<u64, Exception> {
     let _span = span!("db");
-    let conn = database.__conn().await?;
-    log!("execute, sql={statement}, params={params:?}");
-    let rows = conn.with_timeout(conn.client.execute(statement, params)).await?;
+    let mut conn = database.__conn().await?;
+    log!("execute, sql={sql}, params={params:?}");
+    let rows = conn.execute(sql, params, Prepare::Once).await?;
     stats!(db_write_rows = rows);
     Ok(rows)
 }
@@ -21,32 +21,28 @@ pub async fn execute(database: impl Executor, statement: &str, params: &[&QueryP
 // lint: expect(unused_pub) api for other workspaces
 pub async fn select_one<T>(
     database: impl Executor,
-    statement: &str,
-    params: &[&QueryParam],
+    sql: &str,
+    params: &[&dyn QueryParam],
 ) -> Result<Option<T>, Exception>
 where
-    T: FromRow,
+    T: SelectRow + Send,
 {
     let _span = span!("db");
-    let conn = database.__conn().await?;
-    log!("select_one, sql={statement}, params={params:?}");
-    let row = conn.with_timeout(conn.client.query_opt(statement, params)).await?;
-    stats!(db_read_rows = if row.is_some() { 1 } else { 0 });
-    row.map(T::try_from).transpose().map_err(|err| exception!(code = DB_ERROR, source = err, "failed to map row"))
+    let mut conn = database.__conn().await?;
+    log!("select_one, sql={sql}, params={params:?}");
+    let rows = conn.select(sql, params, Prepare::Once, 2).await?;
+    single_row(rows)
 }
 
 // lint: expect(unused_pub) api for other workspaces
-pub async fn select<T>(database: impl Executor, statement: &str, params: &[&QueryParam]) -> Result<Vec<T>, Exception>
+pub async fn select_all<T>(database: impl Executor, sql: &str, params: &[&dyn QueryParam]) -> Result<Vec<T>, Exception>
 where
-    T: FromRow,
+    T: SelectRow + Send,
 {
     let _span = span!("db");
-    let conn = database.__conn().await?;
-    log!("select, sql={statement}, params={params:?}");
-    let rows = conn.with_timeout(conn.client.query(statement, params)).await?;
+    let mut conn = database.__conn().await?;
+    log!("select_all, sql={sql}, params={params:?}");
+    let rows = conn.select(sql, params, Prepare::Once, usize::MAX).await?;
     stats!(db_read_rows = rows.len());
-    rows.into_iter()
-        .map(T::try_from)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|err| exception!(code = DB_ERROR, source = err, "failed to map row"))
+    Ok(rows)
 }

@@ -24,6 +24,7 @@ pub mod shell;
 pub mod string;
 pub mod system;
 pub mod task;
+pub mod tcp;
 pub mod time;
 pub mod validate;
 pub mod web;

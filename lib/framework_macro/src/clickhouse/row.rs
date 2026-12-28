@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn build_table() {
         let source = quote! {
-            #[derive(Row)]
+            #[derive(ClickHouseRow)]
             #[table(name = "test_entity")]
             struct TestEntity {
                 #[column(name = "id")]

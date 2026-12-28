@@ -5,7 +5,6 @@ use framework::time::DateTime;
 use framework::web::router::Router;
 use framework_postgres::Json;
 use framework_postgres::repository;
-use framework_postgres::types::Timestamp;
 use uuid::Uuid;
 
 use crate::state::AppState;
@@ -27,7 +26,7 @@ impl UserService for AppState {
             name: request.name,
             rating: request.rating,
             tags: Json(vec![]),
-            created_date: Timestamp::from(DateTime::now()),
+            created_date: DateTime::now(),
         };
 
         repository::insert(&self.db, &user).await?;

@@ -16,7 +16,7 @@ the design.
 
 Valkey GLIDE is a multi language core built for cluster, and the lighter crates bring their own
 pooling or multiplexing. The protocol is small, so the client is a socket, a RESP3 codec and
-`ResourcePool`, the same pool and the same failure handling as `framework_postgres`. It works with
+`ResourcePool`, as [`framework_postgres`](postgres.md) is. It works with
 any server that speaks RESP3 (valkey, redis 6+).
 
 ### Single instance, no cluster
@@ -71,7 +71,7 @@ is dropped at release: the late reply would otherwise be read as the reply of th
 Bytes after the reply break it too.
 
 An error reply (`-ERR`, `WRONGTYPE`, ...) fails the call but the connection stays in sync and is
-reused, unlike postgres where any error discards.
+reused, unlike postgres where only a constraint violation keeps it.
 
 ### A closed idle connection is seen without a round trip
 

@@ -15,24 +15,17 @@ pub fn validate(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
     validate::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
 }
 
-/// Derives `framework_postgres::Entity` for a struct, plus a `FIELD_<NAME>` const per column, from `#[table]`,
-/// `#[primary_key]` and `#[column]`, see spec/postgres.md.
-#[proc_macro_derive(Entity, attributes(table, column, primary_key))]
-pub fn entity(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    postgres::entity::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
+/// Maps a struct to a postgres row: `framework_postgres::SelectRow` for a query result, with `#[table]` also insert,
+/// update and delete, and a const per column to build conditions with. See spec/postgres.md.
+#[proc_macro_derive(PostgresRow, attributes(table, column, primary_key))]
+pub fn postgres_row(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    postgres::row::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
 }
 
-/// Derives `framework_postgres::FromRow` for a raw sql row type (a view of a query result); every field names
-/// its column with `#[column(name = "..")]`, see spec/postgres.md.
-#[proc_macro_derive(FromRow, attributes(column))]
-pub fn from_row(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    postgres::from_row::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
-}
-
-/// Derives `framework_clickhouse::InsertRow` for a struct with `#[table]`, and `framework_clickhouse::SelectRow` for
-/// one that owns its data; every field names its column with `#[column(name = "..")]`, see spec/clickhouse.md.
-#[proc_macro_derive(Row, attributes(table, column))]
-pub fn row(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
+/// Maps a struct to a clickhouse row: `framework_clickhouse::SelectRow` if it owns its data, with `#[table]` also
+/// `framework_clickhouse::InsertRow`. See spec/clickhouse.md.
+#[proc_macro_derive(ClickHouseRow, attributes(table, column))]
+pub fn clickhouse_row(stream: proc_macro::TokenStream) -> proc_macro::TokenStream {
     clickhouse::row::build(stream.into()).unwrap_or_else(Error::into_compile_error).into()
 }
 

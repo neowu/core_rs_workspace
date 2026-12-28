@@ -4,14 +4,14 @@ use framework::appender::MetricsMessage;
 use framework::exception::Exception;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
-use framework_macro::Row;
+use framework_macro::ClickHouseRow;
 use framework_nats::consumer::Message;
 
 use crate::nats::Severity;
 use crate::state::AppState;
 
 // borrows from the message, same as ActionRow
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "metrics_rs")]
 struct MetricsRow<'a> {
     #[column(name = "timestamp")]

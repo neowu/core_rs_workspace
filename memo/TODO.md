@@ -24,3 +24,6 @@
 - log server side stats via x-clickhouse-summary="{\"read_rows\":\"2\",\"read_bytes\":\"40\",\"written_rows\":\"2\",\"written_bytes\":\"40\",\"total_rows_to_read\":\"0\",\"result_rows\":\"2\",\"result_bytes\":\"40\",\"elapsed_ns\":\"57046750\",\"memory_usage\":\"4197180\"}"
 - now it always has http span, do i need such redundant log? or find way to omit http span?
 - retry for clickhouse connection?
+
+# contract
+- make Entity / Row must not have ApiType?

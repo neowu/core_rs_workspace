@@ -3,7 +3,7 @@ use std::env;
 use framework::exception;
 use framework::exception::Exception;
 use framework::web::error_code::NOT_FOUND;
-use framework_macro::Entity;
+use framework_macro::PostgresRow;
 use framework_postgres::Database;
 use framework_postgres::DbConfig;
 use framework_postgres::database;
@@ -18,7 +18,7 @@ use http_test_server::InitDbResponse;
 // postgres runs on the server host with trust auth
 const DEFAULT_URL: &str = "postgres://localhost:5432/postgres";
 
-#[derive(Entity, Debug)]
+#[derive(PostgresRow, Debug)]
 #[table(name = "benchmark_entity")]
 struct BenchmarkEntity {
     #[primary_key]

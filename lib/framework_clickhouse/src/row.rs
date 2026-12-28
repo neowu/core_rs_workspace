@@ -16,10 +16,10 @@ mod writer;
 pub(crate) use reader::read_rows;
 pub(crate) use writer::RowWriter;
 
-/// A row of a table, derived by `#[derive(Row)]` with `#[table]`.
+/// A row of a table, derived by `#[derive(ClickHouseRow)]` with `#[table]`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't be inserted into clickhouse",
-    note = "a row that is inserted has #[derive(Row)] and #[table(name = \"..\")]"
+    note = "a row that is inserted has #[derive(ClickHouseRow)] and #[table(name = \"..\")]"
 )]
 pub trait InsertRow {
     const TABLE: &'static str;
@@ -29,10 +29,10 @@ pub trait InsertRow {
     fn write_row(&self, writer: &mut ColumnWriter) -> Result<(), Exception>;
 }
 
-/// What a query returns: a struct with `#[derive(Row)]` that owns its data, or the value of the only column.
+/// What a query returns: a struct with `#[derive(ClickHouseRow)]` that owns its data, or the value of the only column.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't be selected from clickhouse",
-    note = "a struct that is selected has #[derive(Row)] and owns its data, a struct with a lifetime is only inserted"
+    note = "a struct that is selected has #[derive(ClickHouseRow)] and owns its data, a struct with a lifetime is only inserted"
 )]
 pub trait SelectRow: Sized {
     const TYPE: RowType;
@@ -57,7 +57,7 @@ pub struct FieldType {
 }
 
 impl FieldType {
-    // lint: expect(unused_pub) called by the code #[derive(Row)] generates
+    // lint: expect(unused_pub) called by the code #[derive(ClickHouseRow)] generates
     pub const fn of<T: ReadColumn>() -> FieldType {
         FieldType { name: any::type_name::<T>, matches: match_type::<T> }
     }

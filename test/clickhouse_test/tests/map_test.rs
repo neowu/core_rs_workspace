@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use clickhouse_test::client;
 use framework::exception::Exception;
 use framework_clickhouse::ClickHouse;
-use framework_macro::Row;
+use framework_macro::ClickHouseRow;
 use framework_macro::e2e_test;
 
-#[derive(Row, Debug, PartialEq)]
+#[derive(ClickHouseRow, Debug, PartialEq)]
 #[table(name = "map_entity")]
 struct MapEntity {
     #[column(name = "id")]
@@ -20,7 +20,7 @@ struct MapEntity {
 }
 
 // ordered pairs are written the same as a map, and keep what a HashMap can't hold
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "map_entity")]
 struct PairsEntity<'a> {
     #[column(name = "id")]
@@ -29,7 +29,7 @@ struct PairsEntity<'a> {
     context: &'a [(&'a str, &'a str)],
 }
 
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 struct MapText {
     #[column(name = "text")]
     text: String,

@@ -97,11 +97,11 @@ should show `2026-07-15`, not the nested debug of the inner type, and not a raw 
 
 ## Rows are derived, not serialized
 
-`#[derive(Row)]` maps a struct as `Entity` of [postgres](postgres.md) does, the table and every column are named
-explicitly:
+`#[derive(ClickHouseRow)]` maps a struct as `PostgresRow` of [postgres](postgres.md#rows-have-the-same-names-for-every-database)
+does, the table and every column are named explicitly:
 
 ```rust
-#[derive(Row)]
+#[derive(ClickHouseRow)]
 #[table(name = "stat")]
 struct StatRow<'a> {
     #[column(name = "timestamp")]

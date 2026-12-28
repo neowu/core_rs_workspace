@@ -1,11 +1,11 @@
 use framework::exception::Exception;
-use framework_macro::FromRow;
+use framework_macro::PostgresRow;
 use framework_macro::e2e_test;
 use framework_postgres::database;
 use framework_postgres::error_code;
 use postgres_test::client;
 
-#[derive(FromRow, Debug, PartialEq)]
+#[derive(PostgresRow, Debug, PartialEq)]
 struct TableStats {
     #[column(name = "name")]
     name: String,
@@ -18,10 +18,10 @@ struct TableStats {
 }
 
 #[e2e_test]
-async fn from_row() -> Result<(), Exception> {
+async fn query_result() -> Result<(), Exception> {
     let db = client();
 
-    let stats: Vec<TableStats> = database::select(
+    let stats: Vec<TableStats> = database::select_all(
         &db,
         "SELECT t.name, 'table' AS type, t.rows, NULL::text AS comment
          FROM (VALUES ('a', 1::bigint), ('b', 2::bigint)) AS t(name, rows)
@@ -40,7 +40,7 @@ async fn from_row() -> Result<(), Exception> {
 
     // a missing column fails the mapping instead of defaulting
     let result: Result<Vec<TableStats>, Exception> =
-        database::select(&db, "SELECT 'a' AS name, 'table' AS type, 1::bigint AS rows", &[]).await;
+        database::select_all(&db, "SELECT 'a' AS name, 'table' AS type, 1::bigint AS rows", &[]).await;
     assert_eq!(result.unwrap_err().code, Some(error_code::DB_ERROR));
 
     Ok(())
