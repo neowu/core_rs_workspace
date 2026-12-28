@@ -24,7 +24,8 @@ and bind traits took more code than it saved, and it brought 46 more crates into
   Https negotiates `h2` / `http/1.1`, and the certificate must be trusted by the platform.
 - Sql is the body of a query. For an insert the sql is in the url and the body is the rows, as `RowBinary`
   with `Content-Encoding: lz4`; rows are compressed as they are written, so a batch is held only compressed.
-  Responses are not compressed.
+  The lz4 block size is fixed at 256KB: by default the encoder takes it from the first write, so one large trace
+  first in a batch made it allocate 4MB blocks. Responses are not compressed.
 - `wait_end_of_query=1`: the server holds the response until the query completes, so an error always comes
   with its status, never in the middle of a `200` body. The client reads the whole response as well.
 - A statement times out after 10 minutes: long enough for the daily archive, which is one

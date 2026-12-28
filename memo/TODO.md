@@ -11,8 +11,6 @@
 - add request/reply style api, Subject<Request, Response>?
 
 # log
-- port monitor, no need for kafka monitoring?
-- review masking, lib/framework_clickhouse/src/lib.rs:65-66
 - multiple http server / valkey, log to difference  
 
 # db

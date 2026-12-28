@@ -15,8 +15,8 @@ framework_macro = { path = "lib/framework_macro" }
 framework_nats = { path = "lib/framework_nats" }
 framework_postgres = { path = "lib/framework_postgres" }
 framework_valkey = { path = "lib/framework_valkey" }
-log_interface = { path = "app/log_interface" }
 lint = { path = "tool/lint" }
+log_interface = { path = "app/log_interface" }
 
 bytes = "1"
 futures = "0"

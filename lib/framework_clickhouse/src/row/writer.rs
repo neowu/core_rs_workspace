@@ -1,7 +1,9 @@
 use std::io::Write as _;
 
 use framework::exception::Exception;
+use lz4_flex::frame::BlockSize;
 use lz4_flex::frame::FrameEncoder;
+use lz4_flex::frame::FrameInfo;
 
 use super::InsertRow;
 use crate::column::ColumnWriter;
@@ -23,10 +25,12 @@ pub(crate) struct Rows {
 
 impl RowWriter {
     pub(crate) fn new() -> RowWriter {
+        // by default the first write decides it, a large first row makes every block 4MB
+        let frame_info = FrameInfo::new().block_size(BlockSize::Max256KB);
         RowWriter {
             writer: ColumnWriter { buf: Vec::with_capacity(FLUSH_SIZE * 2) },
             bytes: 0,
-            encoder: FrameEncoder::new(vec![]),
+            encoder: FrameEncoder::with_frame_info(frame_info, vec![]),
         }
     }
 
@@ -58,6 +62,7 @@ mod tests {
     use framework::exception::Exception;
     use lz4_flex::frame::FrameDecoder;
 
+    use super::BlockSize;
     use super::FLUSH_SIZE;
     use super::InsertRow;
     use super::RowWriter;
@@ -104,5 +109,16 @@ mod tests {
         assert!(row.len() > FLUSH_SIZE);
         let rows = write(&[Entity { id: &id, ref_id: None }, Entity { id: &id, ref_id: None }]);
         assert_eq!(rows, row.repeat(2));
+    }
+
+    #[test]
+    fn block_size_with_large_first_row() {
+        let id = "a".repeat(512 * 1024);
+        let mut writer = RowWriter::new();
+        writer.write(&Entity { id: &id, ref_id: None }).unwrap();
+        assert_eq!(writer.encoder.frame_info().block_size, BlockSize::Max256KB);
+
+        let data = write(&[Entity { id: &id, ref_id: None }, Entity { id: "b", ref_id: None }]);
+        assert!(data.ends_with(b"a\x01\x01b\x01"));
     }
 }
