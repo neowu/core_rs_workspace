@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::fmt::Debug;
 
 use clickhouse_test::client;
@@ -183,29 +185,26 @@ async fn insert_batch(clickhouse: &ClickHouse) -> Result<(), Exception> {
 
 // has the bytes of another type, which would be a wrong value
 async fn select_mismatched_type<T: SelectRow + Debug>(clickhouse: &ClickHouse, sql: &str) {
-    let error = clickhouse.select_one::<T>(sql, &[]).await.expect_err("must fail");
+    let error = clickhouse.select_one::<T>(sql, &[]).await.unwrap_err();
     assert_eq!(error.message, "row type does not match columns", "{sql}");
 }
 
 // the message has only the exception name, the text of the server is in the source
 async fn errors(clickhouse: &ClickHouse) -> Result<(), Exception> {
-    let error = clickhouse.execute("SELECT * FROM not_existed", &[]).await.expect_err("must fail");
+    let error = clickhouse.execute("SELECT * FROM not_existed", &[]).await.unwrap_err();
     assert_eq!(error.message, "failed to call clickhouse, error=UNKNOWN_TABLE");
     assert!(error.to_string().contains("DB::Exception"));
 
     // fails after rows were produced
-    let error = clickhouse
-        .select_all::<i32>("SELECT throwIf(number = 1000000) FROM numbers(2000000)", &[])
-        .await
-        .expect_err("must fail");
+    let error =
+        clickhouse.select_all::<i32>("SELECT throwIf(number = 1000000) FROM numbers(2000000)", &[]).await.unwrap_err();
     assert_eq!(error.message, "failed to call clickhouse, error=FUNCTION_THROW_IF_VALUE_IS_NON_ZERO");
 
-    let error = clickhouse.select_all::<Entity>("SELECT id, count FROM entity", &[]).await.expect_err("must fail");
+    let error = clickhouse.select_all::<Entity>("SELECT id, count FROM entity", &[]).await.unwrap_err();
     assert_eq!(error.message, "row type does not match columns");
 
     // a value the enum doesn't have means it diverged from the table
-    let error =
-        clickhouse.select_one::<Level>("SELECT CAST(4 AS Enum8('UNKNOWN' = 4))", &[]).await.expect_err("must fail");
+    let error = clickhouse.select_one::<Level>("SELECT CAST(4 AS Enum8('UNKNOWN' = 4))", &[]).await.unwrap_err();
     assert_eq!(error.message, "unknown enum value, value=4");
 
     select_mismatched_type::<i64>(clickhouse, "SELECT avg(count) FROM entity").await;
@@ -217,12 +216,12 @@ async fn errors(clickhouse: &ClickHouse) -> Result<(), Exception> {
     select_mismatched_type::<Decimal64<3>>(clickhouse, "SELECT toDecimal64(1, 6)").await;
     select_mismatched_type::<TagCount>(clickhouse, "SELECT 'a' AS tag, avg(1) AS total").await;
 
-    let error = clickhouse.select_one::<Entity>("SELECT ?fields FROM entity", &[]).await.expect_err("must fail");
+    let error = clickhouse.select_one::<Entity>("SELECT ?fields FROM entity", &[]).await.unwrap_err();
     assert_eq!(error.message, "failed to select one, error=MORE_THAN_ONE_ROW");
 
-    let error = clickhouse.insert(&[NotExisted { id: 1 }]).await.expect_err("must fail");
+    let error = clickhouse.insert(&[NotExisted { id: 1 }]).await.unwrap_err();
     assert_eq!(error.message, "failed to call clickhouse, error=UNKNOWN_TABLE");
-    let error = clickhouse.insert(&[Unknown { unknown_id: 1 }]).await.expect_err("must fail");
+    let error = clickhouse.insert(&[Unknown { unknown_id: 1 }]).await.unwrap_err();
     assert!(error.message.starts_with("failed to call clickhouse, error="), "{error}");
 
     // the connection is still good after an error

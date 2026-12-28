@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -58,7 +60,7 @@ async fn http2_disconnect(server: &TestServer, handlers: &Handlers, reset: bool)
     wait_started(handlers).await;
     if reset {
         stream.send_reset(Reason::CANCEL);
-        let error = response.await.expect_err("request succeeded after reset");
+        let error = response.await.unwrap_err();
         assert_eq!(error.reason(), Some(Reason::CANCEL));
         // the reset is written by the connection task
         sleep(Duration::from_millis(100)).await;

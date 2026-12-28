@@ -22,6 +22,7 @@ CI runs it too; the package list is in `.cargo/config.toml`, add new service-fre
 - Test crates inherit workspace lints. `#[e2e_test]` allows `shadow_unrelated` (steps rebind
   `response` etc. so a later assert can't reach a stale value). Tests under `tests/` need no
   `#[cfg(test)]` module: `tests_outside_test_module` only checks `src` (see [lint](../lint.md)).
+  Clippy takes only the test fn as test code, so a file whose helper fns `unwrap` starts with `#![cfg(test)]`.
 - Deps used only by `tests/` go in `[dev-dependencies]`, `unused_dependency` flags them otherwise, and a
   dev-dependency no target uses.
 - Tests run on the multi thread tokio runtime, as apps do, so framework components are started

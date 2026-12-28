@@ -334,7 +334,7 @@ mod tests {
             ),
         ];
         for (source, expected) in cases {
-            let error = build(source.clone()).expect_err("must fail");
+            let error = build(source.clone()).unwrap_err();
             assert!(error.to_string().starts_with(expected), "source={source}, error={error}");
         }
     }

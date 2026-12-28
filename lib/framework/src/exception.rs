@@ -250,13 +250,13 @@ mod tests {
     fn question_mark_records_where_it_converted() {
         let line = line!() + 1;
         let result: Result<i32, Exception> = (|| Ok("x".parse::<i32>()?))();
-        let location = result.expect_err("parse must fail").location.expect("location must be set");
+        let location = result.unwrap_err().location.expect("location must be set");
         assert_eq!((location.file(), location.line()), (file!(), line));
     }
 
     #[test]
     fn macro_records_call_site() {
-        let source = "x".parse::<i32>().expect_err("parse must fail");
+        let source = "x".parse::<i32>().unwrap_err();
         let line = line!() + 1;
         let exception = crate::exception!(source = source, "bad input");
         let location = exception.location.expect("location must be set");

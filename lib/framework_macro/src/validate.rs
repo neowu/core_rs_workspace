@@ -407,7 +407,7 @@ mod tests {
             (quote!(#[not_blank(true)] a: String), "unexpected token in attribute"),
         ];
         for (field, expected) in cases {
-            let error = build(quote!(struct Bean { #field })).expect_err("must fail");
+            let error = build(quote!(struct Bean { #field })).unwrap_err();
             assert!(error.to_string().starts_with(expected), "field={field}, error={error}");
         }
     }
