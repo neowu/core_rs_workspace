@@ -202,6 +202,9 @@ sqlstate, detail and hint are in the source. More than one row for `select_one` 
 With `#[table]` it also generates a const per column, e.g. `User::NAME`, to build conditions and updates with. A call the
 struct has no attribute for doesn't compile.
 
+`upsert` returns whether the row was inserted, by `RETURNING old`, which needs PostgreSQL 18. An update that changes
+nothing is still an update.
+
 Columns of a result no field names are ignored. A tuple is not a row: it is matched by position, so two columns of one
 type could be swapped with no error. Any other type reads the first column.
 

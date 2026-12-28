@@ -121,6 +121,7 @@ impl Database {
     }
 }
 
+// TODO: enforce only one format of url needed
 // postgres://host[:port][/database], user info and params are not supported
 fn parse_url(url: &str) -> Option<(String, u16, Option<String>)> {
     let address = url.strip_prefix("postgres://").or_else(|| url.strip_prefix("postgresql://"))?;

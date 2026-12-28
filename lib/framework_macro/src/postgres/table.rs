@@ -136,13 +136,8 @@ fn insert_impl(model: &TableModel) -> TokenStream {
     let placeholders = (1..=model.columns.len()).map(|i| format!("${i}")).collect::<Vec<_>>().join(", ");
     let sql = format!("INSERT INTO \"{table}\" ({insert_columns}) VALUES ({placeholders})");
 
-    let primary_key_columns = model
-        .columns
-        .iter()
-        .filter(|column| column.primary_key)
-        .map(|column| column.column.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
+    let primary_key_columns: Vec<_> =
+        model.columns.iter().filter(|column| column.primary_key).map(|column| column.column.as_str()).collect();
 
     let non_primary_key_fields: Vec<_> = model.columns.iter().filter(|column| !column.primary_key).collect();
     let update_set = non_primary_key_fields
@@ -152,8 +147,11 @@ fn insert_impl(model: &TableModel) -> TokenStream {
         .join(", ");
 
     let sql_ignore = format!("{sql} ON CONFLICT DO NOTHING");
+    // old is all null if inserted, a primary key column is never null otherwise
     let sql_upsert = format!(
-        "{sql} ON CONFLICT ({primary_key_columns}) DO UPDATE SET {update_set} RETURNING (xmax = 0) AS inserted"
+        "{sql} ON CONFLICT ({}) DO UPDATE SET {update_set} RETURNING (old.{} IS NULL) AS inserted",
+        primary_key_columns.join(", "),
+        primary_key_columns[0]
     );
 
     let params: Vec<_> = model
@@ -248,7 +246,7 @@ mod tests {
                 impl framework_postgres::InsertRow for TestEntity {
                     const INSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2)";
                     const INSERT_IGNORE_SQL: &'static str = "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2) ON CONFLICT DO NOTHING";
-                    const UPSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET col1 = EXCLUDED.col1 RETURNING (xmax = 0) AS inserted";
+                    const UPSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id, col1) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET col1 = EXCLUDED.col1 RETURNING (old.id IS NULL) AS inserted";
                     fn insert_params(&self) -> ::std::vec::Vec<&dyn framework_postgres::QueryParam> {
                         vec![&self.id as &dyn framework_postgres::QueryParam, &self.col1 as &dyn framework_postgres::QueryParam,]
                     }
@@ -293,7 +291,7 @@ mod tests {
                 impl framework_postgres::InsertRow for TestEntity {
                     const INSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3)";
                     const INSERT_IGNORE_SQL: &'static str = "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING";
-                    const UPSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3) ON CONFLICT (id1, id2) DO UPDATE SET col1 = EXCLUDED.col1 RETURNING (xmax = 0) AS inserted";
+                    const UPSERT_SQL: &'static str = "INSERT INTO \"test_entity\" (id1, id2, col1) VALUES ($1, $2, $3) ON CONFLICT (id1, id2) DO UPDATE SET col1 = EXCLUDED.col1 RETURNING (old.id1 IS NULL) AS inserted";
                     fn insert_params(&self) -> ::std::vec::Vec<&dyn framework_postgres::QueryParam> {
                         vec![&self.id1 as &dyn framework_postgres::QueryParam, &self.id2 as &dyn framework_postgres::QueryParam, &self.col1 as &dyn framework_postgres::QueryParam,]
                     }

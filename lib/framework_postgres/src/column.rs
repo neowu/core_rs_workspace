@@ -36,6 +36,7 @@ impl<T: WriteColumn> QueryParam for T {
     }
 }
 
+// TODO: remove type not needed
 // the oid of a built-in type is fixed, from pg_type.dat
 mod oid {
     pub(super) const BOOL: u32 = 16;
