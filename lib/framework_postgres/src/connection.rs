@@ -32,9 +32,26 @@ pub(crate) use startup::Login;
 const CANCEL_REQUEST: i32 = 80_877_102;
 const TERMINATE: &[u8] = b"X\0\0\0\x04";
 
-// transaction status, sent by the server at the end of every round trip
-const IDLE: u8 = b'I';
-const FAILED: u8 = b'E';
+// sent by the server at the end of every round trip
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TransactionStatus {
+    Idle,
+    Active,
+    // the server refuses all statements until rollback, and commit is a rollback without an error
+    Failed,
+}
+
+impl TransactionStatus {
+    fn read(mut body: Body<'_>) -> Result<Self, Exception> {
+        let [status] = body.array()?;
+        match status {
+            b'I' => Ok(Self::Idle),
+            b'T' => Ok(Self::Active),
+            b'E' => Ok(Self::Failed),
+            _ => Err(exception!("unknown transaction status, status={}", char::from(status))),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Prepare {
@@ -57,7 +74,7 @@ pub struct Connection {
     statements: HashMap<String, Statement>,
     // set until the reply is fully read, the connection is discarded at release instead of returned to the pool
     broken: bool,
-    transaction_status: u8,
+    transaction_status: TransactionStatus,
     cancel_key: [u8; 8],
     query_timeout: Duration,
     url: &'static str,
@@ -98,9 +115,8 @@ impl Connection {
         self.broken
     }
 
-    // a statement failed, the server refuses all others until rollback, and commit is a rollback without an error
     pub(crate) const fn is_transaction_failed(&self) -> bool {
-        self.transaction_status == FAILED
+        matches!(self.transaction_status, TransactionStatus::Failed)
     }
 
     // everything is sent in one round trip, also for a statement that is not prepared yet
@@ -187,7 +203,7 @@ impl Connection {
         let mut rows = 0;
         let mut error = None;
         loop {
-            let (kind, mut body) = match self.reader.next(&mut self.stream).await {
+            let (kind, body) = match self.reader.next(&mut self.stream).await {
                 Ok(message) => message,
                 // the server closes the connection after a fatal error
                 Err(err) => return Err(error.map_or(err, ServerError::into_exception)),
@@ -207,7 +223,7 @@ impl Connection {
                 b'C' => rows = affected_rows(body)?,
                 b'E' => error = Some(ServerError::read(body)?),
                 b'Z' => {
-                    [self.transaction_status] = body.array()?;
+                    self.transaction_status = TransactionStatus::read(body)?;
                     break;
                 }
                 // e.g. COPY
@@ -281,7 +297,7 @@ impl ResourceManager for ConnectionManager {
             writer,
             statements: HashMap::new(),
             broken: false,
-            transaction_status: IDLE,
+            transaction_status: TransactionStatus::Idle,
             cancel_key,
             query_timeout: self.query_timeout,
             url: self.url,
@@ -293,7 +309,7 @@ impl ResourceManager for ConnectionManager {
         // closed socket or an error sent before the server closes it. A connection in a transaction is not reused
         let mut buf = [0; 1];
         item.broken
-            || item.transaction_status != IDLE
+            || item.transaction_status != TransactionStatus::Idle
             || !matches!(item.stream.try_read(&mut buf), Err(err) if err.kind() == ErrorKind::WouldBlock)
     }
 }
@@ -301,6 +317,7 @@ impl ResourceManager for ConnectionManager {
 #[cfg(test)]
 mod tests {
     use super::Body;
+    use super::TransactionStatus;
     use super::affected_rows;
 
     #[test]
@@ -309,5 +326,14 @@ mod tests {
         assert_eq!(rows(b"INSERT 0 2\0"), 2);
         assert_eq!(rows(b"UPDATE 13\0"), 13);
         assert_eq!(rows(b"CREATE TABLE\0"), 0);
+    }
+
+    #[test]
+    fn transaction_status() {
+        let status = |data| TransactionStatus::read(Body { data });
+        assert_eq!(status(b"I").unwrap(), TransactionStatus::Idle);
+        assert_eq!(status(b"T").unwrap(), TransactionStatus::Active);
+        assert_eq!(status(b"E").unwrap(), TransactionStatus::Failed);
+        assert_eq!(status(b"X").unwrap_err().message, "unknown transaction status, status=X");
     }
 }
