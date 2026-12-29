@@ -267,11 +267,23 @@ records faster than its appender drains them has a capacity problem that back-pr
 would hide rather than fix.
 
 Shutdown closes the channel and keeps looping until it is drained, then calls `flush()` — buffered
-appenders (`NatsAppender` queues on the client's connection task) need that call or their last
+appenders (`NatsAppender` doesn't wait for the server) need that call or their last
 messages die with the runtime.
 
 `SENDER` is a `OnceLock` set by `start_logger`. Before it is set — early startup, unit tests — the
 action is simply not emitted; nothing panics.
+
+### Shutdown has three steps
+
+| Step | What stops | How |
+|---|---|---|
+| services, `start_service` | http server, consumers, scheduler | their token is cancelled, then waited for |
+| executor | tasks of `spawn_action!` | takes no new task, waited for up to 15s |
+| daemons, `start_daemon` | logger, metrics collector, nats producer | their token is cancelled, then waited for, all at once |
+
+Each step only uses the ones after it: a service spawns tasks until it ends, both log and send. A daemon doesn't depend on
+another one, so it must not log an action once it is told to stop, the logger may not take it anymore; it prints to the
+console. The executor is a step of its own as it has no token to wait for: it rejects tasks, has a timeout, and names what is left.
 
 ### Action ids follow the ObjectId layout
 

@@ -5,7 +5,6 @@ use framework::exception::Exception;
 use framework::time::DateTime;
 use framework_clickhouse::ClickHouse;
 use framework_macro::ClickHouseRow;
-use framework_nats::consumer::Message;
 
 use crate::nats::Severity;
 use crate::state::AppState;
@@ -35,21 +34,18 @@ struct MetricsRow<'a> {
     info: &'a [(Cow<'static, str>, String)],
 }
 
-pub(crate) async fn metrics_message_handler(
-    state: &AppState,
-    messages: Vec<Message<MetricsMessage>>,
-) -> Result<(), Exception> {
+pub(crate) async fn metrics_message_handler(state: &AppState, messages: Vec<MetricsMessage>) -> Result<(), Exception> {
     // insert first, storing the logs matters more than alerting;
     // a failed insert still alerts, a clickhouse outage must not silence app errors
     let result = insert_to_clickhouse(&state.clickhouse, &messages).await;
     for message in &messages {
-        state.alert_service.process_metrics(&message.payload);
+        state.alert_service.process_metrics(message);
     }
     result
 }
 
-async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<MetricsMessage>]) -> Result<(), Exception> {
-    let rows: Vec<MetricsRow> = messages.iter().map(|message| to_metrics_row(&message.payload)).collect();
+async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[MetricsMessage]) -> Result<(), Exception> {
+    let rows: Vec<MetricsRow> = messages.iter().map(to_metrics_row).collect();
     clickhouse.insert(&rows).await
 }
 

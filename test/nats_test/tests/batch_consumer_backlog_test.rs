@@ -2,18 +2,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use framework::exception::Exception;
-use framework::json::to_json;
 use framework::system::CancellationToken;
 use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::BatchConsumer;
 use framework_nats::consumer::BatchConsumerConfig;
-use framework_nats::consumer::Message;
-use framework_nats::jetstream;
-use framework_nats::jetstream::consumer::AckPolicy;
 use nats_test::STREAM;
 use nats_test::TestMessage;
 use nats_test::setup;
+use nats_test::start_producer;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -22,19 +19,25 @@ use tokio::sync::mpsc::UnboundedSender;
 #[e2e_test]
 async fn batch_consumer_backlog() -> Result<(), Exception> {
     let durable = concat!(env!("CARGO_PKG_NAME"), "_backlog");
-    let client = setup(durable, AckPolicy::All).await;
+    let client = setup(durable).await;
 
     // backlog stored before the consumer pulls
     let subject: Subject<TestMessage> = Subject::new("nats_test.backlog");
-    let context = jetstream::new(client.clone());
+    let stop = CancellationToken::new();
+    let (producer, delivery) = start_producer(client.clone(), &stop);
     for value in 0..2500 {
-        let payload = to_json(&TestMessage { value })?;
-        context.publish(subject.name, payload.into()).await.unwrap().await.unwrap();
+        producer.send(&subject, &TestMessage { value })?;
     }
+    stop.cancel();
+    delivery.await.unwrap();
 
     let (sender, mut batch_sizes) = mpsc::unbounded_channel();
     let shutdown_signal = CancellationToken::new();
-    let config = BatchConsumerConfig { batch_max_messages: 2000, batch_max_wait: Duration::from_millis(300) };
+    let config = BatchConsumerConfig {
+        batch_max_messages: 2000,
+        batch_max_wait: Duration::from_millis(300),
+        ..BatchConsumerConfig::default()
+    };
     let consumer = BatchConsumer::new(client, STREAM, durable, &subject, handler, config);
     let consumer = tokio::spawn(consumer.start(Arc::new(sender), shutdown_signal.clone()));
 
@@ -47,7 +50,7 @@ async fn batch_consumer_backlog() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn handler(sender: &UnboundedSender<usize>, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
+async fn handler(sender: &UnboundedSender<usize>, messages: Vec<TestMessage>) -> Result<(), Exception> {
     sender.send(messages.len()).expect("receiver dropped");
     Ok(())
 }

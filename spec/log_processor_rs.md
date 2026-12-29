@@ -73,14 +73,17 @@ lint requires.
 2. `System::init`.
 3. `start_logger(ConsoleAppender)` — **not** the NATS appender. This service consumes the same stream
    it would publish to, so logging to NATS would make it amplify its own actions into a feedback loop.
-4. `init_jetstream` creates/updates the `log` stream (`log.>`, 7-day max age, `no_ack`).
+4. `init_jetstream` creates/updates the `log` stream (`log.>`, 7-day max age), and deletes the v1 consumers: an ack policy
+   can't be updated, so the ones without ack are `_action_v2` / `_metrics_v2`. These start with new messages, what v1 had not
+   handled is skipped.
 5. `init_clickhouse` creates the `log` database and the three tables from `assets/clickhouse/*.sql`.
    Schema is idempotent DDL owned by this service; it is applied on every boot.
 6. The scheduler starts by `System::start_scheduler`, both consumers by `SystemNatsExt::start_nats_batch_consumer`, with a shared cancellation token.
 
 Shutdown drains in dependency order inside `system.run()`: the consumers stop (a batch always
 completes before the cancellation check, so no batch is torn in half), then the executor is given 15 s
-to flush in-flight Slack notifications, then the logger flushes last.
+to flush in-flight Slack notifications, then the daemons stop together: the nats producer sends what the monitors
+queued, the logger flushes.
 
 ## 5. Data flow
 
@@ -109,11 +112,14 @@ holds repetitive host/version strings.
 
 ### 5.3 Delivery semantics
 
-The consumer uses `AckPolicy::All` and **acks the batch regardless of the handler result**. A failed
-ClickHouse insert therefore drops that batch rather than redelivering it. This is deliberate: telemetry
-is not business data, and redelivery would risk duplicate rows in a table with no dedup key, which is
+The consumers **don't ack** (`ack: false`, see [`nats.md`](nats.md#a-batch-consumer-can-go-without-acks)): a batch is
+delivered at most once, the appender doesn't wait for an ack either. A failed ClickHouse insert, a killed process or a
+connection that fails during a pull therefore drops the batch, with its alerts, rather than redelivering it. This is
+deliberate: telemetry is not business data, and redelivery would risk duplicate rows in a table with no dedup key, which is
 worse for the people reading the dashboards than a gap. Insert failures are logged as exceptions and
 surface through the service's own metrics.
+
+What was dropped is still in the stream for 7 days, a durable created by hand at a start sequence can replay it.
 
 ## 6. ClickHouse schema
 

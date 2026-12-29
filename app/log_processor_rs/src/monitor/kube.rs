@@ -56,7 +56,7 @@ impl KubeMonitor {
                     let app = pod.metadata.labels.as_ref().and_then(|labels| labels.get("app")).unwrap_or(name);
                     let mut message = metrics_message(app, name, Severity::Error, Some(("POD_FAILURE", error_message)));
                     message.info.push((Cow::Borrowed("pod"), json::to_json(pod)?));
-                    monitor.publish(&message).await?;
+                    monitor.publish(&message)?;
                 }
             }
         }
@@ -70,7 +70,7 @@ impl Monitor {
 
         let Err(err) = kube.check_pods(self).await else { return Ok(()) };
         let host = system::host().expect("system is created before the job runs");
-        self.publish_failure(env!("CARGO_PKG_NAME"), host, &err).await?;
+        self.publish_failure(env!("CARGO_PKG_NAME"), host, &err)?;
         Err(err)
     }
 }

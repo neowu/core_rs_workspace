@@ -7,12 +7,10 @@ use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::Consumer;
 use framework_nats::consumer::ConsumerConfig;
-use framework_nats::consumer::Message;
-use framework_nats::jetstream::consumer::AckPolicy;
-use framework_nats::producer::Producer;
 use nats_test::STREAM;
 use nats_test::TestMessage;
 use nats_test::setup;
+use nats_test::start_producer;
 use tokio::sync::Semaphore;
 use tokio::time::sleep;
 use tokio::time::timeout;
@@ -23,11 +21,11 @@ struct State {
 }
 
 // handlers hold every permit past the end of the batch: what was pulled without a permit is queued and
-// handled once they free up. Not held past expires + 5s, where async-nats drops what a blocked reader left
+// handled once they free up
 #[e2e_test]
 async fn consumer_saturated() -> Result<(), Exception> {
     let durable = concat!(env!("CARGO_PKG_NAME"), "_saturated");
-    let client = setup(durable, AckPolicy::Explicit).await;
+    let client = setup(durable).await;
 
     let subject: Subject<TestMessage> = Subject::new("nats_test.saturated");
     let state = Arc::new(State { release: CancellationToken::new(), handled: Semaphore::new(0) });
@@ -39,9 +37,9 @@ async fn consumer_saturated() -> Result<(), Exception> {
     consumer.add_handler(&subject, handler);
     let consumer = tokio::spawn(consumer.start(Arc::clone(&state), shutdown_signal.clone()));
 
-    let producer = Producer::new(client);
+    let (producer, _delivery) = start_producer(client, &shutdown_signal);
     for i in 0..10 {
-        producer.send(&subject, &TestMessage { value: i }).await?;
+        producer.send(&subject, &TestMessage { value: i })?;
     }
 
     sleep(Duration::from_millis(300)).await;
@@ -55,7 +53,7 @@ async fn consumer_saturated() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn handler(state: &State, _message: Message<TestMessage>) -> Result<(), Exception> {
+async fn handler(state: &State, _message: TestMessage) -> Result<(), Exception> {
     state.release.cancelled().await;
     state.handled.add_permits(1);
     Ok(())

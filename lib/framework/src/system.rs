@@ -9,7 +9,6 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::signal;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
 use tokio_util::task::TaskTracker;
 
 use crate::api::ApiDefinition;
@@ -35,7 +34,9 @@ pub use tokio_util::sync::CancellationToken;
 pub struct System<S = Init> {
     token: CancellationToken,
     tracker: TaskTracker,
+    // what works for the services and the tasks of the executor, stopped after them
     daemon_token: CancellationToken,
+    daemon_tracker: TaskTracker,
     // what the app serves and consumes, added as it starts and read by `GET /_sys/api`
     api: Arc<Mutex<ApiDefinition>>,
     // collected until `run` starts the collector daemon, as what has metrics is often built after `start_logger`
@@ -49,9 +50,7 @@ pub struct System<S = Init> {
 pub struct Init;
 
 /// Running phase, the appender daemon owns the channel, services can start.
-pub struct Running {
-    appender_handle: JoinHandle<()>,
-}
+pub struct Running;
 
 impl System<Init> {
     pub fn init(app: &'static str) -> System<Init> {
@@ -66,6 +65,7 @@ impl System<Init> {
             token,
             tracker: TaskTracker::new(),
             daemon_token: CancellationToken::new(),
+            daemon_tracker: TaskTracker::new(),
             api: Arc::new(Mutex::new(ApiDefinition::new(app))),
             collectors: vec![Box::new(task::executor().metrics())],
             sys_router: Router::default(),
@@ -73,14 +73,14 @@ impl System<Init> {
         }
     }
 
-    pub fn start_logger(self, appender: impl Appender) -> System<Running> {
-        let System { token, tracker, daemon_token, api, collectors, sys_router, state: Init } = self;
+    pub fn start_logger(self, mut appender: impl Appender) -> System<Running> {
+        let System { token, tracker, daemon_token, daemon_tracker, api, collectors, sys_router, state: Init } = self;
 
         let (sender, mut receiver) = mpsc::unbounded_channel();
         SENDER.set(sender).unwrap_or_else(|_| panic!("appender can only start once"));
 
         let appender_token = daemon_token.clone();
-        let appender_handle = tokio::spawn(async move {
+        daemon_tracker.spawn(async move {
             let mut draining = false;
             loop {
                 tokio::select! {
@@ -100,7 +100,7 @@ impl System<Init> {
             console!("appender stopped");
         });
 
-        System { token, tracker, daemon_token, api, collectors, sys_router, state: Running { appender_handle } }
+        System { token, tracker, daemon_token, daemon_tracker, api, collectors, sys_router, state: Running }
     }
 }
 
@@ -151,12 +151,22 @@ impl System<Running> {
         self.tracker.spawn(task(self.token.clone()));
     }
 
+    /// Starts what works for the services in the background, e.g. a producer, told to stop once they and the tasks of
+    /// `spawn_action!` ended. The logger stops at the same time, so from then on it must not log an action.
+    pub fn start_daemon<T, F>(&self, task: T)
+    where
+        T: FnOnce(CancellationToken) -> F,
+        F: Future<Output = ()> + Send + 'static,
+    {
+        self.daemon_tracker.spawn(task(self.daemon_token.clone()));
+    }
+
     /// Starts the metrics collector and the sys server on loopback, waits until every service stops on shutdown,
     /// then calls `shutdown`.
     pub async fn run(mut self) {
         let collector = MetricsCollector::new(mem::take(&mut self.collectors));
         let sender = SENDER.get().expect("sender is set by start_logger").clone();
-        let collector_handle = tokio::spawn(collector.start(self.daemon_token.clone(), sender));
+        self.start_daemon(|token| collector.start(token, sender));
 
         let router = mem::take(&mut self.sys_router)
             .merge(diagnostic::routes())
@@ -172,17 +182,16 @@ impl System<Running> {
         self.tracker.close();
         self.tracker.wait().await;
         self.shutdown().await;
-        // stopped by `shutdown`, which cancels the daemon token
-        let _result = collector_handle.await;
     }
 
     /// The end of an app without services, e.g. a script; `run` calls it for a server.
-    /// Gives the `spawn_action!` tasks 15s to finish, then flushes the logger, so what they log is not lost.
+    /// Gives the `spawn_action!` tasks 15s to finish, then stops the daemons, which send what they still hold.
     // lint: expect(unused_pub) api for other workspaces
     pub async fn shutdown(self) {
         task::executor().shutdown(Duration::from_secs(15)).await;
         self.daemon_token.cancel();
-        let _result = self.state.appender_handle.await;
+        self.daemon_tracker.close();
+        self.daemon_tracker.wait().await;
     }
 }
 

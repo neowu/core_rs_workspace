@@ -91,6 +91,7 @@ pub struct Exception {
 
 impl Exception {
     // used to convert Box<dyn Error>
+    // lint: expect(unused_pub) api for other workspaces
     #[inline]
     #[track_caller]
     pub fn from_dyn(error: &dyn Error) -> Exception {

@@ -63,11 +63,9 @@ impl ApiDefinition {
         self.services.sort_by_key(|service| service.name);
     }
 
-    /// A topic the app has a handler for, two consumers of one topic are listed once.
+    /// A topic the app has a handler for, only one handler of the app consumes it.
     pub fn add_consumer(&mut self, topic: &'static str, r#type: TypeRefFn) {
-        if self.consumes.iter().any(|message| message.topic == topic) {
-            return;
-        }
+        assert!(!self.consumes.iter().any(|existing| existing.topic == topic), "duplicate consumer, topic={topic}");
         let r#type = r#type(&mut self.types);
         self.consumes.push(MessageDefinition { topic, r#type });
         self.consumes.sort_by_key(|message| message.topic);
@@ -146,11 +144,18 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "duplicate consumer, topic=child")]
+    fn duplicate_consumer() {
+        let mut api = ApiDefinition::new("demo");
+        api.add_consumer(CHILD_TOPIC, Child::type_ref);
+        api.add_consumer(CHILD_TOPIC, <Vec<Child> as ApiType>::type_ref);
+    }
+
+    #[test]
     fn definition() -> Result<(), Exception> {
         let mut definition = ApiDefinition::new("demo");
         definition.add_service(child_service);
         definition.add_consumer(CHILD_UPDATED_TOPIC, <Vec<(Cow<'static, str>, Child)> as ApiType>::type_ref);
-        definition.add_consumer(CHILD_TOPIC, Child::type_ref);
         definition.add_consumer(CHILD_TOPIC, Child::type_ref);
 
         assert_eq!(

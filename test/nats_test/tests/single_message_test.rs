@@ -12,11 +12,9 @@ use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::Consumer;
 use framework_nats::consumer::ConsumerConfig;
-use framework_nats::consumer::Message;
-use framework_nats::jetstream::consumer::AckPolicy;
-use framework_nats::producer::Producer;
 use nats_test::STREAM;
 use nats_test::setup;
+use nats_test::start_producer;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -35,7 +33,7 @@ struct TestMessage2 {
 #[e2e_test]
 async fn single_message() -> Result<(), Exception> {
     let durable = env!("CARGO_PKG_NAME");
-    let client = setup(durable, AckPolicy::Explicit).await;
+    let client = setup(durable).await;
 
     let subject_1: Subject<TestMessage> = Subject::new("nats_test.1");
     let subject_2: Subject<TestMessage2> = Subject::new("nats_test.2");
@@ -57,11 +55,11 @@ async fn single_message() -> Result<(), Exception> {
 
     let consumer = tokio::spawn(consumer.start(Arc::clone(&handled), shutdown_signal.clone()));
 
-    let producer = Producer::new(client);
+    let (producer, _delivery) = start_producer(client, &shutdown_signal);
     // the producer does not validate, the consumer skips it
-    producer.send(&subject_1, &TestMessage { value: " ".to_owned() }).await.unwrap();
-    producer.send(&subject_1, &TestMessage { value: "v1".to_owned() }).await.unwrap();
-    producer.send(&subject_2, &TestMessage2 { value: 3 }).await.unwrap();
+    producer.send(&subject_1, &TestMessage { value: " ".to_owned() }).unwrap();
+    producer.send(&subject_1, &TestMessage { value: "v1".to_owned() }).unwrap();
+    producer.send(&subject_2, &TestMessage2 { value: 3 }).unwrap();
 
     let _permits = handled.acquire_many(2).await.unwrap();
     shutdown_signal.cancel();
@@ -72,18 +70,16 @@ async fn single_message() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_message_handler(handled: &Semaphore, message: Message<TestMessage>) -> Result<(), Exception> {
+async fn test_message_handler(handled: &Semaphore, message: TestMessage) -> Result<(), Exception> {
     log::trace();
     handled.add_permits(1);
-    assert_eq!(message.subject, "nats_test.1");
-    assert_eq!(message.payload.value, "v1");
+    assert_eq!(message.value, "v1");
     Ok(())
 }
 
-async fn test_message_handler_2(handled: &Semaphore, message: Message<TestMessage2>) -> Result<(), Exception> {
+async fn test_message_handler_2(handled: &Semaphore, message: TestMessage2) -> Result<(), Exception> {
     log::trace();
-    assert_eq!(message.subject, "nats_test.2");
-    assert_eq!(message.payload.value, 3);
+    assert_eq!(message.value, 3);
     handled.add_permits(1);
     Ok(())
 }

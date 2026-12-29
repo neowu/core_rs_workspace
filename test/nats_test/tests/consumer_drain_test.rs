@@ -4,18 +4,15 @@ use std::time::Duration;
 use framework::exception::Exception;
 use framework::system::CancellationToken;
 use framework_macro::e2e_test;
+use framework_nats::Client;
 use framework_nats::Subject;
 use framework_nats::consumer::Consumer;
 use framework_nats::consumer::ConsumerConfig;
-use framework_nats::consumer::Message;
-use framework_nats::jetstream;
-use framework_nats::jetstream::consumer::AckPolicy;
-use framework_nats::jetstream::consumer::Info;
-use framework_nats::jetstream::consumer::PullConsumer;
-use framework_nats::producer::Producer;
+use framework_nats::jetstream::DurableInfo;
 use nats_test::STREAM;
 use nats_test::TestMessage;
 use nats_test::setup;
+use nats_test::start_producer;
 use tokio::sync::Semaphore;
 use tokio::time::sleep;
 use tokio::time::timeout;
@@ -31,7 +28,7 @@ struct State {
 #[e2e_test]
 async fn consumer_drain() -> Result<(), Exception> {
     let durable = concat!(env!("CARGO_PKG_NAME"), "_drain");
-    let client = setup(durable, AckPolicy::Explicit).await;
+    let client = setup(durable).await;
 
     let subject: Subject<TestMessage> = Subject::new("nats_test.drain");
     let state =
@@ -43,18 +40,16 @@ async fn consumer_drain() -> Result<(), Exception> {
         consumer.add_handler(&subject, handler);
         tokio::spawn(consumer.start(Arc::clone(&state), shutdown_signal))
     };
-    let mut info: PullConsumer =
-        jetstream::new(client.clone()).get_stream(STREAM).await.unwrap().get_consumer(durable).await.unwrap();
 
     // stored before the consumer pulls, so one pull takes them all: one to the handler, the rest queued behind it
-    let producer = Producer::new(client.clone());
+    let (producer, _delivery) = start_producer(client.clone(), &CancellationToken::new());
     for i in 0..10 {
-        producer.send(&subject, &TestMessage { value: i }).await?;
+        producer.send(&subject, &TestMessage { value: i })?;
     }
-    wait_info(&mut info, |info| info.num_pending == 10).await;
+    wait_info(&client, durable, |info| info.num_pending == 10).await;
     let shutdown_signal = CancellationToken::new();
     let consumer = start(shutdown_signal.clone());
-    wait_info(&mut info, |info| info.num_ack_pending == 10).await;
+    wait_info(&client, durable, |info| info.num_ack_pending == 10).await;
     started(&state).await;
 
     // the handler is still busy: a second instance can only start one of the queued messages if it was nak'd
@@ -70,13 +65,13 @@ async fn consumer_drain() -> Result<(), Exception> {
     next_consumer.await.unwrap();
     assert!(handled.is_ok(), "every message must be handled");
 
-    client.flush().await.unwrap();
-    assert_eq!(info.info().await.unwrap().num_ack_pending, 0, "no message may be left unacked");
+    let info = client.consumer_info(STREAM, durable).await?;
+    assert_eq!(info.num_ack_pending, 0, "no message may be left unacked");
 
     Ok(())
 }
 
-async fn handler(state: &State, _message: Message<TestMessage>) -> Result<(), Exception> {
+async fn handler(state: &State, _message: TestMessage) -> Result<(), Exception> {
     state.started.add_permits(1);
     state.release.cancelled().await;
     state.handled.add_permits(1);
@@ -91,9 +86,9 @@ async fn started(state: &State) {
         .forget();
 }
 
-async fn wait_info(consumer: &mut PullConsumer, expected: impl Fn(&Info) -> bool) {
+async fn wait_info(client: &Client, durable: &str, expected: impl Fn(&DurableInfo) -> bool) {
     timeout(Duration::from_secs(5), async {
-        while !expected(consumer.info().await.expect("consumer info")) {
+        while !expected(&client.consumer_info(STREAM, durable).await.expect("consumer info")) {
             sleep(Duration::from_millis(5)).await;
         }
     })

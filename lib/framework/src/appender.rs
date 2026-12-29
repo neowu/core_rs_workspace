@@ -14,13 +14,13 @@ use crate::write_str;
 /// Writes action and metrics messages to the underlying log storage.
 /// An app has a single appender, owned by the system daemon.
 pub trait Appender: Send + 'static {
-    fn append_action(&self, action: ActionMessage) -> impl Future<Output = ()> + Send;
+    fn append_action(&mut self, action: ActionMessage) -> impl Future<Output = ()> + Send;
 
-    fn append_metrics(&self, metrics: MetricsMessage) -> impl Future<Output = ()> + Send;
+    fn append_metrics(&mut self, metrics: MetricsMessage) -> impl Future<Output = ()> + Send;
 
     /// Called once after the daemon drained the channel, before the process exits.
     /// The default does nothing, an appender that buffers must flush here.
-    fn flush(&self) -> impl Future<Output = ()> + Send {
+    fn flush(&mut self) -> impl Future<Output = ()> + Send {
         async {}
     }
 }
@@ -68,11 +68,11 @@ pub struct MetricsMessage {
 pub struct ConsoleAppender;
 
 impl Appender for ConsoleAppender {
-    async fn append_action(&self, action: ActionMessage) {
+    async fn append_action(&mut self, action: ActionMessage) {
         write_action(action);
     }
 
-    async fn append_metrics(&self, metrics: MetricsMessage) {
+    async fn append_metrics(&mut self, metrics: MetricsMessage) {
         write_metrics(metrics);
     }
 }
@@ -160,11 +160,11 @@ pub struct TraceAppender;
 
 impl Appender for TraceAppender {
     #[allow(clippy::print_stderr)]
-    async fn append_action(&self, action: ActionMessage) {
+    async fn append_action(&mut self, action: ActionMessage) {
         if let Some(logs) = action.logs {
             eprintln!("{logs}");
         }
     }
 
-    async fn append_metrics(&self, _metrics: MetricsMessage) {}
+    async fn append_metrics(&mut self, _metrics: MetricsMessage) {}
 }

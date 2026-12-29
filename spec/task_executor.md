@@ -19,7 +19,8 @@ Those tasks must be `Send + 'static` because they can outlive the caller and the
 
 `System` manages the process-wide executor automatically, so
 `spawn_action!` works anywhere, its `active_tasks` is always in the metrics, and `System::shutdown`
-drains it for 15s before flushing the logger, so the logs of the last tasks are not lost. An app
+drains it for 15s before flushing the logger, so the logs of the last tasks are not lost. What works
+for them in the background is a daemon, stopped after them, see [`action_log.md`](action_log.md#shutdown-has-three-steps). An app
 ends with `system.run()` (a server: waits for the shutdown signal, then calls `shutdown`); a script
 or test, which has no services, calls `system.shutdown()` itself.
 

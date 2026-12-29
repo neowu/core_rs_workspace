@@ -33,7 +33,7 @@ async fn main() {
     let config: AppConfig = load_config!("assets/conf.json");
 
     let system = System::init(env!("CARGO_PKG_NAME"));
-    let mut system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
+    let mut system = system.start_logger(NatsAppender::new(&config.nats_appender_url));
 
     let state =
         Arc::new(AppState { topics: Topics { event: EVENT_TOPIC }, producer: Producer::new(config.kafka_servers) });

@@ -61,7 +61,7 @@ impl NatsMonitor {
         // refer to https://docs.nats.io/running-a-nats-service/nats_admin/monitoring
         let server: Varz = get(client, format!("{url}/varz")).await?;
         let jetstream: Jsz = get(client, format!("{url}/jsz")).await?;
-        monitor.publish(&collect(&self.app, host(url), &server, &jetstream, &self.thresholds)).await
+        monitor.publish(&collect(&self.app, host(url), &server, &jetstream, &self.thresholds))
     }
 }
 
@@ -72,7 +72,7 @@ impl Monitor {
         for nats in &self.nats {
             for url in &nats.urls {
                 if let Err(err) = nats.collect(self, url).await {
-                    self.publish_failure(&nats.app, host(url), &err).await?;
+                    self.publish_failure(&nats.app, host(url), &err)?;
                     result = Err(err);
                 }
             }

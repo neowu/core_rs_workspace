@@ -21,8 +21,7 @@ use framework_nats::appender::ACTION_SUBJECT;
 use framework_nats::appender::METRICS_SUBJECT;
 use framework_nats::consumer::BatchConsumer;
 use framework_nats::consumer::BatchConsumerConfig;
-use framework_nats::jetstream;
-use framework_nats::jetstream::stream::Config;
+use framework_nats::jetstream::StreamConfig;
 use serde::Deserialize;
 
 use crate::alert::AlertConfig;
@@ -66,7 +65,7 @@ async fn main() -> Result<(), Exception> {
     // the app must not log to nats itself, it consumes the same stream and would amplify its own actions
     let mut system = system.start_logger(ConsoleAppender);
 
-    let client = framework_nats::connect(&config.nats_url).await;
+    let client = Client::new(&config.nats_url);
     init_jetstream(client.clone()).await?;
 
     let clickhouse = &config.clickhouse;
@@ -75,7 +74,7 @@ async fn main() -> Result<(), Exception> {
     let state = Arc::new(AppState {
         clickhouse: ClickHouse::new(&clickhouse.url, &clickhouse.user, &clickhouse.password, Some("log")),
         alert_service: AlertService::new(alert_config),
-        monitor: Monitor::new(monitor_config, client.clone()),
+        monitor: Monitor::new(monitor_config, system.start_nats_producer(client.clone())),
     });
 
     let mut scheduler = Scheduler::new(Offset::UTC);
@@ -86,12 +85,14 @@ async fn main() -> Result<(), Exception> {
     system.start_scheduler(scheduler, Arc::clone(&state));
 
     // one batch per consumer becomes one clickhouse insert, so favor larger batches over latency
-    let consumer_config = BatchConsumerConfig { batch_max_messages: 5_000, batch_max_wait: Duration::from_secs(3) };
+    // a lost batch of logs is fine, see spec 5.3
+    let consumer_config =
+        BatchConsumerConfig { batch_max_messages: 5_000, batch_max_wait: Duration::from_secs(3), ack: false };
 
     let action_consumer = BatchConsumer::new(
         client.clone(),
         "log",
-        concat!(env!("CARGO_BIN_NAME"), "_action"),
+        concat!(env!("CARGO_BIN_NAME"), "_action_v2"),
         &ACTION_SUBJECT,
         action_message_handler,
         consumer_config,
@@ -101,7 +102,7 @@ async fn main() -> Result<(), Exception> {
     let metrics_consumer = BatchConsumer::new(
         client,
         "log",
-        concat!(env!("CARGO_BIN_NAME"), "_metrics"),
+        concat!(env!("CARGO_BIN_NAME"), "_metrics_v2"),
         &METRICS_SUBJECT,
         metrics_message_handler,
         consumer_config,
@@ -119,15 +120,17 @@ async fn init_jetstream(client: Client) -> Result<(), Exception> {
     log::action("task", None, async {
         context!(task = "init_jetstream");
 
-        let jetstream = jetstream::new(client);
-        let config = Config {
-            name: "log".to_owned(),
-            subjects: vec!["log.>".to_owned()],
+        let config = StreamConfig {
+            name: "log",
+            subjects: vec!["log.>"],
             max_age: Duration::from_hours(24 * 7),
-            no_ack: true,
             ..Default::default()
         };
-        jetstream.create_or_update_stream(config).await?;
+        client.create_or_update_stream(&config).await?;
+
+        // TODO: v1 has ack policy all, v2 none, which can't be updated; remove this once v2 is deployed everywhere
+        client.delete_consumer("log", concat!(env!("CARGO_BIN_NAME"), "_action")).await?;
+        client.delete_consumer("log", concat!(env!("CARGO_BIN_NAME"), "_metrics")).await?;
         Ok(())
     })
     .await

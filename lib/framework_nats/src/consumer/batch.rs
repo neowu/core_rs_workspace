@@ -4,58 +4,52 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_nats::Client;
-use async_nats::jetstream;
-use async_nats::jetstream::Context;
-use async_nats::jetstream::consumer::AckPolicy;
-use async_nats::jetstream::consumer::DeliverPolicy;
-use async_nats::jetstream::consumer::pull::Batch;
-use async_nats::jetstream::consumer::pull::Config;
 use framework::api::ApiDefinition;
 use framework::api::ApiType;
 use framework::console;
 use framework::context;
-use framework::exception;
-use framework::exception::Exception;
 use framework::handler::Handler;
 use framework::log;
 use framework::metrics::Counter;
 use framework::metrics::Metrics;
 use framework::stats;
 use framework::validate::Validator;
-use futures::FutureExt as _;
-use futures::StreamExt as _;
 use serde::de::DeserializeOwned;
-use tokio::time;
+use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
-use crate::consumer::Message;
-use crate::consumer::UNLIMITED;
+use crate::client::Client;
+use crate::consumer::RETRY_INTERVAL;
+use crate::consumer::acker::Acker;
 use crate::consumer::check_lag;
+use crate::consumer::create_consumer;
 use crate::consumer::decode;
-use crate::consumer::header;
-use crate::consumer::timestamp;
-use crate::error_code::NATS_ACK_FAILED;
+use crate::consumer::puller::Puller;
 use crate::header::CLIENT;
 use crate::header::REF_ID;
+use crate::link::Link;
+use crate::protocol::Message;
 use crate::subject::Subject;
 
 #[derive(Clone, Copy)]
 pub struct BatchConsumerConfig {
     pub batch_max_messages: usize,
     pub batch_max_wait: Duration,
+    /// False loses the batch if the process or the connection fails before it is handled. It can't be changed for an
+    /// existing durable.
+    pub ack: bool,
 }
 
 impl Default for BatchConsumerConfig {
     fn default() -> BatchConsumerConfig {
-        BatchConsumerConfig { batch_max_messages: 1000, batch_max_wait: Duration::from_secs(1) }
+        BatchConsumerConfig { batch_max_messages: 1000, batch_max_wait: Duration::from_secs(1), ack: true }
     }
 }
 
-// one durable pull consumer for a single subject/type, one active instance per durable. One task pulls a
-// batch, hands it to one handler, then acks the latest message, which covers the batch under AckPolicy::All
+// one durable pull consumer for a single subject/type; one task pulls a batch, hands it to one handler, then
+// acks each of its messages in one write, unless the consumer has no ack
 pub struct BatchConsumer<S, M, H> {
-    context: Context,
+    client: Client,
     stream: &'static str,
     durable: &'static str,
     subject: &'static str,
@@ -69,9 +63,9 @@ impl<S, M, H> BatchConsumer<S, M, H>
 where
     S: Send + Sync + 'static,
     M: ApiType + DeserializeOwned + Validator + Send + 'static,
-    H: for<'a> Handler<'a, S, Vec<Message<M>>>,
+    H: for<'a> Handler<'a, S, Vec<M>>,
 {
-    /// Creates a batch consumer with an `async fn(&S, Vec<Message<M>>) -> Result<(), Exception>` handler.
+    /// Creates a batch consumer with an `async fn(&S, Vec<M>) -> Result<(), Exception>` handler.
     pub fn new(
         client: Client,
         stream: &'static str,
@@ -81,7 +75,7 @@ where
         config: BatchConsumerConfig,
     ) -> BatchConsumer<S, M, H> {
         BatchConsumer {
-            context: jetstream::new(client),
+            client,
             stream,
             durable,
             subject: subject.name,
@@ -106,50 +100,26 @@ where
 
     // lint: expect(unused_pub) api for other workspaces
     pub async fn start(self, state: Arc<S>, shutdown_signal: CancellationToken) {
-        let BatchConsumer { context, stream, durable, subject, handler, config, counter, .. } = self;
+        let BatchConsumer { client, stream, durable, subject, handler, config, counter, .. } = self;
 
-        console!(
-            "start nats batch consumer, server={}, stream={stream}, name={durable}, subject={subject}",
-            context.client().server_info().server_name
-        );
+        console!("start nats batch consumer, url={}, stream={stream}, name={durable}, subject={subject}", client.url());
 
-        let jetstream = context
-            .get_stream(stream)
-            .await
-            .unwrap_or_else(|e| panic!("failed to get stream, stream={stream}, error={e:?}")); // fail fast on startup
+        create_consumer(&client, stream, durable, &[subject], config.ack, &shutdown_signal).await;
 
-        let consumer = jetstream
-            .create_consumer(Config {
-                durable_name: Some(durable.to_owned()),
-                filter_subject: subject.to_owned(),
-                ack_policy: AckPolicy::All, // also acks messages another instance of the durable is processing
-                ack_wait: Duration::from_mins(30),
-                max_ack_pending: UNLIMITED, // in-flight is one batch; the server default (1000) caps the batch
-                deliver_policy: DeliverPolicy::New,
-                ..Default::default()
-            })
-            .await
-            .expect("failed to create consumer"); // fail fast on startup
+        let mut puller = Puller::new(&client, stream, durable, config.batch_max_messages, config.batch_max_wait);
+        let acker = config.ack.then(|| Acker::start(Link::new(&client, &format!("{durable}:ack"))));
 
         // single task; a batch always completes before the next check, so shutdown is inherently graceful.
         while !shutdown_signal.is_cancelled() {
-            match consumer
-                .batch()
-                .max_messages(config.batch_max_messages)
-                .expires(config.batch_max_wait)
-                .messages()
-                .await
-            {
-                Ok(batch) => {
-                    let raw_messages = read_batch(batch, subject).await;
-                    if !raw_messages.is_empty() {
-                        handle_batch(subject, &handler, state.as_ref(), raw_messages, &counter).await;
-                    }
-                }
-                Err(e) => {
-                    console!("ERROR failed to fetch messages, subject={subject}, error={e:?}");
-                    shutdown_signal.run_until_cancelled(time::sleep(Duration::from_secs(5))).await;
-                }
+            let mut messages = Vec::new();
+            let result = puller.pull_into(&mut messages).await;
+            if !messages.is_empty() {
+                let handle = handle_batch(acker.as_ref(), subject, &handler, state.as_ref(), messages, &counter);
+                puller.keep_alive(handle).await;
+            }
+            if let Err(e) = result {
+                console!("ERROR failed to pull messages, name={durable}, subject={subject}, error={e}");
+                shutdown_signal.run_until_cancelled(sleep(RETRY_INTERVAL)).await;
             }
         }
 
@@ -157,79 +127,87 @@ where
     }
 }
 
-async fn read_batch(mut batch: Batch, subject: &str) -> Vec<jetstream::Message> {
-    let mut raw_messages = Vec::new();
-    while let Some(result) = batch.next().await {
-        match result {
-            Ok(message) => raw_messages.push(message),
-            Err(e) => {
-                console!("ERROR failed to read message, subject={subject}, error={e:?}");
-            }
-        }
-    }
-    raw_messages
-}
-
-fn handle_batch<H, S, M>(
+async fn handle_batch<H, S, M>(
+    acker: Option<&Acker>,
     subject: &'static str,
     handler: &H,
     state: &S,
-    mut raw_messages: Vec<jetstream::Message>,
+    messages: Vec<Message>,
     counter: &Counter,
-) -> impl Future<Output = ()>
-where
-    H: for<'a> Handler<'a, S, Vec<Message<M>>>,
+) where
+    H: for<'a> Handler<'a, S, Vec<M>>,
     M: DeserializeOwned + Validator,
 {
-    let ref_id: Option<Vec<String>> = raw_messages
-        .iter()
-        .map(|raw| header(raw, REF_ID).map(str::to_owned))
-        .collect::<Option<HashSet<String>>>()
-        .map(|set| set.into_iter().collect::<Vec<String>>());
-    log::action("message", ref_id, async move {
+    let ref_ids = distinct_headers(&messages, REF_ID);
+    let _result = log::action("message", (!ref_ids.is_empty()).then_some(ref_ids), async move {
         let _counter = counter.increase();
         context!(subject = subject, fn = type_name::<H>());
-        if let Some(client) = raw_messages
-            .iter()
-            .map(|raw| header(raw, CLIENT).map(str::to_owned))
-            .collect::<Option<HashSet<String>>>()
-            .map(|set| set.into_iter().collect::<Vec<String>>())
-        {
-            context!(client = client);
+        let clients = distinct_headers(&messages, CLIENT);
+        if !clients.is_empty() {
+            context!(client = clients);
         }
         let mut bytes = 0;
-        let mut messages: Vec<Message<M>> = Vec::with_capacity(raw_messages.len());
-        for raw in &raw_messages {
-            bytes += raw.payload.len();
-            let payload = String::from_utf8_lossy(&raw.payload);
-            log!("[message] payload={}", &payload);
-            match decode::<M>(&payload) {
-                Ok(payload) => messages.push(Message { payload, subject: raw.subject.to_string() }),
+        let mut payloads: Vec<M> = Vec::with_capacity(messages.len());
+        for message in &messages {
+            bytes += message.payload.len();
+            let payload = String::from_utf8_lossy(&message.payload);
+            log!("[message] payload={payload}");
+            match decode(&payload) {
+                Ok(payload) => payloads.push(payload),
                 Err(e) => {
                     log!(exception = e);
                 }
             }
         }
-        stats!(nats_read_messages = messages.len(), nats_read_bytes = bytes);
-        check_lag(raw_messages.first().and_then(timestamp));
+        stats!(nats_read_messages = payloads.len(), nats_read_bytes = bytes);
+        if let Some(message) = messages.first() {
+            check_lag(message);
+        }
 
-        // the handler can be slow, don't hold the payloads next to the decoded messages; only the ack needs the latest
-        let latest = raw_messages.pop();
-        drop(raw_messages);
-        let result = handler.handle(state, messages).await;
-        // ack the latest only; AckPolicy::All acks the whole batch. always ack regardless of result.
-        if let Some(raw) = &latest
-            && let Err(e) = raw.ack().await
-        {
-            log!(
-                exception = exception!(
-                    code = NATS_ACK_FAILED,
-                    source = Exception::from_dyn(e.as_ref()),
-                    "failed to ack message"
-                )
-            );
+        // the handler can be slow, don't hold the raw payloads next to the decoded ones
+        let acks =
+            acker.map(|acker| (acker, messages.into_iter().filter_map(|message| message.reply).collect::<Vec<_>>()));
+        let result = handler.handle(state, payloads).await;
+        if let Some((acker, subjects)) = acks {
+            acker.ack(subjects).await;
         }
         result
     })
-    .map(drop)
+    .await;
+}
+
+// messages without the header are skipped, e.g. one sent outside an action has no ref id
+fn distinct_headers(messages: &[Message], name: &str) -> Vec<String> {
+    let values: HashSet<&str> = messages.iter().filter_map(|message| message.header(name)).collect();
+    values.into_iter().map(str::to_owned).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::distinct_headers;
+    use crate::protocol::Message;
+    use crate::protocol::ProtocolReader;
+    use crate::protocol::ServerOp;
+
+    async fn message(headers: &str) -> Message {
+        let data = format!("HMSG log.action 1 {0} {0}\r\n{headers}\r\n", headers.len());
+        let ServerOp::Message(message) = ProtocolReader::new().next(&mut data.as_bytes()).await.unwrap() else {
+            panic!("must be a message")
+        };
+        message
+    }
+
+    #[tokio::test]
+    async fn distinct_headers_skip_messages_without_it() {
+        let messages = [
+            message("NATS/1.0\r\nref_id: 1\r\n\r\n").await,
+            message("NATS/1.0\r\nclient: demo\r\n\r\n").await,
+            message("NATS/1.0\r\nref_id: 2\r\n\r\n").await,
+            message("NATS/1.0\r\nref_id: 1\r\n\r\n").await,
+        ];
+        let mut ref_ids = distinct_headers(&messages, "ref_id");
+        ref_ids.sort_unstable();
+        assert_eq!(ref_ids, ["1", "2"]);
+        assert!(distinct_headers(&messages, "other").is_empty());
+    }
 }

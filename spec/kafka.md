@@ -28,6 +28,8 @@ zstd compressed; key and payload are written into the batch as byte slices, with
 `MessageConsumer` starts by `SystemKafkaExt::start_kafka_consumer(consumer, state)`, which adds its metrics and
 lists the topics of its handlers in `GET /_sys/api`, see [`api_definition.md`](api_definition.md). Message types must implement `ApiType` and `Validator`, see [`validate.md`](validate.md#api-request-and-message).
 
+A topic with two handlers in the app panics at startup, see [`api_definition.md`](api_definition.md).
+
 Consumer startup takes `Arc<S>`. Single-message handlers take `(&S, Message<M>)` and bulk handlers take
 `(&S, Vec<Message<M>>)`. Each spawned task owns a state handle. A key group borrows that handle for all its records.
 

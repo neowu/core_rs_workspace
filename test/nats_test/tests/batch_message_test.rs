@@ -8,18 +8,16 @@ use framework_macro::e2e_test;
 use framework_nats::Subject;
 use framework_nats::consumer::BatchConsumer;
 use framework_nats::consumer::BatchConsumerConfig;
-use framework_nats::consumer::Message;
-use framework_nats::jetstream::consumer::AckPolicy;
-use framework_nats::producer::Producer;
 use nats_test::STREAM;
 use nats_test::TestMessage;
 use nats_test::setup;
+use nats_test::start_producer;
 use tokio::sync::Semaphore;
 
 #[e2e_test]
 async fn batch_message() -> Result<(), Exception> {
     let durable = concat!(env!("CARGO_PKG_NAME"), "_batch");
-    let client = setup(durable, AckPolicy::All).await;
+    let client = setup(durable).await;
 
     let subject_3: Subject<TestMessage> = Subject::new("nats_test.3");
     let handled = Arc::new(Semaphore::new(0));
@@ -37,9 +35,9 @@ async fn batch_message() -> Result<(), Exception> {
     );
     let batch_consumer = tokio::spawn(batch_consumer.start(Arc::clone(&handled), shutdown_signal.clone()));
 
-    let producer = Producer::new(client);
+    let (producer, _delivery) = start_producer(client, &shutdown_signal);
     for i in 0..10 {
-        producer.send(&subject_3, &TestMessage { value: i }).await.unwrap();
+        producer.send(&subject_3, &TestMessage { value: i }).unwrap();
     }
 
     let _permits = handled.acquire_many(10).await.unwrap();
@@ -50,11 +48,8 @@ async fn batch_message() -> Result<(), Exception> {
     Ok(())
 }
 
-async fn test_batch_message_handler(handled: &Semaphore, messages: Vec<Message<TestMessage>>) -> Result<(), Exception> {
+async fn test_batch_message_handler(handled: &Semaphore, messages: Vec<TestMessage>) -> Result<(), Exception> {
     log::trace();
-    for message in messages {
-        assert_eq!(message.subject, "nats_test.3");
-        handled.add_permits(1);
-    }
+    handled.add_permits(messages.len());
     Ok(())
 }

@@ -11,8 +11,8 @@ appenders. The instrumentation therefore runs on every request and its output is
 measured **~8% of server cpu per request** on the http benchmark. `hyper` and `hyper-util` keep
 their own `tracing` features off.
 
-Because features are additive, the same switch also compiles out the `tracing` in other workspace
-dependencies, e.g. `async-nats` (`framework_nats`).
+Because features are additive, the same switch also compiles out the `tracing` of any other dependency in
+the build. In this workspace `h2` is the only one left.
 
 `framework` depends on `tracing` and `log` for one reason, to turn on their compile time max level:
 

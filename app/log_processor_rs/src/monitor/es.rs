@@ -58,7 +58,7 @@ impl EsMonitor {
     async fn collect(&self, monitor: &Monitor) -> Result<(), Exception> {
         let stats = node_stats(&monitor.http_client, &self.url).await?;
         for node in stats.nodes.values() {
-            monitor.publish(&collect(&self.app, node, &self.thresholds)).await?;
+            monitor.publish(&collect(&self.app, node, &self.thresholds))?;
         }
         Ok(())
     }
@@ -70,7 +70,7 @@ impl Monitor {
         // one cluster failing must not stop the others from being collected
         for es in &self.es {
             if let Err(err) = es.collect(self).await {
-                self.publish_failure(&es.app, &es.url, &err).await?;
+                self.publish_failure(&es.app, &es.url, &err)?;
                 result = Err(err);
             }
         }

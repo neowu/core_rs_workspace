@@ -8,7 +8,6 @@ use framework::http::HttpClient;
 use framework::http::HttpClientConfig;
 use framework::log::id_generator;
 use framework::time::DateTime;
-use framework_nats::Client;
 use framework_nats::appender::METRICS_SUBJECT;
 use framework_nats::producer::Producer;
 use serde::Deserialize;
@@ -49,9 +48,9 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
-    pub(crate) fn new(config: MonitorConfig, client: Client) -> Monitor {
+    pub(crate) fn new(config: MonitorConfig, producer: Producer) -> Monitor {
         Monitor {
-            producer: Producer::new(client),
+            producer,
             http_client: HttpClient::new(HttpClientConfig::default()),
             kube: config.kube.map(KubeMonitor::new),
             es: config.es.into_iter().map(|(app, config)| EsMonitor::new(app, config)).collect(),
@@ -59,17 +58,15 @@ impl Monitor {
         }
     }
 
-    async fn publish(&self, message: &MetricsMessage) -> Result<(), Exception> {
-        // the log stream is no_ack, there is no ack to wait for
-        self.producer.send(&METRICS_SUBJECT, message).await?;
-        Ok(())
+    fn publish(&self, message: &MetricsMessage) -> Result<(), Exception> {
+        self.producer.send(&METRICS_SUBJECT, message)
     }
 
     // this app logs to console only, a failed monitor has to be published to reach the alert
-    async fn publish_failure(&self, app: &str, host: &str, err: &Exception) -> Result<(), Exception> {
+    fn publish_failure(&self, app: &str, host: &str, err: &Exception) -> Result<(), Exception> {
         let mut message = metrics_message(app, host, Severity::Error, Some(("FAILED_TO_COLLECT", err.message.clone())));
         message.info.push((Cow::Borrowed("stack_trace"), err.to_string()));
-        self.publish(&message).await
+        self.publish(&message)
     }
 }
 

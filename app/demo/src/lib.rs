@@ -39,7 +39,7 @@ pub async fn run() {
     let config: AppConfig = load_config!("assets/conf.json");
 
     let system = System::init(env!("CARGO_PKG_NAME"));
-    // let system = system.start_logger(NatsAppender::new(&config.nats_appender_url).await);
+    // let system = system.start_logger(NatsAppender::new(&config.nats_appender_url));
     let mut system = system.start_logger(ConsoleAppender);
 
     let db = Database::new(DbConfig {

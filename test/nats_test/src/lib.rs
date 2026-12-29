@@ -1,15 +1,15 @@
 use framework::console;
+use framework::system::CancellationToken;
 use framework_macro::ApiType;
 use framework_macro::Validate;
 use framework_nats::Client;
-use framework_nats::jetstream;
-use framework_nats::jetstream::consumer::AckPolicy;
-use framework_nats::jetstream::consumer::DeliverPolicy;
-use framework_nats::jetstream::consumer::pull;
-use framework_nats::jetstream::stream::Config;
+use framework_nats::jetstream::StreamConfig;
+use framework_nats::producer::Producer;
 use serde::Deserialize;
 use serde::Serialize;
+use tokio::task::JoinHandle;
 
+pub const SERVER: &str = "nats.test:4222";
 pub const STREAM: &str = "nats_test_stream";
 
 #[derive(Serialize, Deserialize, Debug, ApiType, Validate)]
@@ -19,33 +19,23 @@ pub struct TestMessage {
 
 // the consumer is created before the test starts its own, to receive every new message, since
 // deliver_policy = New, and recreated so a rerun does not inherit messages a previous run left unacked
-pub async fn setup(durable: &str, ack_policy: AckPolicy) -> Client {
-    let client = framework_nats::connect("nats.test:4222").await;
-    let context = jetstream::new(client.clone());
+pub async fn setup(durable: &'static str) -> Client {
+    let client = Client::new(SERVER);
 
     console!("create jetstream, name={STREAM}");
-    context
-        .create_or_update_stream(Config {
-            name: STREAM.to_owned(),
-            subjects: vec!["nats_test.>".to_owned()],
-            ..Default::default()
-        })
+    client
+        .create_or_update_stream(&StreamConfig { name: STREAM, subjects: vec!["nats_test.>"], ..Default::default() })
         .await
         .expect("create jetstream stream");
 
-    let _deleted = context.delete_consumer_from_stream(durable, STREAM).await;
-    context
-        .create_consumer_on_stream(
-            pull::Config {
-                durable_name: Some(durable.to_owned()),
-                deliver_policy: DeliverPolicy::New,
-                ack_policy,
-                ..Default::default()
-            },
-            STREAM,
-        )
-        .await
-        .expect("create jetstream consumer");
+    client.delete_consumer(STREAM, durable).await.expect("delete jetstream consumer");
+    client.create_or_update_consumer(STREAM, durable, &[], true).await.expect("create jetstream consumer");
 
     client
+}
+
+// as `start_nats_producer` does with `System`, the task ends once what is queued is sent after `stop`
+pub fn start_producer(client: Client, stop: &CancellationToken) -> (Producer, JoinHandle<()>) {
+    let (producer, delivery) = Producer::new(client);
+    (producer, tokio::spawn(delivery.start(stop.clone())))
 }

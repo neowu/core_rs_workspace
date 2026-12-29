@@ -26,6 +26,8 @@ call sites, and is planned as static analysis, see [`memo/plan/arch_analysis.md`
   `request` is null for a method without request param, `response` is null for `Result<(), Exception>`.
 - a consume is one topic the app has a handler for: its `topic` (a nats subject is one) and the message type.
   No protocol: an app consumes from one queue product, so the name alone identifies it.
+  A topic has one handler in the app, also across consumers, asserted by `add_consumer` as `start_*_consumer` adds the api: a
+  panic there ends the app, one in the task of a consumer only that task.
 - a job is one job of the scheduler: its name and trigger (`fixed_rate` with `interval_secs`, or `daily` with
   `time` and `timezone`), `PUT /_sys/job/trigger` runs it by name.
 - a type is a struct with fields or an enum with values, referenced by name; a type ref is one of `primitive`

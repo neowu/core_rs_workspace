@@ -8,7 +8,6 @@ use framework_clickhouse::ClickHouse;
 use framework_clickhouse::ColumnWriter;
 use framework_clickhouse::WriteColumn;
 use framework_macro::ClickHouseRow;
-use framework_nats::consumer::Message;
 
 use crate::nats::Severity;
 use crate::state::AppState;
@@ -96,35 +95,31 @@ impl WriteColumn for MultiContext<'_> {
     }
 }
 
-pub(crate) async fn action_message_handler(
-    state: &AppState,
-    messages: Vec<Message<ActionMessage>>,
-) -> Result<(), Exception> {
+pub(crate) async fn action_message_handler(state: &AppState, messages: Vec<ActionMessage>) -> Result<(), Exception> {
     // insert first, storing the logs matters more than alerting;
     // a failed insert still alerts, a clickhouse outage must not silence app errors
     let result = insert_to_clickhouse(&state.clickhouse, &messages).await;
     for message in &messages {
-        state.alert_service.process_action(&message.payload);
+        state.alert_service.process_action(message);
     }
     result
 }
 
-async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[Message<ActionMessage>]) -> Result<(), Exception> {
+async fn insert_to_clickhouse(clickhouse: &ClickHouse, messages: &[ActionMessage]) -> Result<(), Exception> {
     let mut actions = Vec::with_capacity(messages.len());
     let mut traces = vec![];
     for message in messages {
-        let payload = &message.payload;
         // logs are only carried by traced or failed actions, so the trace batch is usually much smaller
-        if let Some(content) = payload.logs.as_deref() {
+        if let Some(content) = message.logs.as_deref() {
             traces.push(TraceRow {
-                timestamp: payload.timestamp,
-                id: &payload.id,
-                app: &payload.app,
-                error_code: payload.error_code.as_deref(),
+                timestamp: message.timestamp,
+                id: &message.id,
+                app: &message.app,
+                error_code: message.error_code.as_deref(),
                 content,
             });
         }
-        actions.push(to_action_row(payload));
+        actions.push(to_action_row(message));
     }
 
     clickhouse.insert(&actions).await?;
