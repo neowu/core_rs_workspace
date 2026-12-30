@@ -179,6 +179,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn checkout_waits_until_server_loaded() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("valkey://{}", listener.local_addr().unwrap());
+        let valkey = Valkey::new(ValkeyConfig { url, ..ValkeyConfig::default() });
+
+        let server = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let replies = [
+                ("HELLO", "+OK\r\n"),
+                ("PING", "-LOADING Valkey is loading the dataset in memory\r\n"),
+                ("PING", "+PONG\r\n"),
+                ("GET", "$5\r\nvalue\r\n"),
+            ];
+            for (command, reply) in replies {
+                let mut buf = [0; 1024];
+                let size = stream.read(&mut buf).await.unwrap();
+                let request = str::from_utf8(&buf[..size]).unwrap();
+                assert!(request.contains(command), "command={command}, request={request}");
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            }
+        };
+        let (value, ()) =
+            timeout(Duration::from_secs(5), async { tokio::join!(valkey.get("key"), server) }).await.unwrap();
+
+        assert_eq!(value.unwrap().as_deref(), Some("value"));
+    }
+
+    #[tokio::test]
     async fn connect_is_bounded_by_checkout_timeout() {
         // nothing listens on port 1
         let valkey = Valkey::new(ValkeyConfig {

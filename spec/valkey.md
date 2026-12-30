@@ -90,8 +90,10 @@ checkout timeout are in [`postgres.md`](postgres.md).
 As [`postgres.md`](postgres.md), it is for the restart or node migration of the single instance. A command that fails on
 an open connection is not retried, it may have run (`increase`).
 
-A server that is still loading its data accepts `HELLO` and fails the commands after it, which is not retried either: the
-readiness probe has to wait until `PING` replies `PONG`.
+A server that is still loading its data accepts `HELLO` and fails the commands after it with `LOADING`. So a new
+connection sends `PING` every 1s until it is loaded, within the same `checkout_timeout`. A server only loads when it
+starts, which closes every connection, so checking a new one is enough. It costs a round trip per connection. The
+readiness probe should still wait until `PING` replies `PONG`.
 
 ### Config
 

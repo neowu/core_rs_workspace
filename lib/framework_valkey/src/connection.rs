@@ -5,15 +5,19 @@ use std::time::Duration;
 use bytes::BytesMut;
 use framework::exception;
 use framework::exception::Exception;
+use framework::log;
 use framework::pool::ResourceManager;
 use framework::tcp;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
+use tokio::time::sleep;
 use tokio::time::timeout;
 
 use crate::error_code::VALKEY_ERROR;
 use crate::resp;
 use crate::resp::Value;
+
+const LOADING_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 
 pub(crate) struct Connection {
     stream: TcpStream,
@@ -27,6 +31,15 @@ pub(crate) struct Connection {
 
 impl Connection {
     pub(crate) async fn execute(&mut self, args: &[&str]) -> Result<Value, Exception> {
+        let value = self.call(args).await?;
+        // an error reply leaves the connection in sync, it is reused
+        if let Value::Error(error) = value {
+            return Err(exception!(code = VALKEY_ERROR, "failed to call valkey, url={}, error={error}", self.url));
+        }
+        Ok(value)
+    }
+
+    async fn call(&mut self, args: &[&str]) -> Result<Value, Exception> {
         // stays broken on io error, timeout, or when this future is dropped by caller (e.g. outer timeout or
         // select!), the reply is still on the way and would be read as the reply of the next command
         self.broken = true;
@@ -37,11 +50,6 @@ impl Connection {
             Err(_elapsed) => return Err(exception!(code = VALKEY_ERROR, "command timed out, url={}", self.url)),
         };
         self.broken = false;
-
-        // an error reply leaves the connection in sync, it is reused
-        if let Value::Error(error) = value {
-            return Err(exception!(code = VALKEY_ERROR, "failed to call valkey, url={}, error={error}", self.url));
-        }
         Ok(value)
     }
 
@@ -73,7 +81,7 @@ impl ResourceManager for ConnectionManager {
     type Target = Connection;
 
     async fn create(&self) -> Result<Connection, Exception> {
-        // bounded by the checkout timeout, only connect is retried: a rejected HELLO fails at once
+        // bounded by the checkout timeout, a rejected HELLO is not retried, it fails at once
         let stream = tcp::connect_with_retry(&self.host, self.port).await;
 
         let mut connection = Connection {
@@ -90,6 +98,14 @@ impl ResourceManager for ConnectionManager {
             hello.extend(["SETNAME", self.client]);
         }
         connection.execute(&hello).await?;
+
+        // HELLO is accepted while the server loads its data, other commands are not
+        while let Value::Error(error) = connection.call(&["PING"]).await?
+            && error.starts_with("LOADING")
+        {
+            log!("valkey is loading, will retry");
+            sleep(LOADING_RETRY_INTERVAL).await;
+        }
 
         Ok(connection)
     }
