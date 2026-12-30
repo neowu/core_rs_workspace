@@ -43,30 +43,3 @@ pub async fn connect_with_retry(host: &str, port: u16) -> TcpStream {
         sleep(RETRY_INTERVAL).await;
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use tokio::join;
-    use tokio::net::TcpListener;
-    use tokio::time::sleep;
-    use tokio::time::timeout;
-
-    use super::connect_with_retry;
-
-    #[tokio::test]
-    async fn retry_until_server_accepts() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-
-        let restart = async {
-            sleep(Duration::from_millis(100)).await;
-            TcpListener::bind(address).await.unwrap().accept().await.unwrap()
-        };
-        let connect = connect_with_retry("127.0.0.1", address.port());
-        let (stream, _) = timeout(Duration::from_secs(5), async { join!(connect, restart) }).await.unwrap();
-        assert_eq!(stream.peer_addr().unwrap(), address);
-    }
-}

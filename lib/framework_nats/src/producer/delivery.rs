@@ -224,7 +224,6 @@ fn print_lost(messages: &[Outgoing], error: Option<&Exception>) {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::time::Duration;
 
     use framework::exception;
     use framework::log::id_generator;
@@ -234,11 +233,9 @@ mod tests {
     use tokio::sync::Semaphore;
     use tokio::sync::mpsc;
     use tokio::time::Instant;
-    use tokio_util::sync::CancellationToken;
 
     use super::Delivery;
     use super::Outgoing;
-    use super::SHUTDOWN_TIMEOUT;
     use crate::client::Client;
     use crate::link::Link;
 
@@ -296,25 +293,5 @@ mod tests {
         delivery.give_up(true);
         assert!(delivery.unacked.is_empty());
         assert!(delivery.receiver.is_empty());
-    }
-
-    // takes the 10s of the shutdown timeout
-    #[tokio::test]
-    async fn stopping_does_not_wait_for_silent_servers() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let client = Client::new(&format!("{address},{address},{address}"));
-        let (sender, receiver) = mpsc::unbounded_channel();
-        sender.send(message("lost")).ok().unwrap();
-        let stop = CancellationToken::new();
-        let delivery = tokio::spawn(Delivery::new(Link::new(&client, "test"), receiver).start(stop.clone()));
-
-        // connected, and never gets the info of the server
-        let _silent = listener.accept().await.unwrap();
-        let start = Instant::now();
-        stop.cancel();
-        delivery.await.unwrap();
-        assert!(start.elapsed() < SHUTDOWN_TIMEOUT + Duration::from_secs(1), "elapsed={:?}", start.elapsed());
-        sender.send(message("rejected")).err().unwrap();
     }
 }

@@ -5,16 +5,21 @@ use std::time::Instant;
 use framework::exception::Exception;
 use framework::http::Method;
 use framework::log;
+use framework::system::CancellationToken;
 use framework::system::diagnostic;
 use framework::web::request::Request;
 use framework::web::response::Response;
 use framework::web::router::Router;
+use framework::web::server::HttpServer;
+use framework::web::server::HttpServerConfig;
 use framework_macro::e2e_test;
 use http_test::TestServer;
 use http_test::execute;
 use http_test::http_client;
+use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::time::sleep;
+use tokio::time::timeout;
 
 #[derive(Default)]
 struct AppState {
@@ -97,5 +102,18 @@ async fn in_flight_actions() -> Result<(), Exception> {
 
     sys_server.shutdown().await;
     server.shutdown().await;
+
+    sys_routes_on_non_loopback().await
+}
+
+async fn sys_routes_on_non_loopback() -> Result<(), Exception> {
+    let listener = TcpListener::bind("0.0.0.0:0").await?;
+    let server = HttpServer::new(HttpServerConfig::default());
+    let server = tokio::spawn(server.start_with_listener(listener, diagnostic::routes(), CancellationToken::new()));
+
+    let result = timeout(Duration::from_secs(1), server).await?;
+    let panic = result.expect_err("server must not start").into_panic();
+    let message = panic.downcast_ref::<String>().expect("panic must have a message");
+    assert!(message.starts_with("/_sys/ routes must be served on loopback"), "message={message}");
     Ok(())
 }

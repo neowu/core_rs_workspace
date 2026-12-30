@@ -81,7 +81,8 @@ single inheriting member, keeping the declaration next to its patch.
 | `dev_dependency` | Only an e2e test crate has dev-dependencies. |
 | `e2e_test_outside_e2e_crate` | Only an e2e test crate has `#[e2e_test]` tests. |
 
-A test is a unit test, which only needs its own crate, or an e2e test, in a crate that holds nothing else. The
+A test is a unit test, which only needs its own crate, or an e2e test, in a crate that holds nothing else, where
+tests that open sockets go too if the public api is enough (see [test](test/spec.md)). The
 two rules keep the line from both sides, by what a test needs and by what it runs: a dev-dependency brings in
 another crate, and `#[e2e_test]` starts the system and may call services.
 

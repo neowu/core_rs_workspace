@@ -37,6 +37,8 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   when shutdown begins complete; after the delay the `h2` connection is closed by the server (GOAWAY) and
   requests fail. A POST with retry to a port nothing listens on yet (connection refused) succeeds once the
   server starts.
+- `connect_timeout_test`: a server that never answers the tls handshake fails with `http connect timeout`, and a POST
+  is retried, since nothing was sent.
 - `disconnect_test`: a handler whose client is gone (HTTP/1.1 connection closed, h2 stream reset, h2 connection
   closed without a reset) runs to completion, and shutdown waits for it.
 - `interceptor_test`: interceptors run in order around the handler of exact and prefix routes registered before or after them, short circuit
@@ -45,7 +47,7 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   waiting in its app handler as `suspended` with its masked trace, not the dump request itself, drops it
   once it completes; `/_sys/thread` has the thread serving the request with its stack; `/_sys/stats` is served; `/_sys/runtime` has
   the process cpu usage and the runtime;
-  all `404` on the app server. A `/_sys/` route on a non loopback listener panicking at start is a unit test.
+  all `404` on the app server. Sys routes on a non loopback listener panic at start.
 - Consume or drop every response body before shutdown: graceful drain has no deadline, an unread h2
   stream keeps the server waiting on flow control.
 

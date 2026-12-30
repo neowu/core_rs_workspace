@@ -6,7 +6,10 @@ E2e test crates live under `test/`, one crate per service:
 plain `#[test]`, and the rules below do not apply to it: it runs `cargo lint` on the workspace in its
 `assets/` (see [lint](../lint.md)), which builds the nightly probe.
 
-`test/` is for `#[e2e_test]` tests and tests that need a downstream crate. A test that only needs
+`test/` is for `#[e2e_test]` tests and tests that need a downstream crate. A test that opens sockets is here too,
+in the crate of its service, if the public api reaches what it checks, also when a fake server on loopback is all it
+needs. One that checks private items or state stays a unit test, as those of `Link` and `Puller` in `framework_nats`
+do: nothing is made `pub` to move it. Any other test that only needs
 its own crate is a unit test and stays there, in `#[cfg(test)] mod tests`: the usage tests of
 `framework::time` and `framework::number` are, and the tests of what `#[derive(Validate)]`
 generates, in `framework::validate`. A unit test that reads asset

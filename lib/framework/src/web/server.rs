@@ -315,19 +315,6 @@ mod tests {
 
     use super::*;
 
-    async fn sys(_state: &(), _request: Request) -> Result<Response, Exception> {
-        Ok(Response::empty())
-    }
-
-    #[tokio::test]
-    #[should_panic(expected = "/_sys/ routes must be served on loopback")]
-    async fn sys_routes_on_non_loopback() {
-        let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
-        let server = HttpServer::new(HttpServerConfig::default());
-        let router = Router::state(Arc::new(())).route(Method::GET, "/_sys/test", sys).into();
-        server.start_with_listener(listener, router, CancellationToken::new()).await;
-    }
-
     #[test]
     fn request_url_with_host_header() {
         let mut headers = HeaderMap::new();

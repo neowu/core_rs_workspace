@@ -11,11 +11,11 @@ Start `valkey`, then run `cargo test -p valkey_test`. Code: [`test/valkey_test`]
   again. With valkey down, `get` returns the loaded value and `put` / `evict` do not fail.
 - Error: connect failure returns `VALKEY_ERROR` with the url; an error reply (`increase` on text)
   returns `VALKEY_ERROR` with the server message, and the pool's single connection is reused.
+- Connect: against a fake server. Connect is retried until the server accepts, a new connection waits while the server
+  replies `LOADING`, a rejected login fails at once, and the checkout timeout bounds the retries.
 
 Start the container by [`docker/valkey/start_container.sh`](../../docker/valkey/start_container.sh).
-Tests against a live server are here, `framework_valkey` unit tests cover only the codec, and that it
-does not copy. Not covered, they need a server set up for it: auth, and a connection closed by the
-server while idle. Nor are command timeout and unsolicited data, which discard the connection, a live
-server does not produce them on request.
+`framework_valkey` unit tests cover only the codec, and that it does not copy. Not covered: auth, a connection
+closed by the server while idle, and command timeout and unsolicited data, which discard the connection.
 
 The contract is specified in [valkey.md](../valkey.md).

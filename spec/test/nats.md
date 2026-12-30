@@ -23,9 +23,11 @@ Start `nats`, then run `cargo test -p nats_test`. Code: [`test/nats_test`](../..
   must be 2000 then 500 (not cut at the server default `max_ack_pending` of 1000).
 - Producer: 5000 messages through a proxy that closes the connection once while they wait for acks; once stopped, the
   stream has each one once. A message that is too large, or sent once stopped, is an error of `send`.
+- Producer shutdown: with fake servers that accept and never send their info, a stopped producer gives up after its
+  10s shutdown timeout, not later for several servers.
 - Consumer tests wait on a semaphore released by handlers, then cancel shutdown and join.
 - A consumer stops at the end of its current pull, so tests set `batch_max_wait` to 100 ms (300 ms for the
-  backlog, whose last batch waits it out); the suite runs in about 1.5 s.
+  backlog, whose last batch waits it out); the suite runs in about 1.5 s, plus the 10 s of producer shutdown.
 - `setup(durable)` connects, creates the stream and recreates the consumer; `TestMessage` is
   shared, the state of a test is what its handlers need (a `Semaphore`), in an `Arc`.
 
