@@ -21,6 +21,7 @@ use socket2::TcpKeepalive;
 use tokio::net::TcpStream;
 use tokio::time;
 use tokio::time::sleep;
+use tokio::time::timeout;
 use tokio::time::timeout_at;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::ServerName;
@@ -80,6 +81,7 @@ pub struct HttpClient {
     tls: TlsConnector,
     resolver: Option<FallbackDnsResolver>,
     prefer_http2: bool,
+    connect_timeout: Duration,
     timeout: Duration,
     pool_idle_timeout: Duration,
     retry: RetryConfig,
@@ -97,6 +99,9 @@ pub struct HttpClientConfig {
     pub accept_invalid_cert: bool,
     // only trust these certs instead of platform roots
     pub accept_certs: Option<Vec<CertificateDer<'static>>>,
+    // dns, tcp connect and tls handshake of a new connection, an address that is gone may never answer
+    pub connect_timeout: Duration,
+    // covers the whole request, connect included
     pub timeout: Duration,
     // must be shorter than the keep alive timeout of the server, otherwise a request can hit a closing connection
     pub pool_idle_timeout: Duration,
@@ -113,6 +118,7 @@ impl Default for HttpClientConfig {
         HttpClientConfig {
             accept_invalid_cert: false,
             accept_certs: None,
+            connect_timeout: Duration::from_secs(5),
             timeout: Duration::from_secs(30),
             pool_idle_timeout: Duration::from_secs(90),
             retry: RetryConfig { max_attempts: 1, interval: Duration::from_millis(500) },
@@ -128,6 +134,7 @@ impl HttpClientConfig {
         HttpClientConfig {
             accept_invalid_cert: true,
             accept_certs: Some(vec![]),
+            connect_timeout: Duration::from_secs(5),
             timeout: Duration::from_secs(30),
             pool_idle_timeout: Duration::from_secs(90),
             retry: RetryConfig { max_attempts: 3, interval: Duration::from_millis(500) },
@@ -234,6 +241,7 @@ impl HttpClient {
             tls: TlsConnector::from(Arc::new(tls::tls_config(&config))),
             resolver: config.enable_fallback_dns_cache.then(FallbackDnsResolver::default),
             prefer_http2: config.prefer_http2,
+            connect_timeout: config.connect_timeout,
             timeout: config.timeout,
             pool_idle_timeout: config.pool_idle_timeout,
             retry: config.retry,
@@ -348,7 +356,11 @@ impl HttpClient {
             let connect = async {
                 match self.checkout(&request.key).await {
                     Some(connection) => Ok((connection, true)),
-                    None => self.connect(request).await.map(|connection| (connection, false)),
+                    None => timeout(self.connect_timeout, self.connect(request))
+                        .await
+                        .map_err(|err| exception!(source = err, "http connect timeout"))
+                        .flatten()
+                        .map(|connection| (connection, false)),
                 }
             };
             let (mut connection, pooled) = timeout_at(deadline, connect)

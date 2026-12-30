@@ -39,6 +39,10 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
   `prefer_http2`, otherwise HTTP/1.
 - Certs: platform verifier (`rustls-platform-verifier`) by default; `accept_certs` trusts only the
   given certs, `PemObject` is re-exported to parse them from pem; `accept_invalid_cert` skips verification.
+- `connect_timeout` (default 5s) covers dns, tcp connect and the tls / h2 handshake of a new connection, within `timeout`.
+  An address that is gone may not refuse, e.g. the ip of a deleted pod, and would take all of `timeout`, 10 minutes for
+  [clickhouse](clickhouse.md). Nothing was sent yet, so it is retried for any method if `RetryConfig` allows. All
+  resolved addresses share it, one that never answers leaves no time for the next.
 - `timeout` covers connect, request and reading the body of `execute`; for `sse` it only covers until
   response headers, plus the body of a non-SSE response, which is read only for logging: the error is
   always `invalid sse response` with status and content type, a failed read adds `body=timeout` /
