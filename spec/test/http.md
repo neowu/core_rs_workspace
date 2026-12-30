@@ -39,6 +39,10 @@ design: [`http_server.md`](../http_server.md), [`http_server_api.md`](../http_se
   server starts.
 - `connect_timeout_test`: a server that never answers the tls handshake fails with `http connect timeout`, and a POST
   is retried, since nothing was sent.
+- `retry_test`: a truncated or stalled response body is retried for GET, and fails a POST after one attempt with
+  `HTTP_REQUEST_FAILED`; a POST answered `503` is retried on a new connection, also if the body stalls; the last `503`
+  is returned with its body.
+- `h2_pool_test`: of the connections opened by concurrent requests on an empty pool one stays open and is reused.
 - `disconnect_test`: a handler whose client is gone (HTTP/1.1 connection closed, h2 stream reset, h2 connection
   closed without a reset) runs to completion, and shutdown waits for it.
 - `interceptor_test`: interceptors run in order around the handler of exact and prefix routes registered before or after them, short circuit

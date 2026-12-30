@@ -9,26 +9,29 @@ Code: [`lib/framework/src/http.rs`](../lib/framework/src/http.rs),
 Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rustls` (aws-lc-rs).
 
 - `HttpClient` is not `Clone`; it owns its pool, share it via `Arc<HttpClient>` (e.g. `#[api]` clients take one).
-- Connection pool keyed by `scheme://host:port`. HTTP/1 connections go back to the pool only after
+- Connection pool keyed by scheme and authority, case insensitive. HTTP/1 connections go back to the pool only after
   the response body is fully read; an SSE connection is never pooled and closes when the stream ends.
   One HTTP/2 connection is shared by all concurrent requests to the same key: it stays in the pool
   while in use (checkout clones it), so a concurrent request never finds the pool empty in between
-  and opens another one. Concurrent requests on an empty pool still each connect; the extras idle out.
+  and opens another one. Concurrent requests on an empty pool still each connect; only the newest
+  connection stays in the pool, the others close once their request completes.
 - Idle connections expire after `pool_idle_timeout`, 90s by default (same as reqwest); set it shorter than the
   keep alive timeout of the server, a request sent while the server closes the connection fails; closed ones are dropped on checkout/release.
   At most 32 idle connections per key, the oldest is evicted, to bound sockets kept after an HTTP/1 burst.
   No background sweep: idle connections of a key that is no longer used stay until the peer closes them.
-- TCP keepalive (15s idle, 15s interval, 3 probes, same as reqwest) so a pooled connection silently
-  dropped by a LB / NAT is detected as closed instead of hanging the next request until timeout.
+- TCP keepalive and user timeout of `framework::tcp`, reasoning in [`postgres.md`](postgres.md): a connection
+  silently dropped by a LB / NAT, or a server that is gone, closes the socket in about 30s, idle or during a request,
+  instead of hanging until `timeout`.
 - A request on a pooled connection that the peer closed before it was sent (`is_canceled`) is
   resent on the next pooled connection, independent of `RetryConfig`; once the pool is empty a new
-  connection is dialed, and a failure on it is not resent but left to `RetryConfig`. A `503` response and
-  its connection are dropped before the retry backoff, not held during it.
+  connection is dialed, and a failure on it is not resent but left to `RetryConfig`. A `503` that is
+  retried is dropped with its connection, without reading the body: the next connection may reach another
+  instance, and a slow error body must not delay the retry. The last one is returned with its body.
 - `RetryConfig` (`max_attempts`, `interval` multiplied by the attempt): `503` is retried for any method,
   taken as the server or a proxy refusing the request before processing it; so is a request that failed
   before it was written to a connection (dns, connect, tls / h2 handshake, or timeout while connecting), e.g.
   connection refused by an instance that stopped accepting while still routed to; a request that failed after
-  that (timeout, reset) only for idempotent methods, the server may have executed it. A handler that returns `503` after committing a write gets
+  that (timeout, reset, response body truncated or stalled) only for idempotent methods, the server may have executed it. A handler that returns `503` after committing a write gets
   that write repeated by a retried POST, so it must not use `503` for such failures. Default is 1 attempt
   (no retry), `internal_only()` is 3; `#[api]` clients retry as their `HttpClient` is configured.
 - A pooled HTTP/2 connection that received GOAWAY (e.g. our server draining on
@@ -42,11 +45,11 @@ Built directly on `hyper::client::conn` (no reqwest / tower), TLS via `tokio-rus
 - `connect_timeout` (default 5s) covers dns, tcp connect and the tls / h2 handshake of a new connection, within `timeout`.
   An address that is gone may not refuse, e.g. the ip of a deleted pod, and would take all of `timeout`, 10 minutes for
   [clickhouse](clickhouse.md). Nothing was sent yet, so it is retried for any method if `RetryConfig` allows. All
-  resolved addresses share it, one that never answers leaves no time for the next.
-- `timeout` covers connect, request and reading the body of `execute`; for `sse` it only covers until
-  response headers, plus the body of a non-SSE response, which is read only for logging: the error is
-  always `invalid sse response` with status and content type, a failed read adds `body=timeout` /
-  `body=failed`.
+  resolved addresses share it, one that never answers leaves no time for the next. The h2 handshake completes without
+  an answer of the server, a silent h2c server is a `timeout` after the request was sent.
+- `timeout` is per attempt of `execute`: connect, request and reading the body; retries and their backoff come on top.
+  For `sse` it only covers until response headers. The body of a non-SSE response is read only for logging, within
+  another `timeout`, the error is always `invalid sse response` with status and content type.
 - No redirects, no proxy env vars, no decompression; urls must be valid `http::Uri` (already encoded),
   an explicit port must be a valid u16 (`http::Uri` doesn't check it); userinfo (`user:pass@host`) is
   rejected, it is forbidden in `Host` / `:authority` and would leak into logs, use the `Authorization`

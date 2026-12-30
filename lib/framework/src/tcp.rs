@@ -3,6 +3,7 @@ use std::time::Duration;
 use socket2::SockRef;
 use socket2::TcpKeepalive;
 use tokio::net::TcpStream;
+use tokio::net::ToSocketAddrs;
 use tokio::time::sleep;
 use tokio::time::timeout;
 
@@ -15,8 +16,8 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Opens a connection for a pooled client that owns its socket. A silent peer closes it in about 30s, idle or with
 /// unacked data, see spec/postgres.md.
-pub async fn connect(host: &str, port: u16) -> Result<TcpStream, Exception> {
-    let stream = TcpStream::connect((host, port)).await?;
+pub async fn connect(addr: impl ToSocketAddrs) -> Result<TcpStream, Exception> {
+    let stream = TcpStream::connect(addr).await?;
     stream.set_nodelay(true)?;
     let socket = SockRef::from(&stream);
     socket.set_tcp_keepalive(
@@ -31,7 +32,7 @@ pub async fn connect(host: &str, port: u16) -> Result<TcpStream, Exception> {
 /// bounds it, as the checkout timeout of the pool does.
 pub async fn connect_with_retry(host: &str, port: u16) -> TcpStream {
     loop {
-        match timeout(CONNECT_TIMEOUT, connect(host, port)).await {
+        match timeout(CONNECT_TIMEOUT, connect((host, port))).await {
             Ok(Ok(stream)) => return stream,
             Ok(Err(err)) => {
                 log!("failed to connect, will retry, server={host}:{port}, error={}", err.message);

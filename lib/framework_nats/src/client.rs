@@ -59,7 +59,7 @@ impl Client {
         let mut error = None;
         for index in 0..addresses.len() {
             let (host, port) = &addresses[(start + index) % addresses.len()];
-            let connect = async { Connection::login(tcp::connect(host, *port).await?, &name).await };
+            let connect = async { Connection::login(tcp::connect((host.as_str(), *port)).await?, &name).await };
             match timeout(CONNECT_TIMEOUT, connect).await {
                 Ok(Ok(connection)) => {
                     max_payload.store(connection.max_payload, Ordering::Relaxed);

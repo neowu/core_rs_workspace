@@ -146,7 +146,7 @@ min. A statement written to a connection that died moments ago (the pool reuses 
 returned) would hang until the query timeout, which may be minutes for a warehouse workload.
 `tcp_user_timeout` of 30s closes the socket instead, the same bound as keepalive. Linux only.
 
-`framework::tcp` sets both for every client that owns its socket.
+`framework::tcp` sets both for every client that owns its socket, `HttpClient` included.
 
 ### Checkout timeout covers the whole checkout
 

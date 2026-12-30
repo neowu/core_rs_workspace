@@ -16,13 +16,8 @@ use http_body_util::BodyExt as _;
 use http_body_util::Full;
 use hyper::body::Incoming;
 use hyper_util::rt::TokioIo;
-use socket2::SockRef;
-use socket2::TcpKeepalive;
-use tokio::net::TcpStream;
-use tokio::time;
 use tokio::time::sleep;
 use tokio::time::timeout;
-use tokio::time::timeout_at;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::ServerName;
 
@@ -35,6 +30,7 @@ use crate::http::error_code::HTTP_REQUEST_FAILED;
 use crate::log;
 use crate::span;
 use crate::stats;
+use crate::tcp;
 use crate::warn;
 
 mod connection;
@@ -74,8 +70,6 @@ pub const APPLICATION_OCTET_STREAM: HeaderValue = HeaderValue::from_static("appl
 
 // bound sockets kept after a burst of concurrent http1 requests
 const POOL_MAX_IDLE_PER_ORIGIN: usize = 32;
-// detect peers silently dropped by lb/nat, same as reqwest default
-const TCP_KEEPALIVE: Duration = Duration::from_secs(15);
 
 pub struct HttpClient {
     tls: TlsConnector,
@@ -85,8 +79,7 @@ pub struct HttpClient {
     timeout: Duration,
     pool_idle_timeout: Duration,
     retry: RetryConfig,
-    // key = scheme://host:port
-    pool: Mutex<HashMap<String, Vec<IdleConnection>>>,
+    pool: Mutex<HashMap<Origin, Vec<IdleConnection>>>,
 }
 
 #[derive(Clone)]
@@ -101,7 +94,7 @@ pub struct HttpClientConfig {
     pub accept_certs: Option<Vec<CertificateDer<'static>>>,
     // dns, tcp connect and tls handshake of a new connection, an address that is gone may never answer
     pub connect_timeout: Duration,
-    // covers the whole request, connect included
+    // per attempt: connect, request and reading the body
     pub timeout: Duration,
     // must be shorter than the keep alive timeout of the server, otherwise a request can hit a closing connection
     pub pool_idle_timeout: Duration,
@@ -130,71 +123,61 @@ impl Default for HttpClientConfig {
 
 impl HttpClientConfig {
     // use to call internal services with self signed certs and http2
-    pub const fn internal_only() -> HttpClientConfig {
+    pub fn internal_only() -> HttpClientConfig {
         HttpClientConfig {
             accept_invalid_cert: true,
-            accept_certs: Some(vec![]),
-            connect_timeout: Duration::from_secs(5),
-            timeout: Duration::from_secs(30),
-            pool_idle_timeout: Duration::from_secs(90),
             retry: RetryConfig { max_attempts: 3, interval: Duration::from_millis(500) },
             prefer_http2: true,
-            enable_fallback_dns_cache: false,
+            ..HttpClientConfig::default()
         }
     }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Origin {
+    https: bool,
+    authority: Authority,
 }
 
 #[derive(Clone)]
 pub struct HttpRequest {
     method: Method,
     uri: Uri,
-    https: bool,
-    host: String,
+    origin: Origin,
     port: u16,
     pub headers: HeaderMap,
     // Bytes to share across retries without copying
     body: Option<Bytes>,
-    // pool key = scheme://host:port
-    key: String,
 }
 
 impl HttpRequest {
     pub fn new(method: Method, url: impl Into<String>) -> Result<HttpRequest, Exception> {
         let url = url.into();
         let uri: Uri = url.parse().map_err(|err| exception!(source = err, "invalid url, url={url}"))?;
-        // userinfo is forbidden in host header and :authority, url is not logged as it contains credentials
-        let authority = uri.authority().map_or("", Authority::as_str);
-        if authority.contains('@') {
-            let host = uri.host().unwrap_or_default();
-            return Err(exception!("url must not contain userinfo, host={host}"));
-        }
         let https = match uri.scheme_str() {
             Some("https") => true,
             Some("http") => false,
             _ => return Err(exception!("invalid url scheme, url={url}")),
         };
-        // ipv6 host is in brackets, e.g. [::1]
-        let host = uri
-            .host()
-            .ok_or_else(|| exception!("invalid url host, url={url}"))?
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .to_owned();
+        let authority = uri.authority().ok_or_else(|| exception!("invalid url host, url={url}"))?.clone();
+        // userinfo is forbidden in host header and :authority, url is not logged as it contains credentials
+        if authority.as_str().contains('@') {
+            return Err(exception!("url must not contain userinfo, host={}", authority.host()));
+        }
         // uri parsing doesn't validate port, port_u16() returns None for both absent and invalid port
-        let port = match authority.rsplit_once(':') {
-            Some((_, port)) if !port.is_empty() && !port.ends_with(']') => {
-                port.parse().map_err(|err| exception!(source = err, "invalid url port, url={url}"))?
-            }
-            _ => {
-                if https {
-                    443
-                } else {
-                    80
-                }
-            }
+        let port = match &authority.as_str()[authority.host().len()..] {
+            "" | ":" if https => 443,
+            "" | ":" => 80,
+            port => port[1..].parse().map_err(|err| exception!(source = err, "invalid url port, url={url}"))?,
         };
-        let key = format!("{}://{host}:{port}", if https { "https" } else { "http" });
-        Ok(HttpRequest { method, uri, https, host, port, key, headers: HeaderMap::new(), body: None })
+        Ok(HttpRequest {
+            method,
+            uri,
+            origin: Origin { https, authority },
+            port,
+            headers: HeaderMap::new(),
+            body: None,
+        })
     }
 
     pub fn header(&mut self, name: HeaderName, value: &str) -> Result<(), Exception> {
@@ -224,12 +207,6 @@ impl HttpResponse {
     }
 }
 
-struct SendError {
-    error: Exception,
-    // whether the request was written to a connection, the server may have executed it
-    sent: bool,
-}
-
 struct IdleConnection {
     connection: Connection,
     idle_at: Instant,
@@ -251,64 +228,30 @@ impl HttpClient {
 
     pub async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Exception> {
         let _span = span!("http");
-        let max_attempts = self.retry.max_attempts.max(1);
-        let interval = self.retry.interval;
-
-        let mut attempt: u32 = 0;
-        let (deadline, connection, response) = loop {
-            attempt += 1;
-            // timeout covers connect, request and reading body
-            let deadline = time::Instant::now() + self.timeout;
-            match self.send(&request, deadline).await {
-                Ok((connection, response)) => {
-                    let status = response.status();
-                    if status != StatusCode::SERVICE_UNAVAILABLE || attempt >= max_attempts {
-                        break (deadline, connection, response);
-                    }
-                    warn!(
-                        error_code = HTTP_REQUEST_FAILED,
-                        "http request failed, retry soon, attempt={attempt}, status={}",
-                        status.as_str()
-                    );
+        let mut attempt = 1;
+        loop {
+            let last = attempt >= self.retry.max_attempts;
+            // the server may have executed the request, only an idempotent one can be sent again
+            let mut executed = false;
+            let result = timeout(self.timeout, self.attempt(&request, last, &mut executed))
+                .await
+                .map_err(|err| exception!(source = err, "http request timeout"))
+                .flatten();
+            match result {
+                Ok(response) => return Ok(response),
+                Err(err) if last || (executed && !request.method.is_idempotent()) => {
+                    return Err(exception!(code = HTTP_REQUEST_FAILED, source = err, "http request failed"));
                 }
-                Err(SendError { error: err, sent }) => {
-                    // not sent is safe to retry, otherwise the server may have executed it
-                    if (sent && !request.method.is_idempotent()) || attempt >= max_attempts {
-                        return Err(exception!(code = HTTP_REQUEST_FAILED, source = err, "http request failed"));
-                    }
+                Err(err) => {
                     warn!(
                         error_code = HTTP_REQUEST_FAILED,
                         "http request failed, retry soon, attempt={attempt}, error={err}"
                     );
                 }
             }
-            // after the match, not to hold the 503 response and its connection during backoff
-            sleep(interval * attempt).await;
-        };
-
-        let status = response.status();
-        log!("[response] status={}", status.as_str());
-
-        let (parts, body) = response.into_parts();
-        let headers = parts.headers;
-        log_headers(&headers);
-
-        let body = timeout_at(deadline, body.collect())
-            .await
-            .map_err(|err| exception!(source = err, "http request timeout"))??
-            .to_bytes();
-        // http1 connection is reusable only after response body is fully read
-        if matches!(connection, Connection::Http1(_)) {
-            self.release(&request.key, connection);
+            sleep(self.retry.interval * attempt).await;
+            attempt += 1;
         }
-        if let Some(content_type) = headers.get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok())
-            && (content_type.contains("json") || content_type.contains("text"))
-        {
-            log!("[response] body={}", String::from_utf8_lossy(&body));
-        }
-        stats!(http_read_bytes = body.len());
-
-        Ok(HttpResponse { status, headers, body })
     }
 
     // lint: expect(unused_pub) api for other workspaces
@@ -318,79 +261,83 @@ impl HttpClient {
 
         // timeout only covers until response headers, the event stream is long lived
         // http1 connection is not returned to pool, it closes after stream ends
-        let deadline = time::Instant::now() + self.timeout;
-        let (_, response) = self.send(&request, deadline).await.map_err(|err| err.error)?;
+        let (_, response) = timeout(self.timeout, self.send(&request, &mut false))
+            .await
+            .map_err(|err| exception!(source = err, "http request timeout"))??;
         let status = response.status();
-        log!("[response] status={}", status.as_str());
-
-        log_headers(response.headers());
-
         let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
         if status == StatusCode::OK
             && let Some(ref content_type) = content_type
             && content_type.as_bytes().starts_with(b"text/event-stream")
         {
             let stream = BodyDataStream::new(response.into_body());
-            Ok(EventSource::new(Box::pin(stream.map_err(|err| exception!(source = err, "failed to read sse stream")))))
-        } else {
-            let message = format!("invalid sse response, status={}, content_type={content_type:?}", status.as_str());
-            // body is read only for logging, its failure must not hide status and content type
-            match timeout_at(deadline, response.into_body().collect()).await {
-                Ok(Ok(body)) => {
-                    log!("[response] body={}", String::from_utf8_lossy(&body.to_bytes()));
-                    Err(exception!("{message}"))
-                }
-                Ok(Err(err)) => Err(exception!(source = err, "{message}, body=failed")),
-                Err(err) => Err(exception!(source = err, "{message}, body=timeout")),
-            }
+            return Ok(EventSource::new(Box::pin(
+                stream.map_err(|err| exception!(source = err, "failed to read sse stream")),
+            )));
         }
+        // body is read only for logging, its failure must not hide status and content type
+        if let Ok(Ok(body)) = timeout(self.timeout, response.into_body().collect()).await {
+            log!("[response] body={}", String::from_utf8_lossy(&body.to_bytes()));
+        }
+        Err(exception!("invalid sse response, status={}, content_type={content_type:?}", status.as_str()))
     }
 
-    // deadline is applied per step, to tell whether a timeout hit before the request was sent
+    async fn attempt(&self, request: &HttpRequest, last: bool, executed: &mut bool) -> Result<HttpResponse, Exception> {
+        let (connection, response) = self.send(request, executed).await?;
+        // refused before processing, drop the connection, the next one may reach another instance
+        if response.status() == StatusCode::SERVICE_UNAVAILABLE && !last {
+            *executed = false;
+            return Err(exception!("service unavailable, status=503"));
+        }
+        let (parts, body) = response.into_parts();
+        let body = body.collect().await?.to_bytes();
+        // http1 connection is reusable only after response body is fully read
+        if matches!(connection, Connection::Http1(_)) {
+            self.release(&request.origin, connection);
+        }
+        if let Some(content_type) = parts.headers.get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok())
+            && (content_type.contains("json") || content_type.contains("text"))
+        {
+            log!("[response] body={}", String::from_utf8_lossy(&body));
+        }
+        stats!(http_read_bytes = body.len());
+        Ok(HttpResponse { status: parts.status, headers: parts.headers, body })
+    }
+
     async fn send(
         &self,
         request: &HttpRequest,
-        deadline: time::Instant,
-    ) -> Result<(Connection, Response<Incoming>), SendError> {
+        executed: &mut bool,
+    ) -> Result<(Connection, Response<Incoming>), Exception> {
         loop {
-            let connect = async {
-                match self.checkout(&request.key).await {
-                    Some(connection) => Ok((connection, true)),
-                    None => timeout(self.connect_timeout, self.connect(request))
-                        .await
-                        .map_err(|err| exception!(source = err, "http connect timeout"))
-                        .flatten()
-                        .map(|connection| (connection, false)),
-                }
+            let (mut connection, pooled) = match self.checkout(&request.origin).await {
+                Some(connection) => (connection, true),
+                None => (self.connect(request).await?, false),
             };
-            let (mut connection, pooled) = timeout_at(deadline, connect)
-                .await
-                .map_err(|err| exception!(source = err, "http request timeout"))
-                .flatten()
-                .map_err(|error| SendError { error, sent: false })?;
-            // a pooled http2 connection never left the pool, a new one is shared right away
-            if !pooled && let Some(shared) = connection.shared() {
-                self.release(&request.key, shared);
-            }
-            let http_request = create_request(request, matches!(connection, Connection::Http2(_)))
-                .map_err(|error| SendError { error, sent: false })?;
-            match timeout_at(deadline, connection.send(http_request)).await {
-                Ok(Ok(response)) => return Ok((connection, response)),
-                // pooled connection was closed by peer before request was sent, safe to retry
-                Ok(Err(err)) if pooled && err.is_canceled() => {}
-                Ok(Err(err)) => return Err(SendError { error: err.into(), sent: true }),
+            let http_request = create_request(request, matches!(connection, Connection::Http2(_)))?;
+            *executed = true;
+            match connection.send(http_request).await {
+                Ok(response) => {
+                    log!("[response] status={}", response.status().as_str());
+                    log_headers(response.headers());
+                    return Ok((connection, response));
+                }
                 Err(err) => {
-                    return Err(SendError { error: exception!(source = err, "http request timeout"), sent: true });
+                    // canceled: the peer closed the connection before the request was written
+                    *executed = !err.is_canceled();
+                    if *executed || !pooled {
+                        return Err(err.into());
+                    }
                 }
             }
         }
     }
 
-    async fn checkout(&self, key: &str) -> Option<Connection> {
+    async fn checkout(&self, origin: &Origin) -> Option<Connection> {
         loop {
             let IdleConnection { mut connection, idle_at } = {
                 let mut pool = self.pool.lock().unwrap();
-                let connections = pool.get_mut(key)?;
+                let connections = pool.get_mut(origin)?;
                 let idle = connections.last_mut()?;
                 // http2 stays in the pool while in use, otherwise a concurrent request on another thread
                 // can find it missing in between and open another connection
@@ -409,9 +356,13 @@ impl HttpClient {
         }
     }
 
-    fn release(&self, key: &str, connection: Connection) {
+    fn release(&self, origin: &Origin, connection: Connection) {
         let mut pool = self.pool.lock().unwrap();
-        let connections = pool.entry(key.to_owned()).or_default();
+        let connections = pool.entry(origin.clone()).or_default();
+        if matches!(connection, Connection::Http2(_)) {
+            // one is enough, requests that raced to connect finish on their own
+            connections.clear();
+        }
         connections.retain(|idle| !idle.connection.is_closed() && idle.idle_at.elapsed() < self.pool_idle_timeout);
         if connections.len() >= POOL_MAX_IDLE_PER_ORIGIN {
             // evict the oldest, least likely to be reused as checkout pops the newest
@@ -421,24 +372,32 @@ impl HttpClient {
     }
 
     async fn connect(&self, request: &HttpRequest) -> Result<Connection, Exception> {
-        log!("[connect] {}", request.key);
+        let connection = timeout(self.connect_timeout, self.open(request))
+            .await
+            .map_err(|err| exception!(source = err, "http connect timeout"))??;
+        // http2 is shared right away, http1 only after its response is read
+        if let Some(shared) = connection.shared() {
+            self.release(&request.origin, shared);
+        }
+        Ok(connection)
+    }
+
+    async fn open(&self, request: &HttpRequest) -> Result<Connection, Exception> {
+        let Origin { https, authority } = &request.origin;
+        // ipv6 host is in brackets, e.g. [::1]
+        let host = authority.host().trim_start_matches('[').trim_end_matches(']');
+        log!("[connect] host={host}, port={}, https={https}", request.port);
         let stream = if let Some(resolver) = &self.resolver {
-            let mut addrs = resolver.lookup(&request.host).await?;
+            let mut addrs = resolver.lookup(host).await?;
             for addr in &mut addrs {
                 addr.set_port(request.port);
             }
-            TcpStream::connect(addrs.as_slice()).await?
+            tcp::connect(addrs.as_slice()).await?
         } else {
-            TcpStream::connect((request.host.as_str(), request.port)).await?
+            tcp::connect((host, request.port)).await?
         };
-        stream.set_nodelay(true)?;
-        SockRef::from(&stream).set_tcp_keepalive(
-            &TcpKeepalive::new().with_time(TCP_KEEPALIVE).with_interval(TCP_KEEPALIVE).with_retries(3),
-        )?;
-
-        if request.https {
-            let server_name = ServerName::try_from(request.host.clone())?;
-            let stream = self.tls.connect(server_name, stream).await?;
+        if *https {
+            let stream = self.tls.connect(ServerName::try_from(host.to_owned())?, stream).await?;
             let http2 = stream.get_ref().1.alpn_protocol() == Some(b"h2");
             handshake(TokioIo::new(stream), http2).await
         } else {
@@ -488,6 +447,7 @@ mod tests {
         assert_eq!(port("http://example.com/path"), Some(80));
         assert_eq!(port("https://example.com"), Some(443));
         assert_eq!(port("http://example.com:8080/path"), Some(8080));
+        assert_eq!(port("http://example.com:/path"), Some(80));
         assert_eq!(port("http://user:pass@example.com/path"), None);
         assert_eq!(port("http://user@example.com:8080/path"), None);
         assert_eq!(port("http://[::1]/path"), Some(80));
