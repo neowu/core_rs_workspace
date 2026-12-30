@@ -65,7 +65,11 @@ async fn cache() -> Result<(), Exception> {
     cache.evict(&valkey, "1").await;
 
     // valkey is down, nothing listens on port 1
-    let valkey = Valkey::new(ValkeyConfig { url: "valkey://localhost:1".to_owned(), ..ValkeyConfig::default() });
+    let valkey = Valkey::new(ValkeyConfig {
+        url: "valkey://localhost:1".to_owned(),
+        checkout_timeout: Duration::from_millis(100),
+        ..ValkeyConfig::default()
+    });
     assert_eq!(cache.get(&valkey, "1", load("a")).await?, user("a"));
     cache.put(&valkey, "1", &user("a")).await?;
     cache.evict(&valkey, "1").await;

@@ -85,12 +85,21 @@ checkout timeout are in [`postgres.md`](postgres.md).
 25s idle, 2s interval, 3 retries, `tcp_user_timeout` of 30s: a dead peer closes the socket in about
 30s, idle or mid command. Reasoning in [`postgres.md`](postgres.md).
 
+### Connect is retried until the checkout timeout
+
+As [`postgres.md`](postgres.md), it is for the restart or node migration of the single instance. A command that fails on
+an open connection is not retried, it may have run (`increase`).
+
+A server that is still loading its data accepts `HELLO` and fails the commands after it, which is not retried either: the
+readiness probe has to wait until `PING` replies `PONG`.
+
 ### Config
 
 `ValkeyConfig`: `url` (`valkey://host[:port]`, port defaults to 6379, no credentials), `user`
 (default `default`) and `password` (empty skips auth), `client` (connection name, shown by
-`CLIENT LIST`), `timeout` per command (default 5s), `pool_max_size` (default 50). Connections open
-lazily. `Valkey` is not `Clone`, as `Database`.
+`CLIENT LIST`), `timeout` per command (default 5s), `checkout_timeout` (default 5s, waits for a
+permit and connects with retries), `pool_max_size` (default 50). Connections open lazily. `Valkey` is not
+`Clone`, as `Database`.
 
 ### Errors carry `VALKEY_ERROR` and the url
 
@@ -111,7 +120,8 @@ store abstraction and nothing to keep in sync between instances.
 
 - It holds no client, each call takes `&Valkey`, as `Topic` with `Producer`. The app state owns the
   client and its caches side by side, no `Arc` is needed, and caches share one pool. Whether the
-  caches have a dedicated client is the app's choice. Trade off: with two clients the compiler does
+  caches have a dedicated client is the app's choice. One with a short `checkout_timeout`, e.g. 500ms, runs the loader
+  soon when valkey is down, with the default every call waits 5s first. Trade off: with two clients the compiler does
   not tell when the wrong one is passed.
 - The loader is a future, polled only on a miss. Its error is returned and nothing is cached.
 - A value is validated (`Validator`) after it is read, not when it is written: the loader is

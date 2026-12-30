@@ -150,14 +150,30 @@ returned) would hang until the query timeout, which may be minutes for a warehou
 
 ### Checkout timeout covers the whole checkout
 
-`checkout_timeout` bounds permit wait and creation together. A connect stalled in auth fails the
+`DbConfig::checkout_timeout` (default 5s) bounds permit wait and creation together. A connect stalled in auth fails the
 checkout instead of holding a permit forever.
+
+### Connect is retried until the checkout timeout, login is not
+
+A server that restarts or moves to another node refuses connections, and its dns name may not resolve. The tcp connect,
+dns included, is retried every 1s, so a request that arrives within `checkout_timeout` of the server being back
+succeeds instead of failing. Nothing was sent yet, so it can't run a statement twice.
+
+- The retry has no deadline of its own, the pool cancels it: `checkout_timeout` is the only control. An attempt is
+  limited to 2s, a stale address that never answers must not take all of it.
+- Which errors are retried is decided by the step, not by error type: anything after connect fails at once, e.g. a wrong
+  password. Trade off: so does a server that accepts but is still starting up, and a wrong host name takes the whole
+  timeout to fail.
+- The error is a checkout timeout, the cause of each attempt is in the trace of the action.
+- While the server is down a request holds on for `checkout_timeout` instead of failing fast.
+
+`framework::tcp` has it for the pooled clients. Nats has several servers and tries the next one instead.
 
 ### Pool capacity is a cap, connections open lazily
 
 `DbConfig::pool_max_size` (default 50) caps concurrent connections, connections are created on
-checkout, so a sequential caller holds about one. Idle time, life time, keepalive and checkout
-timeout stay fixed until a case needs them.
+checkout, so a sequential caller holds about one. Idle time, life time and keepalive stay fixed
+until a case needs them.
 
 ### One pool per database, caching is the application's
 

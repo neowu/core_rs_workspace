@@ -281,14 +281,13 @@ impl ResourceManager for ConnectionManager {
     type Target = Connection;
 
     async fn create(&self) -> Result<Connection, Exception> {
-        // the url is added by Database::checkout, create only runs within it
-        let mut stream = tcp::connect(&self.host, self.port)
-            .await
-            .map_err(|err| exception!(code = DB_ERROR, source = err, "failed to connect to db"))?;
+        // bounded by the checkout timeout, only connect is retried: a refused login, e.g. wrong password, fails at once
+        let mut stream = tcp::connect_with_retry(&self.host, self.port).await;
         let mut reader = MessageReader::new();
         let mut writer = MessageWriter::new();
         let cancel_key = startup::login(&mut stream, &mut reader, &mut writer, &self.login)
             .await
+            // the url is added by Database::checkout
             .map_err(|err| exception!(code = DB_ERROR, source = err, "failed to login to db"))?;
 
         Ok(Connection {

@@ -43,6 +43,7 @@ fn client(password: &str, query_timeout: Duration) -> Database {
         client: env!("CARGO_PKG_NAME"),
         query_timeout,
         pool_max_size: 1,
+        ..DbConfig::default()
     })
 }
 

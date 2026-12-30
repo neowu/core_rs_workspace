@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use framework::exception::Exception;
 use framework_macro::e2e_test;
 use framework_postgres::Database;
@@ -7,12 +9,13 @@ use framework_postgres::error_code;
 
 #[e2e_test]
 async fn error() -> Result<(), Exception> {
-    // nothing listens on port 1, connect fails fast
+    // nothing listens on port 1, connect is retried until the checkout timeout
     let db = Database::new(DbConfig {
         url: "postgres://postgres.test:1/missing_db".to_owned(),
         user: "postgres".to_owned(),
         password: "postgres".to_owned(),
         client: env!("CARGO_PKG_NAME"),
+        checkout_timeout: Duration::from_millis(100),
         pool_max_size: 1,
         ..DbConfig::default()
     });

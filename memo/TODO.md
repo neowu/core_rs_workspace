@@ -22,7 +22,6 @@
 
 # db
 - support gcloud auth on postgres
-- retry on connection failure for all db?
 
 # action
 - add git commit in trace

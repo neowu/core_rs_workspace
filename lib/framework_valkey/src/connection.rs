@@ -73,10 +73,8 @@ impl ResourceManager for ConnectionManager {
     type Target = Connection;
 
     async fn create(&self) -> Result<Connection, Exception> {
-        // the url is added by Valkey::checkout, create only runs within it
-        let stream = tcp::connect(&self.host, self.port)
-            .await
-            .map_err(|err| exception!(code = VALKEY_ERROR, source = err, "failed to connect to valkey"))?;
+        // bounded by the checkout timeout, only connect is retried: a rejected HELLO fails at once
+        let stream = tcp::connect_with_retry(&self.host, self.port).await;
 
         let mut connection = Connection {
             stream,

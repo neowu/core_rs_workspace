@@ -67,6 +67,8 @@ pub struct DbConfig {
     pub password: String,
     pub client: &'static str, // pass as env!("CARGO_BIN_NAME") or env!("CARGO_PKG_NAME")
     pub query_timeout: Duration,
+    // covers connect and its retries
+    pub checkout_timeout: Duration,
     pub pool_max_size: usize,
 }
 
@@ -78,6 +80,7 @@ impl Default for DbConfig {
             password: String::new(),
             client: "",
             query_timeout: Duration::from_secs(5),
+            checkout_timeout: Duration::from_secs(5),
             pool_max_size: 50,
         }
     }
@@ -97,7 +100,7 @@ impl Database {
             config.pool_max_size,
             Duration::from_mins(5),
             Duration::from_hours(1),
-            Duration::from_secs(5),
+            config.checkout_timeout,
         ));
 
         Database { pool, url }
