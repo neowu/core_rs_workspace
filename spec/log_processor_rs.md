@@ -73,11 +73,11 @@ lint requires.
 2. `System::init`.
 3. `start_logger(ConsoleAppender)` — **not** the NATS appender. This service consumes the same stream
    it would publish to, so logging to NATS would make it amplify its own actions into a feedback loop.
-4. `init_jetstream` creates/updates the `log` stream (`log.>`, 7-day max age), and deletes the v1 consumers: an ack policy
-   can't be updated, so the ones without ack are `_action_v2` / `_metrics_v2`. These start with new messages, what v1 had not
-   handled is skipped.
-5. `init_clickhouse` creates the `log` database and the three tables from `assets/clickhouse/*.sql`.
+4. `init_clickhouse` creates the `log` database and the three tables from `assets/clickhouse/*.sql`.
    Schema is idempotent DDL owned by this service; it is applied on every boot.
+5. `init_jetstream` creates/updates the `log` stream (`log.>`, 7-day max age). Until every environment has consumers without
+   ack, it also deletes both consumers, as an ack policy can't be updated. The recreated ones start with new messages, what was
+   not consumed is skipped. It runs after `init_clickhouse`, whose failure would otherwise leave no consumer.
 6. The scheduler starts by `System::start_scheduler`, both consumers by `SystemNatsExt::start_nats_batch_consumer`, with a shared cancellation token.
 
 Shutdown drains in dependency order inside `system.run()`: the consumers stop (a batch always

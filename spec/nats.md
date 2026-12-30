@@ -178,7 +178,7 @@ confirm a delivery with the other servers first either.
   Never handled twice either. A normal shutdown loses nothing, a batch always completes.
 - It is for data where a gap is fine, e.g. logs. It saves work rather than time: the acks of a batch take a few ms.
 - `Consumer` always acks: at shutdown it naks what it has queued, which needs them.
-- The server rejects another ack policy for an existing durable, an ERROR every 5 s; use a new name.
+- The server rejects another ack policy for an existing durable, an ERROR every 5 s; use a new name, or delete it first.
 
 ### The next batch is fetched after the handler
 

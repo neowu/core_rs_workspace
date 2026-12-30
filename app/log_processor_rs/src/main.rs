@@ -65,11 +65,12 @@ async fn main() -> Result<(), Exception> {
     // the app must not log to nats itself, it consumes the same stream and would amplify its own actions
     let mut system = system.start_logger(ConsoleAppender);
 
-    let client = Client::new(&config.nats_url);
-    init_jetstream(client.clone()).await?;
-
     let clickhouse = &config.clickhouse;
     init_clickhouse(ClickHouse::new(&clickhouse.url, &clickhouse.user, &clickhouse.password, None)).await?;
+
+    let client = Client::new(&config.nats_url);
+    // after clickhouse, it deletes the consumers: a failure in between would leave none
+    init_jetstream(client.clone()).await?;
 
     let state = Arc::new(AppState {
         clickhouse: ClickHouse::new(&clickhouse.url, &clickhouse.user, &clickhouse.password, Some("log")),
@@ -92,7 +93,7 @@ async fn main() -> Result<(), Exception> {
     let action_consumer = BatchConsumer::new(
         client.clone(),
         "log",
-        concat!(env!("CARGO_BIN_NAME"), "_action_v2"),
+        concat!(env!("CARGO_BIN_NAME"), "_action"),
         &ACTION_SUBJECT,
         action_message_handler,
         consumer_config,
@@ -102,7 +103,7 @@ async fn main() -> Result<(), Exception> {
     let metrics_consumer = BatchConsumer::new(
         client,
         "log",
-        concat!(env!("CARGO_BIN_NAME"), "_metrics_v2"),
+        concat!(env!("CARGO_BIN_NAME"), "_metrics"),
         &METRICS_SUBJECT,
         metrics_message_handler,
         consumer_config,
@@ -128,7 +129,8 @@ async fn init_jetstream(client: Client) -> Result<(), Exception> {
         };
         client.create_or_update_stream(&config).await?;
 
-        // TODO: v1 has ack policy all, v2 none, which can't be updated; remove this once v2 is deployed everywhere
+        // TODO: ack policy was all, now none, which can't be updated, so the consumers are recreated;
+        // remove this once deployed everywhere, until then every start skips what is not consumed yet
         client.delete_consumer("log", concat!(env!("CARGO_BIN_NAME"), "_action")).await?;
         client.delete_consumer("log", concat!(env!("CARGO_BIN_NAME"), "_metrics")).await?;
         Ok(())

@@ -3,9 +3,16 @@
 - think about use LEAN lang to verify? right now seems graph query is more useful like expose structural data, just use rust to query
 - review agents.md
 
+# json
+- our own json parser, with annotation
+
 # web
 - support session / cookies, mask the session cookie and `set-cookie` by name in `MASKED_KEYS`
 - lib/framework/src/web/server.rs:165, log on client timeout / reset, by console!() or there is no useful info, client reset is logged on client side
+
+# valkey
+- add rate limit support, like setex
+- add remote session support
 
 # nats
 - add request/reply style api, Subject<Request, Response>?
@@ -15,6 +22,7 @@
 
 # db
 - support gcloud auth on postgres
+- retry on connection failure for all db?
 
 # action
 - add git commit in trace
